@@ -5,6 +5,11 @@ Le voci in **[Unreleased]** verranno pubblicate con il prossimo aggiornamento: `
 
 ## [2026-12-07]
 
+- Nodo Tempo: nuova modalità **Una volta** con **ritardo**: il valore va da min a max in un periodo e poi resta fermo, per costruire movimenti in sequenza (es. prima su Y, poi su X). Il ciclo del grafo si allunga di conseguenza, anche quando il nodo è collegato attraverso Matematica.
+- README: aggiunti gli screenshot dell'editor a nodi e del palinsesto (in italiano e in inglese).
+
+## [2026-12-07]
+
 - Palinsesti: ogni elemento può avere una transizione facoltativa **in ingresso**. La transizione viene eseguita tra il frame effettivamente mostrato dall'elemento precedente e il primo frame del nuovo elemento; funziona nei palinsesti ciclici e in quelli pilotati via API. Migrazione DB automatica (default nessuna transizione).
 - Editor transizioni: la palette resta disponibile dopo la cancellazione di un nodo; reinserendo «Da», «A» o «Mix» vengono ripristinati automaticamente i collegamenti strutturali mancanti.
 - Palinsesti: nuovo campo «Zoom» (1× / 2×) per ogni elemento (animazione, grafo, testo, orologio), anche nei palinsesti API e nell'API `/api/play` e `/api/graphs/play` (`scale`). Con 2× il contenuto viene prodotto a metà risoluzione (più veloce) e ingrandito pixel per pixel prima dell'invio: 8×8 → 16×16. Con lo zoom le copie orizzontali (Duplica) diventano automatiche. Migrazione DB automatica (default 1×).

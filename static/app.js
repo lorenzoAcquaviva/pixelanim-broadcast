@@ -674,7 +674,7 @@ const NG_TYPES={
   circle:{title:'Cerchio',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256]],bind:['x','y','r'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,fill:true,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
-  time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256]],def:{mode:'linear',period:4,min:0,max:31,quantize:1}},
+  time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0}},
   random:{title:'Casuale',num:[['min','Min',-256,256],['max','Max',-256,256],['step','Cambia ogni N frame',1,256],['quantize','Passo',0,256],['seed','Seed',0,99999]],def:{min:0,max:7,step:1,quantize:1,seed:1}},  
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
   animation:{title:'Animazione',sel:[['anim_id','Animazione PixelAnim',animationOptions],['modo','Colori',[['color','Colori della palette'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256],['hold','Rallenta ×',1,60]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{anim_id:0,anim_name:'',modo:'color',hold:1,x:0,y:0,color:1}},
@@ -892,9 +892,17 @@ function evalValueJS(n, tSec, fps, width=8, height=8){
     return v;
   }
   const period = Math.max(1, _pi('period',1,3600,4));
-  const phase = ((parseFloat(p.phase)||0)%1+1)%1;
-  let v01 = ((tSec/period)+phase)%1;
   const mode = p.mode || 'linear';
+  let v01;
+  if(mode==='once'){
+    // come nel backend: dopo il ritardo va da min a max in un periodo, poi resta fermo (si riparte a ogni ciclo del grafo)
+    const tc = ngCycleSec>0 ? tSec%ngCycleSec : tSec;
+    const delay = Math.max(0, Math.min(3600, parseFloat(p.delay)||0));
+    v01 = Math.max(0, Math.min(1, (tc-delay)/period));
+  }else{
+    const phase = ((parseFloat(p.phase)||0)%1+1)%1;
+    v01 = ((tSec/period)+phase)%1;
+  }
   if(mode==='pingpong') v01 = v01<0.5 ? v01*2 : 2-v01*2;
   else if(mode==='sine') v01 = 0.5 - 0.5*Math.cos(2*Math.PI*v01);
   const lo=_pi('min',-256,256,0), hi=_pi('max',-256,256,31);
@@ -1148,7 +1156,7 @@ function nodeSummaryBase(n){
   if (n.type === 'circle')    return `${L('Cerchio','Circle')} r=${p.r ?? 4}` + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
-  if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode || 'linear'} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
+  if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
   if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
   if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
   if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colours')})` + rng;

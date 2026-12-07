@@ -681,7 +681,7 @@ GRAPH_MIX_MODES = {"fade", "dissolve", "mask"}
 TRANSITION_MAX_FRAMES = 300
 GRAPH_OUT_TYPES = GRAPH_DRAW_TYPES.union(GRAPH_MOD_TYPES)
 GRAPH_NODE_TYPES = GRAPH_OUT_TYPES.union(GRAPH_VALUE_TYPES)
-GRAPH_TIME_MODES = {"linear", "pingpong", "sine"}
+GRAPH_TIME_MODES = {"linear", "pingpong", "sine", "once"}
 GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "x2", "y2"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
@@ -718,11 +718,21 @@ def _pf(p, key, default):
         return default
 
 
+def _time_once_frames(p, fps):
+    """Frame necessari a un nodo Tempo "Una volta" per arrivare in fondo: ritardo + periodo."""
+    return max(1, math.ceil((_pf(p, "delay", 0) + max(1, _pi(p, "period", 1, 3600, 4))) * max(1, fps)))
+
+
 def _eval_time(p, t_sec):
     period = max(1, _pi(p, "period", 1, 3600, 4))
-    phase = float(p.get("phase", 0) or 0) % 1.0
-    v01 = ((t_sec / period) + phase) % 1.0
     mode = p.get("mode", "linear")
+    if mode == "once":
+        # Una volta: dopo il ritardo va da min a max in un periodo, poi resta fermo su max fino alla fine del ciclo.
+        delay = max(0.0, min(3600.0, _pf(p, "delay", 0)))
+        v01 = max(0.0, min(1.0, (t_sec - delay) / period))
+    else:
+        phase = float(p.get("phase", 0) or 0) % 1.0
+        v01 = ((t_sec / period) + phase) % 1.0
     if mode == "pingpong":
         v01 = v01 * 2 if v01 < 0.5 else 2 - v01 * 2
     elif mode == "sine":
@@ -1515,6 +1525,8 @@ def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
             if tnode.get("type") == "random":
                 step = max(1, _pi(tn_p, "step", 1, 256, 1))
                 periods.append(max(16, step * fps * 4))
+            elif tn_p.get("mode") == "once":
+                pass        # non si ripete: la sua durata allunga il ciclo in render_graph
             else:
                 periods.append(max(1, _pi(tn_p, "period", 1, 3600, 4) * fps))
     cycle = 1
@@ -2621,6 +2633,13 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
     cycle = 1
     for per in periods:
         cycle = math.lcm(cycle, per)
+    # Nodi Tempo "Una volta" (anche se collegati attraverso Matematica o altri nodi): il ciclo deve durare
+    # almeno quanto il più lungo di loro (ritardo + periodo), restando un multiplo dei periodi che si ripetono.
+    linked = {l.get("from") for l in graph.get("links", []) if isinstance(l, dict)}
+    once = [_time_once_frames(tn.get("params") or {}, fps) for tid, tn in time_nodes.items()
+            if tid in linked and tn.get("type") == "time" and (tn.get("params") or {}).get("mode") == "once"]
+    if once and max(once) > cycle:
+        cycle *= math.ceil(max(once) / cycle)
     min_cycle = min(max_frames, max(16, fps * 2))
     if cycle < min_cycle:
         # Il ciclo va allungato per MULTIPLI del periodo: se non lo è, al giro successivo

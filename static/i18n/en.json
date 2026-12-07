@@ -409,5 +409,7 @@
   "Grafi": "Graphs",
   "Nessun grafo trovato.": "No graphs found.",
   "Eliminare {n} nodi selezionati?": "Delete {n} selected nodes?",
-  "Maiusc/Ctrl + clic o trascinamento sullo sfondo per selezionare; Canc elimina, Ctrl+D duplica, Esc deseleziona": "Shift/Ctrl + click, or drag on the background, to select; Del deletes, Ctrl+D duplicates, Esc clears the selection"
+  "Maiusc/Ctrl + clic o trascinamento sullo sfondo per selezionare; Canc elimina, Ctrl+D duplica, Esc deseleziona": "Shift/Ctrl + click, or drag on the background, to select; Del deletes, Ctrl+D duplicates, Esc clears the selection",
+  "Una volta (poi resta fermo)": "Once (then holds)",
+  "Ritardo (s, solo «Una volta»)": "Delay (s, «Once» only)"
 }

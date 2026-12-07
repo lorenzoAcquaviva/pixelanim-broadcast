@@ -12,6 +12,8 @@ Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board
 - Avvio automatico del palinsesto all'accensione
 - Importazione/esportazione dei grafi in JSON
 
+![Editor a nodi con il grafo Plasma e l'anteprima a colori](docs/screenshots/it/nodi-plasma.png)
+
 ---
 
 ## Come funziona
@@ -209,7 +211,11 @@ Palette predefinita: `#000000 #ff6b2b #ff2d2d #ffd21f #39ff14 #00e5c8 #2f8bff #3
 
 ### Palinsesto
 
-Ogni board ha il suo palinsesto (fino a **100 elementi**), eseguito in loop. Tipi di elemento:
+Ogni board ha il suo palinsesto (fino a **100 elementi**), eseguito in loop.
+
+<img src="docs/screenshots/it/palinsesto.png" width="720" alt="Palinsesto della board NEON">
+
+Tipi di elemento:
 
 | Tipo | Contenuto |
 |---|---|
@@ -274,6 +280,8 @@ In n8n basta un nodo **HTTP Request** (POST, body JSON) verso questo indirizzo.
 ## Editor a nodi
 
 Con **◈ Nodi** crei animazioni generate da un grafo. Ogni grafo si salva col suo nome e poi si usa come elemento di tipo **Grafo** nel palinsesto. A destra c'è l'anteprima fissa, con scelta di dimensione della board e FPS.
+
+![Grafo con un nodo Testo, colore e scia](docs/screenshots/it/nodi-testo.png)
 
 Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia una finestra delle dimensioni dell'uscita corrente. La sorgente può essere un Grafo salvato, un'Animazione, una Bitmap oppure **qualunque generatore o modificatore** (Linea, Testo, Pixel, Ripetizioni…): in quest'ultimo caso il Viewport li disegna su una tela propria, impostabile con **Tela largh.** e **Tela alt.** (0 = automatico: 4 volte la larghezza e 4 volte l'altezza del display, così X e Y hanno sempre spazio per muoversi; gli elementi si posizionano con le coordinate della tela). Un testo posto a X=40 su un display da 32 colonne, per esempio, diventa visibile spostando la finestra. Aumentando Y la finestra scende e il contenuto sale. Con l'opzione **Libero** (attiva nei nodi nuovi) la finestra può uscire dai bordi della sorgente: X e Y possono essere negativi e le zone fuori dalla sorgente restano vuote; senza l'opzione i valori restano nei limiti della sorgente (comportamento dei grafi esistenti). Le coordinate **X** e **Y** possono essere collegate ai nodi valore (Tempo, Casuale, Matematica o uscite Algoritmico), così un grafo più grande (per esempio 16×16 o 32×8) può scorrere dinamicamente su una board più piccola.
 
@@ -356,7 +364,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 
 | Nodo | Colore | Cosa produce |
 |---|---|---|
-| **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro o sinusoide; periodo, min, max, passo |
+| **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro, sinusoide oppure **una volta** (va da min a max in un periodo, dopo un eventuale **ritardo**, poi resta fermo fino alla fine del ciclo del grafo); periodo, min, max, passo |
 | **Casuale** | giallo | Valore casuale tra min e max, cambia ogni N frame; con seed e passo |
 | **Larghezza** | azzurro | Misura in pixel ciò che gli arriva (testo, bitmap o qualsiasi nodo) |
 | **Matematica** | verde | A + B, A − B, A × B, A ÷ B; A e B sono numeri o si legano ad altri nodi valore |
@@ -374,6 +382,8 @@ Ogni nodo ha anche un intervallo **DA/A (secondi)** per limitarne l'attività ne
 **Sottolineatura.** Testo → **Larghezza** → porta blu **Largh.** di un **Rettangolo** alto 1 pixel, posizionato sotto al testo.
 
 **Movimento oscillante.** **Tempo** (avanti/indietro) → porta blu **X** di un nodo: si muove da un lato all'altro.
+
+**Movimenti in sequenza.** Due nodi **Tempo** in modo *Una volta*: il primo (periodo 2 s) sulla **Y** di un Viewport, il secondo (ritardo 2 s, periodo 3 s) sulla **X**. Il contenuto sale per 2 secondi, resta fermo in verticale e poi scorre in orizzontale; il ciclo del grafo dura quanto il nodo più lungo (ritardo + periodo).
 
 **Metà della larghezza.** Larghezza → **Matematica** (A ÷ B, B = 2) → porta blu **X**: centra un elemento rispetto al testo misurato.
 
