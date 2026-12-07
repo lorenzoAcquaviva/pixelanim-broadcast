@@ -71,6 +71,7 @@ button:disabled{opacity:.5}
 .node .hd button{padding:1px 7px;background:transparent;color:#91a0b4;font-size:13px}
 .node .hd .tg{padding:1px 5px 1px 0;margin-right:2px;font-size:12px}
 .node .hd .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node .hd .ttl:not([data-no-translate]){text-transform:uppercase}
 .node .hd .rename-input{width:100%;box-sizing:border-box;padding:1px 4px;font-size:12px;font-weight:700;letter-spacing:0}
 .node .hdval{display:none;margin-left:6px;font-size:11px;font-weight:700;color:#9be15d;white-space:nowrap}
 .node.collapsed .hdval{display:inline}

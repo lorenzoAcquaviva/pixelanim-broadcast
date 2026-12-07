@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le voci in **[Unreleased]** verranno pubblicate con il prossimo aggiornamento: `scripts/publish-public.sh --push` rinomina la sezione con la data di pubblicazione.
 
+## [2026-12-08]
+
+- Interfaccia in inglese: tradotti anche i segnaposto e i suggerimenti dei campi di testo (es. «Filtra nodi»); screenshot inglesi del README aggiornati.
+- Interfaccia in inglese: tradotti i testi rimasti in italiano: parametri e titoli dei nodi, nodi e modelli delle transizioni, fasce orarie, pausa periodica, editor bitmap, statistiche, messaggi di stato e finestre di conferma.
+
 ## [2026-12-07]
 
 - Nodo Tempo: nuova modalità **Una volta** con **ritardo**: il valore va da min a max in un periodo e poi resta fermo, per costruire movimenti in sequenza (es. prima su Y, poi su X). Il ciclo del grafo si allunga di conseguenza, anche quando il nodo è collegato attraverso Matematica.

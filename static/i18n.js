@@ -28,7 +28,49 @@
     [/^File di log non trovato: (.*)$/u, {it:'File di log non trovato: $1',en:'Log file not found: $1'}],
     [/^(\d+) nodi selezionati$/u, {it:'$1 nodi selezionati',en:'$1 nodes selected'}],
     [/^Grafi \((\d+)\)$/u, {it:'Grafi ($1)',en:'Graphs ($1)'}],
-    [/^Transizioni \((\d+)\)$/u, {it:'Transizioni ($1)',en:'Transitions ($1)'}]
+    [/^Transizioni \((\d+)\)$/u, {it:'Transizioni ($1)',en:'Transitions ($1)'}],
+    // Testi composti generati da app.js. Un template può essere una funzione (match, tr) dove tr traduce un pezzo.
+    [/^(\d+) frame per ciclo \(anteprima dei primi 400\)$/u, {en:'$1 frames per cycle (previewing the first 400)'}],
+    [/^(\d+) frame$/u, {en:m => m[1] === '1' ? '1 frame' : `${m[1]} frames`}],
+    [/^(\d+) righe$/u, {en:m => m[1] === '1' ? '1 line' : `${m[1]} lines`}],
+    [/^(\d+) colori scelti tra quelli degli elementi\.$/u, {en:'$1 colors picked from those of the elements.'}],
+    [/^(\d+) caselle su 15 in uso\. Gli elementi si agganciano al colore più vicino\.$/u, {en:'$1 of 15 slots in use. Elements snap to the nearest color.'}],
+    [/^(\d+) disponibili$/u, {en:'$1 available'}],
+    [/^Colore (\d+)$/u, {en:'Color $1'}],
+    [/^Uscita numerica out(\d+)$/u, {en:'Numeric output out$1'}],
+    [/^Ingresso (\S+)$/u, {en:'Input $1'}],
+    [/^Verranno importati (\d+) frame$/u, {en:'$1 frames will be imported'}],
+    [/^Importati (\d+) frame$/u, {en:'Imported $1 frames'}],
+    [/^Esportati (\d+) grafi\.$/u, {en:'Exported $1 graphs.'}],
+    [/^Importati (\d+) grafi$/u, {en:'Imported $1 graphs'}],
+    [/^Importare (\d+) grafi nel database\? Quelli con un nome già esistente verranno rinominati\.$/u, {en:'Import $1 graphs into the database? Those with an existing name will be renamed.'}],
+    [/^Eliminare il grafo "(.*)"\?$/u, {en:'Delete the graph "$1"?'}],
+    [/^Eliminare la fascia "(.*)" e i suoi elementi\?$/u, {en:'Delete the time slot "$1" and its items?'}],
+    [/^Eliminare il palinsesto API "(.*)"\?$/u, {en:'Delete the API playlist "$1"?'}],
+    [/^Eliminare "(.*)"\?$/u, {en:'Delete "$1"?'}],
+    [/^Sostituire lo script attuale con l'esempio «(.*)»\?$/u, {en:(m, tr) => `Replace the current script with the «${tr(m[1])}» example?`}],
+    [/^Sostituire il palinsesto con quello di "(.*)"\?$/u, {en:'Replace the playlist with the one from "$1"?'}],
+    [/^Copiato da "(.*)"\.$/u, {en:'Copied from "$1".'}],
+    [/^Avviato: in onda adesso la fascia "(.*)" \(non quello che stai modificando\)\.$/u, {en:'Started: the time slot "$1" is on air now (not the one you are editing).'}],
+    [/^Avviato: in onda adesso il palinsesto base \(non quello che stai modificando\)\.$/u, {en:'Started: the base playlist is on air now (not the one you are editing).'}],
+    [/^In onda: elemento (\d+)\/(\d+)$/u, {en:'On air: item $1/$2'}],
+    [/^In onda \(fascia "(.*)"\): elemento (\d+)\/(\d+)$/u, {en:'On air (time slot "$1"): item $2/$3'}],
+    [/^"(.*)" \(\+(\d+) in coda\)$/u, {en:'"$1" (+$2 queued)'}],
+    [/^priorità (-?\d+)$/u, {en:'priority $1'}],
+    [/^(\d+) palinsesti in coda$/u, {en:'$1 queued playlists'}],
+    [/^limite (\d+)$/u, {en:'limit $1'}],
+    [/^testo (\d+) fps$/u, {en:'text $1 fps'}],
+    [/^(\d+)\/(\d+) messaggi in attesa$/u, {en:'$1/$2 queued messages'}],
+    [/^Rimossi (\d+) messaggi\.$/u, {en:'Removed $1 messages.'}],
+    [/^Messaggio in coda per "(.*)" \((.*) s, (.*) fps; (\d+) in attesa\)\.$/u, {en:'Message queued for "$1" ($2 s, $3 fps; $4 waiting).'}],
+    [/^Pausa periodica: (.*)s ogni (.*)s \(±(.*)s\)\.$/u, {en:'Periodic pause: $1s every $2s (±$3s).'}],
+    [/^Pausa periodica: ([\s\S]*)$/u, {en:(m, tr) => `Periodic pause: ${tr(m[1])}`}],
+    [/^Eliminare (\d+) nodi selezionati\?$/u, {en:'Delete $1 selected nodes?'}],
+    [/^⚠ FPS basso: il grafo si muoverà a (\S+) fps$/u, {en:'⚠ Low FPS: the graph will move at $1 fps'}],
+    [/^(?:(?:Lun|Mar|Mer|Gio|Ven|Sab|Dom)(?: |$))+$/u, {en:(m, tr) => m[0].split(' ').map(tr).join(' ')}],
+    [/^«Riempi»: l’immagine viene ingrandita fino a coprire (\d+)×(\d+) e ciò che esce (a sinistra o a destra|in alto o in basso) viene tagliato\. Il riquadro verde sull’originale è la parte che resta: trascinalo, oppure clicca un punto dell’originale per centrarlo lì \(i cursori servono per la regolazione fine\)\.$/u,
+      {en:m => `«Fill»: the image is enlarged to cover ${m[1]}×${m[2]} and whatever sticks out ${m[3] === 'a sinistra o a destra' ? 'on the left or right' : 'at the top or bottom'} is cropped. The green box on the original is the part that remains: drag it, or click a point on the original to centre it there (the sliders are for fine tuning).`}],
+    [/^Ingrandimento: pixel GIF per ogni punto \(1–32\)\.\nSuggerito (\d+) → (.*) px$/u, {en:'Scale: GIF pixels per dot (1–32).\nSuggested $1 → $2 px'}]
   ];
 
   function detectLanguage() {
@@ -46,19 +88,54 @@
     return dictionaries[lang];
   }
 
-  function translate(value) {
-    if (typeof value !== 'string' || !value.trim()) return value;
+  // Simboli iniziali di stato che non fanno parte del testo da cercare nel dizionario.
+  const DECOR = /^((?:[●○•✉⚠✓]️?\s*)+)([\s\S]+)$/u;
+
+  function lookup(raw, depth = 0) {
     const dict = dictionaries[current] || {};
-    const leading = value.match(/^\s*/)?.[0] || '';
-    const trailing = value.match(/\s*$/)?.[0] || '';
-    const raw = value.trim();
-    if (current === 'it') return value;
-    if (Object.prototype.hasOwnProperty.call(dict, raw)) return leading + dict[raw] + trailing;
+    if (Object.prototype.hasOwnProperty.call(dict, raw)) return dict[raw];
     for (const [regex, templates] of patterns) {
       const match = raw.match(regex);
-      if (match) return leading + templates[current].replace(/\$(\d+)/g, (_, n) => match[Number(n)] || '') + trailing;
+      if (!match) continue;
+      const template = templates[current] ?? (current === 'it' ? raw : undefined);
+      if (template === undefined) continue;
+      if (typeof template === 'function') return template(match, part => lookup(part, depth + 1) ?? part);
+      return template.replace(/\$(\d+)/g, (_, n) => match[Number(n)] || '');
     }
-    return value;
+    if (depth > 6) return undefined;
+    // Simboli in testa (●, ✉, ⚠…): traduce il resto.
+    const decor = raw.match(DECOR);
+    if (decor) {
+      const rest = lookup(decor[2], depth + 1);
+      return rest === undefined ? undefined : decor[1] + rest;
+    }
+    // Testi composti «a · b · c»: traduce ogni pezzo.
+    if (raw.includes(' · ')) {
+      const parts = raw.split(' · ');
+      let changed = false;
+      const out = parts.map(part => {
+        const tr = lookup(part.trim(), depth + 1);
+        if (tr === undefined) return part;
+        changed = true;
+        return tr;
+      });
+      return changed ? out.join(' · ') : undefined;
+    }
+    // «Etichetta: valore» con l'etichetta (comprensiva dei due punti) nel dizionario.
+    const label = raw.match(/^([^:\n]{1,60}:)\s+([\s\S]+)$/u);
+    if (label && Object.prototype.hasOwnProperty.call(dict, label[1])) {
+      return dict[label[1]] + ' ' + (lookup(label[2], depth + 1) ?? label[2]);
+    }
+    return undefined;
+  }
+
+  function translate(value) {
+    if (typeof value !== 'string' || !value.trim()) return value;
+    if (current === 'it') return value;
+    const leading = value.match(/^\s*/)?.[0] || '';
+    const trailing = value.match(/\s*$/)?.[0] || '';
+    const result = lookup(value.trim());
+    return result === undefined ? value : leading + result + trailing;
   }
 
   function translateElement(root) {
@@ -93,7 +170,8 @@
   }
 
   function translateAttribute(el, attr) {
-    if (isUserContent(el)) return;
+    // Placeholder, title e aria-label sono testi dell'interfaccia anche sugli <input> (il loro valore invece no).
+    if (el.closest?.('[data-no-translate],code,pre,script,style')) return;
     let attrs = originalAttrs.get(el);
     if (!attrs) { attrs = new Map(); originalAttrs.set(el, attrs); }
     const currentValue = el.getAttribute(attr);
@@ -119,6 +197,14 @@
       console.error('i18n:', error);
     }
   }
+
+  // I dialoghi del browser non fanno parte del DOM: il loro testo va tradotto qui.
+  const nativeAlert = window.alert.bind(window);
+  const nativeConfirm = window.confirm.bind(window);
+  const nativePrompt = window.prompt.bind(window);
+  window.alert = message => nativeAlert(translate(String(message ?? '')));
+  window.confirm = message => nativeConfirm(translate(String(message ?? '')));
+  window.prompt = (message, value) => nativePrompt(translate(String(message ?? '')), value);
 
   window.t = (key, params = {}) => {
     let value = translate(key);

@@ -1127,7 +1127,7 @@ function startRename(n,ttl,t){
       if(v && v!==t.title) n.name=v; else delete n.name;
       if((n.name||'')!==old){ ngDirtyOnly(); }
     }
-    ttl.textContent=n.name||t.title.toUpperCase();
+    ttl.textContent=n.name||t.title;
     if(n.name) ttl.dataset.noTranslate='1'; else delete ttl.dataset.noTranslate;
     ttl.title=n.name?`${t.title} · doppio clic per rinominare`:'Doppio clic per rinominare';
     refreshNodeLabels();
@@ -1159,7 +1159,7 @@ function nodeSummaryBase(n){
   if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
   if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
   if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
-  if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colours')})` + rng;
+  if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colors')})` + rng;
   if (n.type === 'viewport')  return `Viewport X:${p.x ?? 0} Y:${p.y ?? 0}${p.free ? L(' · libero',' · free') : ''}` + ((Number(p.cw) || Number(p.ch)) ? ` · ${L('tela','canvas')} ${Number(p.cw) || 'auto'}×${Number(p.ch) || 'auto'}` : '') + rng;
   if (n.type === 'algo')      return `${L('Algoritmico','Algorithmic')} ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
   if (n.type === 'math')      return `${L('Matematica','Math')} (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
@@ -1171,7 +1171,7 @@ function nodeSummaryBase(n){
   if (n.type === 'tr_to')     return L('A: frame entrante','To: incoming frame') + rng;
   if (n.type === 'progress')  return `${L('Progresso','Progress')} ${p.da ?? 0}→${p.a ?? 1} × ${(en ? {w:'width',h:'height',pct:'%',px:'px'} : {w:'larghezza',h:'altezza',pct:'%',px:'px'})[p.unit] || L('larghezza','width')}` + rng;
   if (n.type === 'mix')       return `Mix (${(en ? {fade:'fade',dissolve:'pixel dissolve',mask:'mask'} : {fade:'dissolvenza',dissolve:'a pixel',mask:'maschera'})[p.modo] || L('dissolvenza','fade')})` + rng;
-  if (n.type === 'color')     return `${L('Colora','Colour')} (${p.col ?? 2})` + rng;
+  if (n.type === 'color')     return `${L('Colora','Colorize')} (${p.col ?? 2})` + rng;
   if (n.type === 'move')      return `${L('Muovi','Move')} (vx:${p.vx || 0}, vy:${p.vy || 0})` + rng;
   if (n.type === 'rotate')    return `${L('Ruota','Rotate')} (${p.a0 || 0}° + ${p.vel || 15}°)` + rng;
   if (n.type === 'scale')     return `${L('Scala','Scale')} (${p.s0 || 0.5})` + rng;
@@ -1654,7 +1654,7 @@ function buildNode(n){
   const hd=document.createElement('div');hd.className='hd';
   const ttl=document.createElement('span');
   ttl.className='ttl';
-  ttl.textContent=n.name||t.title.toUpperCase();
+  ttl.textContent=n.name||t.title;
   if(n.name) ttl.dataset.noTranslate='1'; else delete ttl.dataset.noTranslate;
   ttl.title=n.name?`${t.title} · doppio clic per rinominare`:'Doppio clic per rinominare';
   const actions = document.createElement('div');
@@ -2975,8 +2975,10 @@ function renderApiPlBoards(){
     const lab=document.createElement('label');lab.className='check';lab.style.cssText='display:flex;align-items:center;gap:8px;padding:8px;background:#101720;border-radius:5px';
     const cb=document.createElement('input');cb.type='checkbox';cb.checked=apiPlBoards.includes(Number(d.id));
     cb.onchange=()=>{apiPlBoards=cb.checked?[...apiPlBoards,Number(d.id)]:apiPlBoards.filter(x=>x!==Number(d.id));apiPlDirty=true};
-    const txt=document.createElement('span');txt.textContent=`${d.name} · ${d.width}×${d.height}${d.has_key?'':' · chiave mancante'}`;txt.dataset.noTranslate='1';
-    lab.append(cb,txt);box.appendChild(lab);
+    const txt=document.createElement('span');txt.textContent=`${d.name} · ${d.width}×${d.height}`;txt.dataset.noTranslate='1';
+    lab.append(cb,txt);
+    if(!d.has_key){const warn=document.createElement('span');warn.textContent='· chiave mancante';lab.appendChild(warn)}
+    box.appendChild(lab);
   });
 }
 function apiPlField(label,el,cls=''){
