@@ -6,6 +6,7 @@ Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board
 
 - Palinsesto per board: animazioni, testo, orologio, pause, grafi
 - Messaggi urgenti da altri sistemi (n8n, Home Assistant, script) con priorità sul palinsesto
+- Palinsesti API temporanei, multi-board e con priorità, attivabili da eventi esterni
 - Editor a nodi per animazioni algoritmiche (tempo, casualità, larghezza del testo, matematica…)
 - Monitor per vedere cosa sta mostrando ogni board
 - Avvio automatico del palinsesto all'accensione
@@ -92,6 +93,7 @@ PIXELANIM_URL=http://192.168.1.50:9900
 PIXELANIM_WS=
 # Token segreto per scrivere gli input esterni (genera un valore casuale)
 INPUT_API_TOKEN=INSERISCI_UN_TOKEN_LUNGO_E_CASUALE
+PLAYLIST_API_TOKEN=INSERISCI_UN_ALTRO_TOKEN_LUNGO_E_CASUALE
 ```
 
 Il backend deve essere raggiungibile e risolvibile **dal container Broadcast**, non soltanto dal browser o dal computer da cui apri la pagina.
@@ -166,6 +168,7 @@ Tutto si regola con variabili d'ambiente:
 | `PIXELANIM_URL` | Obbligatoria | Indirizzo HTTP del backend PixelAnim, raggiungibile dal container Broadcast |
 | `PIXELANIM_WS` | derivata da `PIXELANIM_URL` + `/api/esp/stream` | Override facoltativo dell'indirizzo WebSocket |
 | `INPUT_API_TOKEN` | vuota (API disabilitata) | Token Bearer obbligatorio per aggiornare gli input esterni |
+| `PLAYLIST_API_TOKEN` | vuota (API disabilitata) | Token Bearer obbligatorio per attivare i palinsesti API |
 | `DEVICES_DB` | `/data/devices.db` | Percorso del database SQLite |
 | `TZ` | `Europe/Rome` | Fuso orario usato dall'orologio |
 | `BROADCAST_PORT` | `9910` | Porta pubblicata sull'host Docker |
@@ -198,7 +201,7 @@ Dalla pagina principale puoi anche riprodurre direttamente un'animazione di Pixe
 
 ### Board
 
-- Indirizzo: IP **oppure** nome host (es. `blu.fritz.box`).
+- Indirizzo: IP **oppure** nome host (es. `ledboard.local`).
 - Colore: le board a colori usano la **palette a 16 colori** (modificabile in Impostazioni); quelle monocromatiche un solo colore + luminosità.
 - Rotazione 180°: per board montate al contrario.
 
@@ -229,6 +232,20 @@ Altre funzioni:
 - **Avvio automatico**: per ogni board puoi far partire il palinsesto quando Broadcast si avvia.
 - **Importa da un'altra board**: copia il palinsesto di una board su un'altra (sostituendo o aggiungendo).
 
+#### Fasce orarie (più palinsesti per board)
+
+Oltre al **palinsesto base** una board può avere fino a **24 fasce orarie**, ognuna con il proprio palinsesto. Ogni fascia ha un nome, un orario (**dalle / alle**), i **giorni della settimana** in cui vale e un interruttore **attiva**.
+
+- Il palinsesto base va in onda quando nessuna fascia è attiva.
+- Inizio incluso, fine esclusa. `22:00–06:00` attraversa la mezzanotte e vale per il giorno in cui **inizia**; `00:00–00:00` significa tutto il giorno.
+- Se più fasce coincidono vince quella più in alto nell'elenco (pulsanti ▲▼).
+- Il cambio avviene da solo, anche nel mezzo di un elemento lungo (controllo ogni ~2 s), e rispetta la transizione dell'elemento in ingresso. Una fascia attiva ma senza elementi lascia in onda il palinsesto base.
+- Se il palinsesto base è vuoto, fuori dalle fasce la board viene rilasciata e il runner resta in attesa della prossima fascia. Per tenerla spenta usa un elemento **Pausa** `blank` nel base.
+- Shuffle, pausa periodica e avvio automatico restano impostazioni della board e valgono per tutti i palinsesti. I palinsesti API continuano ad avere la precedenza.
+- L'orario è quello del fuso `TZ` del container (default `Europe/Rome`).
+
+API: `GET/POST /api/devices/{id}/slots`, `PUT/DELETE /api/devices/{id}/slots/{slot_id}`, `PUT /api/devices/{id}/slots/order`; gli endpoint `/playlist` accettano `?slot_id=` (0 = base).
+
 ### Messaggi urgenti (n8n, Home Assistant, script)
 
 `POST /api/message` accoda un testo scorrevole su una board con **priorità sul palinsesto**: appena possibile il messaggio passa davanti, poi il palinsesto riprende. La coda tiene al massimo 20 messaggi per board (oltre: HTTP 429).
@@ -258,12 +275,16 @@ In n8n basta un nodo **HTTP Request** (POST, body JSON) verso questo indirizzo.
 
 Con **◈ Nodi** crei animazioni generate da un grafo. Ogni grafo si salva col suo nome e poi si usa come elemento di tipo **Grafo** nel palinsesto. A destra c'è l'anteprima fissa, con scelta di dimensione della board e FPS.
 
-Il nodo **Viewport** riceve un Grafo salvato e ne ritaglia una finestra delle dimensioni dell'uscita corrente. Le coordinate **X** e **Y** possono essere collegate ai nodi valore (Tempo, Casuale, Matematica o uscite Algoritmico), così un grafo più grande (per esempio 16×16 o 32×8) può scorrere dinamicamente su una board più piccola.
+Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia una finestra delle dimensioni dell'uscita corrente. La sorgente può essere un Grafo salvato, un'Animazione, una Bitmap oppure **qualunque generatore o modificatore** (Linea, Testo, Pixel, Ripetizioni…): in quest'ultimo caso il Viewport li disegna su una tela propria, impostabile con **Tela largh.** e **Tela alt.** (0 = automatico: 4 volte la larghezza e 4 volte l'altezza del display, così X e Y hanno sempre spazio per muoversi; gli elementi si posizionano con le coordinate della tela). Un testo posto a X=40 su un display da 32 colonne, per esempio, diventa visibile spostando la finestra. Aumentando Y la finestra scende e il contenuto sale. Con l'opzione **Libero** (attiva nei nodi nuovi) la finestra può uscire dai bordi della sorgente: X e Y possono essere negativi e le zone fuori dalla sorgente restano vuote; senza l'opzione i valori restano nei limiti della sorgente (comportamento dei grafi esistenti). Le coordinate **X** e **Y** possono essere collegate ai nodi valore (Tempo, Casuale, Matematica o uscite Algoritmico), così un grafo più grande (per esempio 16×16 o 32×8) può scorrere dinamicamente su una board più piccola.
 
 ### Muoversi e organizzare
 
 - La palette a sinistra raggruppa i nodi in categorie comprimibili. Clicca un nodo per aggiungerlo oppure trascinalo sul canvas per posizionarlo.
-- Trascina lo sfondo per spostarti, **rotella** per lo zoom (sfondo a punti per capire la scala). Canvas 6000×4000.
+- Trascina lo sfondo per spostarti, **rotella** per lo zoom (sfondo a punti per capire la scala). La tela si estende anche sopra e a sinistra dell'origine (X da −3000 a 6000, Y da −2000 a 4000), quindi c'è spazio per i nodi in ogni direzione.
+- Trascinando un nodo (o una selezione) vicino al bordo, la vista **scorre da sola**.
+- **Selezione multipla**: Maiusc/Ctrl + clic sull'intestazione di un nodo lo aggiunge o lo toglie dalla selezione; Maiusc/Ctrl + trascinamento sullo sfondo disegna un rettangolo di selezione. Trascinando un nodo selezionato si sposta tutto il gruppo. Un clic sullo sfondo deseleziona.
+- **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo.
+- Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
 - **⌖ Inquadra** mostra tutti i nodi.
 - Ogni nodo si può **comprimere** (▾/▸), **rinominare** (doppio clic sull'intestazione o ✎), **duplicare** (⧉) ed **eliminare** (✕). **Comprimi/Espandi** agisce su tutti i nodi.
 
@@ -282,6 +303,7 @@ Doppio clic su una porta per scollegarla. I collegamenti che creano **anelli** s
 | Nodo | Parametri principali |
 |---|---|
 | **Pixel** | X, Y, ripetizioni (N.x/N.y, Δx/Δy), colore |
+| **Linea** | X1, Y1, X2, Y2 (tutti collegabili), spessore, ripetizioni, colore |
 | **Rettangolo** | X, Y, Largh., Alt., pieno, ripetizioni, colore |
 | **Gradiente** | X, Y, Largh., Alt., direzione, due colori, ripetizioni |
 | **Bitmap 8×8** | X, Y, scala (1–16), disegno 8×8, colore |
@@ -391,6 +413,31 @@ Le traduzioni si trovano in `static/i18n/it.json` e `static/i18n/en.json`. L'ita
 
 Il codice applicativo deve rimanere uguale tra installazione pubblica e privata. Le differenze di ambiente vanno mantenute in `.env` e `compose.local.yml`, entrambi esclusi da Git. Per aggiornare l'installazione locale dopo aver pubblicato le modifiche: `git pull` e poi `docker compose -f compose.yml -f compose.local.yml up -d --build`. Prima dell'aggiornamento è consigliato fare un backup della cartella `data`.
 
+
+
+## Palinsesti API
+
+I palinsesti API sono indipendenti dal palinsesto ciclico e si configurano dalla sezione **⚡ Palinsesti API**. Ogni configurazione ha un ID stabile, una priorità, una o più board e una sequenza di oggetti (animazioni, grafi, testo, orologio o pausa). La stessa board può appartenere a più palinsesti.
+
+L'attivazione è temporanea: il palinsesto esegue la sequenza una volta e termina automaticamente dopo l'ultimo oggetto. Se sulla stessa board è già in esecuzione un palinsesto API con priorità inferiore, questo viene sospeso; al termine del più prioritario riprende dal frame e dal tempo raggiunti. Se non restano palinsesti API in attesa, riprende il palinsesto ciclico.
+
+Per abilitare l'attivazione, imposta `PLAYLIST_API_TOKEN` nel file `.env` e ricrea il container. L'endpoint di attivazione è:
+
+```http
+POST /api/api-playlists/{id}/activate
+Authorization: Bearer <PLAYLIST_API_TOKEN>
+```
+
+Esempio:
+
+```bash
+curl -X POST http://localhost:9910/api/api-playlists/cambio-meteo/activate \
+  -H "Authorization: Bearer $PLAYLIST_API_TOKEN"
+```
+
+La configurazione si gestisce con `GET/POST /api/api-playlists`, `PUT/DELETE /api/api-playlists/{id}`. Lo stato delle esecuzioni e delle code per board è disponibile su `GET /api/api-playlists/status`.
+
+La priorità più alta prevale; a parità di priorità viene rispettato l'ordine di attivazione. Una seconda attivazione dello stesso ID sulla stessa board mentre è già in coda o in esecuzione non crea un duplicato.
 
 ## API REST
 

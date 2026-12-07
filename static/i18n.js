@@ -26,7 +26,9 @@
     [/^Board (\d+)×(\d+) non supportata dal firmware$/u, {it:'Board $1×$2 non supportata dal firmware',en:'Board $1×$2 is not supported by the firmware'}],
     [/^Il grafo è incorporato in: (.*)$/u, {it:'Il grafo è incorporato in: $1',en:'The graph is embedded in: $1'}],
     [/^File di log non trovato: (.*)$/u, {it:'File di log non trovato: $1',en:'Log file not found: $1'}],
-    [/^Viewport X:(-?\\d+) Y:(-?\\d+)$/u, {it:'Viewport X:$1 Y:$2',en:'Viewport X:$1 Y:$2'}]
+    [/^(\d+) nodi selezionati$/u, {it:'$1 nodi selezionati',en:'$1 nodes selected'}],
+    [/^Grafi \((\d+)\)$/u, {it:'Grafi ($1)',en:'Graphs ($1)'}],
+    [/^Transizioni \((\d+)\)$/u, {it:'Transizioni ($1)',en:'Transitions ($1)'}]
   ];
 
   function detectLanguage() {

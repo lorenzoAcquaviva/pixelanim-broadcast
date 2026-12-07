@@ -1,5 +1,5 @@
 import logging
-from collections import deque
+from collections import Counter, deque
 from logging.handlers import RotatingFileHandler
 import ast, asyncio, hashlib, ipaddress, itertools, json, math, os, random, re, signal, socket, sqlite3, threading, time, unicodedata
 import multiprocessing as mp
@@ -19,9 +19,19 @@ from pydantic import BaseModel, Field, model_validator
 from database import (
     DEVICES_DB, PALETTE_CACHE_TTL, init_devices_db, device_db, public_device,
     autostart_devices, get_device, item_dict, playlist_items, save_playlist,
+    has_any_playlist_items, slot_rows, get_slot, create_slot, update_slot, delete_slot,
+    reorder_slots, active_playlist, current_slot_id,
     normalize_palette, get_palette, _invalidate_palette_cache,
+    api_playlist_rows, get_api_playlist, save_api_playlist, delete_api_playlist,
     _palette_cache, _palette_cache_stats,
 )
+
+try:
+    from database import DEFAULT_PALETTE
+except ImportError:      # palette di riserva se database.py non la espone
+    DEFAULT_PALETTE = ["#000000", "#ff6b2b", "#ff2d2d", "#ffd21f", "#39ff14", "#00e5c8",
+                       "#2f8bff", "#3a3aff", "#a855f7", "#ff3aa8", "#ffffff", "#ff9d2e",
+                       "#9dff2e", "#8a5a2b", "#7a7a7a", "#1d4d2b"]
 
 BASE_DIR = Path(__file__).resolve().parent
 MAX_PLAYLIST_ITEMS = 100
@@ -78,13 +88,23 @@ def _set_active_frame(device_id, frames, fps, width, height, color, palette, rgb
         "rev": next(_rev_counter), "frames": frames, "fps": fps,
         "width": width, "height": height, "color": color,
         "palette": palette, "rgb": rgb,
-        "running": running, "updated_at": time.time()}
+        "running": running, "updated_at": time.time(), "frame_index": 0}
 
 
 def _mark_running(device_id, running):
-    if device_id in active_frames:
-        active_frames[device_id]["running"] = running
-        active_frames[device_id]["updated_at"] = time.time()
+    active = active_frames.get(device_id)
+    if active is None:
+        return
+    now = time.time()
+    if not running and active.get("running"):
+        frames = active.get("frames") or []
+        if frames:
+            fps = max(1, int(active.get("fps", 1)))
+            elapsed = max(0.0, now - float(active.get("updated_at", now)))
+            active["frame_index"] = int(elapsed * fps) % len(frames)
+    elif running:
+        active["updated_at"] = now
+    active["running"] = running
 
 
 # ─── Logging su file (per analisi storica) ───────────────────────────────────
@@ -399,6 +419,31 @@ def tile_frames(frames, src_w, src_h, dst_w, dst_h, repeat_x=1):
     return out
 
 
+def upscale_frames(frames, k):
+    """Ingrandimento nearest-neighbor di k× (es. 8×8 → 16×16): ogni pixel diventa un blocco k×k."""
+    if k <= 1:
+        return frames
+    out = []
+    for f in frames:
+        rows = []
+        for row in f.get("pixels", []):
+            wide = [v for v in row for _ in range(k)]
+            rows.extend(list(wide) for _ in range(k))
+        out.append({"pixels": rows})
+    return out
+
+
+def effective_scale(device, item):
+    """Fattore di zoom dell'elemento (animazione/grafo/testo/orologio): 1 = nessuno."""
+    try:
+        k = int((item or {}).get("scale") or 1)
+    except (TypeError, ValueError):
+        k = 1
+    k = max(1, min(4, k))
+    w, h = int(device["width"]), int(device["height"])
+    return k if (w // k >= 1 and h // k >= 1) else 1
+
+
 def encode_animation(frames, width, height, rotate=False):
     bpr = max(1, width // 8)
     out = []
@@ -615,7 +660,7 @@ def clock_key_seconds():
 
 # ─── Grafi a nodi ────────────────────────────────────────────────────────────
 
-GRAPH_SOURCE_TYPES = {"time", "random"}
+GRAPH_SOURCE_TYPES = {"time", "random", "progress"}
 GRAPH_EXTERNAL_TYPES = {"external"}
 GRAPH_MEASURE_TYPES = {"width"}
 GRAPH_DERIVED_TYPES = {"math"}
@@ -624,17 +669,27 @@ GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TY
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_ALGO_BIND_PORTS = {"in1", "in2"}
 GRAPH_MATH_OPS = {"add", "sub", "mul", "div"}
-GRAPH_DRAW_TYPES = {"pixel", "rect", "text", "clock", "gradient", "bitmap", "circle", "subgraph", "animation", "algo", "viewport"}
-GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport"}
+GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "subgraph", "animation", "algo", "viewport",
+                    "tr_from", "tr_to"}
+GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix"}
+# Nodi disponibili solo nei grafi di tipo "transition" (effetti tra un elemento del palinsesto e il successivo):
+#   tr_from = frame uscente · tr_to = frame entrante · progress = avanzamento 0→1 · mix = miscela da/a
+GRAPH_TRANSITION_TYPES = {"tr_from", "tr_to", "progress", "mix"}
+GRAPH_TR_CURVES = {"linear", "in", "out", "inout"}
+GRAPH_TR_UNITS = {"w", "h", "pct", "px"}
+GRAPH_MIX_MODES = {"fade", "dissolve", "mask"}
+TRANSITION_MAX_FRAMES = 300
 GRAPH_OUT_TYPES = GRAPH_DRAW_TYPES.union(GRAPH_MOD_TYPES)
 GRAPH_NODE_TYPES = GRAPH_OUT_TYPES.union(GRAPH_VALUE_TYPES)
 GRAPH_TIME_MODES = {"linear", "pingpong", "sine"}
-GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r"}
+GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "x2", "y2"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
 GRAPH_TEXT_BIND_PORTS = {"text"}
 MAX_GRAPH_NODES = 100
 GRAPH_CANVAS_W, GRAPH_CANVAS_H = 6000, 4000
+# Spazio della tela dell'editor anche a sinistra e sopra l'origine: i nodi possono avere X fino a -3000 e Y fino a -2000.
+GRAPH_CANVAS_OX, GRAPH_CANVAS_OY = 3000, 2000
 GRAPH_FILE_FORMAT, GRAPH_BUNDLE_FORMAT, GRAPH_FILE_VERSION = "pixelanim-graph", "pixelanim-graphs", 1
 MAX_GRAPH_IMPORT = 200
 MAX_SUBGRAPH_DEPTH = 3
@@ -699,6 +754,39 @@ def _eval_random(p, k):
 def _eval_value(node, k, fps):
     p = node.get("params") or {}
     return _eval_random(p, k) if node.get("type") == "random" else _eval_time(p, k / max(1, fps))
+
+
+def _tr_curve(u, name):
+    if name == "in":
+        return u * u
+    if name == "out":
+        return 1 - (1 - u) * (1 - u)
+    if name == "inout":
+        return u * u * (3 - 2 * u)
+    return u
+
+
+def _eval_progress(p, k, n, width, height):
+    """Avanzamento della transizione: da `da` ad `a` (multipli dell'unità scelta) lungo i frame della clip."""
+    u = 1.0 if n <= 1 else min(1.0, max(0.0, k / (n - 1)))
+    u = _tr_curve(u, p.get("curve", "linear"))
+    base = {"w": width, "h": height, "pct": 100, "px": 1}.get(p.get("unit", "w"), width)
+    da, a = _pf(p, "da", 0.0), _pf(p, "a", 1.0)
+    return int(round(base * (da + (a - da) * u)))
+
+
+_HASH01 = {}
+
+
+def _hash01(x, y, seed):
+    key = (x, y, seed)
+    v = _HASH01.get(key)
+    if v is None:
+        h = 2166136261
+        for b in f"{seed}:{x}:{y}".encode("utf-8"):
+            h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+        v = _HASH01[key] = h / 4294967296.0
+    return v
 
 
 def _node_active_at(node, t_sec):
@@ -786,6 +874,8 @@ def _load_subgraph(p, stack=()):
         g = json.loads(row["data"])
     except ValueError:
         return None
+    if isinstance(g, dict) and g.get("kind") == "transition":
+        return None                      # una transizione non si incorpora come grafo
     return (row["id"], g) if isinstance(g, dict) else None
 
 
@@ -802,7 +892,7 @@ def graph_calc_nodes(graph):
 
 
 GRAPH_INPUT_KEYS = ("repeat", "combine_a", "combine_b", "color", "move", "rotate",
-                    "scale", "mirror", "blink", "trail", "width", "viewport")
+                    "scale", "mirror", "blink", "trail", "width", "viewport", "mix_a", "mix_b", "mix_m")
 
 
 def graph_inputs(nodes, links):
@@ -822,6 +912,9 @@ def graph_inputs(nodes, links):
                 inputs["combine_a"][to] = frm
             elif port == "b":
                 inputs["combine_b"][to] = frm
+        elif t == "mix":
+            if port in ("a", "b", "m"):
+                inputs["mix_" + port][to] = frm
         elif port == "in" and t in inputs:
             inputs[t][to] = frm
     return inputs
@@ -831,6 +924,8 @@ def _children(node, inputs):
     t, nid = node.get("type"), node.get("id")
     if t == "combine":
         return [inputs["combine_a"].get(nid), inputs["combine_b"].get(nid)]
+    if t == "mix":
+        return [inputs["mix_a"].get(nid), inputs["mix_b"].get(nid), inputs["mix_m"].get(nid)]
     if t in inputs:
         return [inputs[t].get(nid)]
     return []
@@ -867,12 +962,12 @@ def _value_order(nodes, inputs, binds, calc):
     return order
 
 
-def _clamp_pos(d, key, hi, default):
+def _clamp_pos(d, key, hi, default, lo=0):
     try:
         v = int(round(float(d.get(key, default))))
     except (TypeError, ValueError, OverflowError):
         v = default
-    d[key] = max(0, min(hi, v))
+    d[key] = max(lo, min(hi, v))
 
 
 def _check_acyclic(links):
@@ -910,8 +1005,19 @@ def check_graph(graph):
         if n["id"] in ids:
             raise HTTPException(400, f"Id nodo duplicato: {n['id'][:40]}")
         ids[n["id"]] = n
-        _clamp_pos(n, "x", GRAPH_CANVAS_W - 230, 30)
-        _clamp_pos(n, "y", GRAPH_CANVAS_H - 200, 30)
+        if n["type"] in GRAPH_TRANSITION_TYPES and graph.get("kind") != "transition":
+            raise HTTPException(400, f"Il nodo {n['type']} è disponibile solo nelle transizioni")
+        prm = n.get("params")
+        if isinstance(prm, dict):
+            for ck in _COLOR_KEYS:
+                if ck in prm:
+                    nv = _norm_color_param(prm[ck])
+                    if nv is None:
+                        del prm[ck]
+                    else:
+                        prm[ck] = nv
+        _clamp_pos(n, "x", GRAPH_CANVAS_W - 230, 30, -GRAPH_CANVAS_OX)
+        _clamp_pos(n, "y", GRAPH_CANVAS_H - 200, 30, -GRAPH_CANVAS_OY)
         name = n.get("name")
         if isinstance(name, str) and name.strip():
             n["name"] = name.strip()[:40]
@@ -977,10 +1083,17 @@ def check_graph(graph):
                 src = "".join(ch for ch in src if ch in "0123456789ABCDEF")
                 clean.append((src + "0" * (bw * bh))[:bw * bh])
             bp["w"], bp["h"], bp["frames"] = bw, bh, clean or ["0" * (bw * bh)]
+            bpal = bp.get("palette")      # palette propria della bitmap (facoltativa): 16 colori #rrggbb
+            if isinstance(bpal, list) and len(bpal) == 16 and all(isinstance(c, str) and _HEX_RE.match(c.strip()) for c in bpal):
+                bp["palette"] = ["#000000"] + [c.strip().lower() for c in bpal[1:]]
+            else:
+                bp.pop("palette", None)
+            bp["modo"] = "mono" if bp.get("modo") == "mono" else "color"
             raw_durations = bp.get("frame_durations") if isinstance(bp.get("frame_durations"), list) else []
             bp["frame_durations"] = [max(20, min(10000, _pi({"v": raw_durations[i] if i < len(raw_durations) else 100}, "v", 20, 10000, 100))) for i in range(len(bp["frames"]))]
             bp.pop("bits", None)
-            bp["color"] = _pi(bp, "color", 0, 15, 1)
+            _bc = _norm_color_param(bp.get("color"))      # indice 0..15 oppure "#rrggbb" (usato in modalità monocromatica)
+            bp["color"] = 1 if _bc is None else _bc
         if n["type"] == "external":
             ep = n.setdefault("params", {})
             key = str(ep.get("key") or "").strip()
@@ -991,6 +1104,17 @@ def check_graph(graph):
             ep["timeout"] = _pi(ep, "timeout", 0, 86400, 30)
         if n["type"] == "math":
             n.setdefault("params", {})["op"] = n["params"].get("op") if n["params"].get("op") in GRAPH_MATH_OPS else "add"
+        if n["type"] == "progress":
+            pp = n.setdefault("params", {})
+            pp["unit"] = pp.get("unit") if pp.get("unit") in GRAPH_TR_UNITS else "w"
+            pp["curve"] = pp.get("curve") if pp.get("curve") in GRAPH_TR_CURVES else "linear"
+            pp["da"] = max(-8.0, min(8.0, _pf(pp, "da", 0.0)))
+            pp["a"] = max(-8.0, min(8.0, _pf(pp, "a", 1.0)))
+        if n["type"] == "mix":
+            mp = n.setdefault("params", {})
+            mp["modo"] = mp.get("modo") if mp.get("modo") in GRAPH_MIX_MODES else "fade"
+            mp["curve"] = mp.get("curve") if mp.get("curve") in GRAPH_TR_CURVES else "linear"
+            mp["seed"] = _pi(mp, "seed", 0, 99999, 1)
     for l in links:
         if not isinstance(l, dict):
             raise HTTPException(400, "Link non valido")
@@ -1005,16 +1129,16 @@ def check_graph(graph):
             raise HTTPException(400, "Link verso un nodo inesistente")
         frm_node, to_node = ids[frm], ids[to]
         port = l.get("to_port", "x")
-        if port in ("in", "a", "b"):
+        if port in ("in", "a", "b", "m"):
             if to_node["type"] not in GRAPH_MOD_TYPES | GRAPH_MEASURE_TYPES:
                 raise HTTPException(400, f"Il nodo {to_node['type']} non accetta input da disegno")
             if frm_node["type"] not in GRAPH_OUT_TYPES:
                 raise HTTPException(400, "L'ingresso accetta solo nodi di disegno o modificatori")
             if to_node["type"] == "combine" and port not in ("a", "b"):
                 raise HTTPException(400, "Il nodo Combina accetta solo le porte 'a' e 'b'")
-            if to_node["type"] == "viewport" and frm_node["type"] not in ("subgraph", "animation", "bitmap"):
-                raise HTTPException(400, "Il Viewport accetta come sorgente un nodo Grafo o Animazione")
-            if to_node["type"] != "combine" and port != "in":
+            if to_node["type"] == "mix" and port not in ("a", "b", "m"):
+                raise HTTPException(400, "Il nodo Mix accetta solo le porte 'a', 'b' e 'm'")
+            if to_node["type"] not in ("combine", "mix") and port != "in":
                 raise HTTPException(400, f"Il nodo {to_node['type']} accetta solo la porta 'in'")
             continue
         if frm_node["type"] not in GRAPH_VALUE_TYPES:
@@ -1032,10 +1156,28 @@ def check_graph(graph):
                 raise HTTPException(400, f"Porta '{port}' non valida per {to_node['type']}")
         else:
             raise HTTPException(400, f"Il nodo {to_node['type']} non accetta binding")
+    if graph.get("kind") == "transition":
+        graph["kind"] = "transition"
+        try:
+            graph["duration"] = max(0.2, min(10.0, float(graph.get("duration", 1.5))))
+        except (TypeError, ValueError, OverflowError):
+            graph["duration"] = 1.5
+    else:
+        graph.pop("kind", None)
+        graph.pop("duration", None)
+    if graph.get("palette_mode") == "manual":
+        gp = graph.get("palette")
+        if not (isinstance(gp, list) and len(gp) == 16
+                and all(isinstance(c, str) and _HEX_RE.match(c) for c in gp)):
+            raise HTTPException(400, "La palette bloccata del grafo deve avere 16 colori #rrggbb")
+        graph["palette"] = ["#000000"] + [c.lower() for c in gp[1:]]
+    else:
+        graph.pop("palette_mode", None)
+        graph.pop("palette", None)
     out = graph.get("out")
     if isinstance(out, dict):
-        _clamp_pos(out, "x", GRAPH_CANVAS_W - 200, 620)
-        _clamp_pos(out, "y", GRAPH_CANVAS_H - 200, 30)
+        _clamp_pos(out, "x", GRAPH_CANVAS_W - 200, 620, -GRAPH_CANVAS_OX)
+        _clamp_pos(out, "y", GRAPH_CANVAS_H - 200, 30, -GRAPH_CANVAS_OY)
     elif out is not None:
         graph["out"] = {"x": 620, "y": 30}
     _check_acyclic(links)
@@ -1097,6 +1239,202 @@ def _anchor_x(ncols, width, x, align):
     return x
 
 
+# ─── Colori liberi e palette per grafo ───────────────────────────────────────
+# Durante il render i pixel non sono più indici 0..15 della palette globale ma id di un
+# registro di colori RGB (0 = spento). Un colore di un elemento può essere:
+#   · un intero 0..15  → voce della palette globale (come nei vecchi grafi)
+#   · una stringa "#rrggbb" → colore libero
+# A fine render finalize_frames() riduce i colori davvero usati a 15 (+ nero): in automatico
+# sceglie i migliori, in modalità "manual" usa la palette bloccata del grafo.
+# I frame escono come indici 0..15 insieme alla palette da mandare alla board.
+
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_COLOR_KEYS = ("color", "color_a", "color_b", "col")
+_CS = {"rgb": [(0, 0, 0)], "idx": {(0, 0, 0): 0}, "gpal": None, "gcache": {}}
+
+
+def _cs_reset(gpalette=None):
+    _CS["rgb"] = [(0, 0, 0)]
+    _CS["idx"] = {(0, 0, 0): 0}
+    ok = isinstance(gpalette, (list, tuple)) and len(gpalette) == 16 \
+        and all(isinstance(c, str) and _HEX_RE.match(c) for c in gpalette)
+    _CS["gpal"] = list(gpalette) if ok else None
+    _CS["gcache"] = {}
+
+
+def _hex_rgb(s):
+    return (int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16))
+
+
+def _rgb_hex(c):
+    return "#%02x%02x%02x" % (c[0], c[1], c[2])
+
+
+def _reg(rgb):
+    i = _CS["idx"].get(rgb)
+    if i is None:
+        i = len(_CS["rgb"])
+        _CS["rgb"].append(rgb)
+        _CS["idx"][rgb] = i
+    return i
+
+
+def _gid(i, default=1):
+    """Indice 0..15 della palette globale → id nel registro (0 = spento)."""
+    try:
+        i = max(0, min(15, int(i)))
+    except (TypeError, ValueError, OverflowError):
+        i = default
+    if i == 0:
+        return 0
+    c = _CS["gcache"].get(i)
+    if c is None:
+        c = _CS["gcache"][i] = _reg(_hex_rgb((_CS["gpal"] or DEFAULT_PALETTE)[i]))
+    return c
+
+
+def _cid(v, default=1):
+    """Valore di un parametro colore (intero o "#rrggbb") → id nel registro."""
+    if isinstance(v, str) and _HEX_RE.match(v.strip()):
+        return _reg(_hex_rgb(v.strip()))
+    if v is None or isinstance(v, bool):
+        return _gid(default)
+    return _gid(v, default)
+
+
+def _bitmap_gid(p):
+    """Per le bitmap: indice 0..15 del pixel → id nel registro. Usa la palette propria del nodo se c'è, altrimenti quella globale."""
+    pal = p.get("palette") if isinstance(p, dict) else None
+    if isinstance(pal, list) and len(pal) == 16 and all(isinstance(c, str) and _HEX_RE.match(c) for c in pal):
+        cache = {}
+
+        def f(i):
+            i = max(0, min(15, int(i)))
+            if i == 0:
+                return 0
+            r = cache.get(i)
+            if r is None:
+                r = cache[i] = _reg(_hex_rgb(pal[i]))
+            return r
+        return f
+    return _gid
+
+
+def _norm_color_param(v):
+    """Normalizza un colore salvato nel grafo: "#rrggbb" minuscolo oppure intero 0..15; None se non valido."""
+    if isinstance(v, str):
+        s = v.strip()
+        if _HEX_RE.match(s):
+            return s.lower()
+    if isinstance(v, bool):
+        return None
+    try:
+        return max(0, min(15, int(v)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+_CH_W = (2.0, 4.0, 3.0)   # peso percettivo approssimato di R, G, B
+
+
+def _color_dist(a, b):
+    dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    return 2 * dr * dr + 4 * dg * dg + 3 * db * db
+
+
+def _quantize(items, k):
+    """items: [(rgb, peso)] → al massimo k colori rappresentativi (median cut pesato + affinamento k-means)."""
+    boxes = [list(items)]
+    while len(boxes) < k:
+        best = None
+        for bi, box in enumerate(boxes):
+            if len(box) < 2:
+                continue
+            wsum = sum(c[1] for c in box)
+            for ch in range(3):
+                vals = [c[0][ch] for c in box]
+                rng = max(vals) - min(vals)
+                if rng <= 0:
+                    continue
+                score = rng * _CH_W[ch] * math.sqrt(wsum)
+                if best is None or score > best[0]:
+                    best = (score, bi, ch)
+        if best is None:
+            break
+        _, bi, ch = best
+        box = sorted(boxes[bi], key=lambda c: (c[0][ch], c[0]))
+        half, acc, cut = sum(c[1] for c in box) / 2.0, 0.0, 1
+        for i, c in enumerate(box[:-1]):
+            acc += c[1]
+            cut = i + 1
+            if acc >= half:
+                break
+        boxes[bi:bi + 1] = [box[:cut], box[cut:]]
+
+    def centroid(group, fallback):
+        w = sum(c[1] for c in group)
+        if not w:
+            return fallback
+        return tuple(int(round(sum(c[0][ch] * c[1] for c in group) / w)) for ch in range(3))
+
+    cents = [centroid(b, b[0][0]) for b in boxes]
+    for _ in range(6):
+        groups = [[] for _ in cents]
+        for it in items:
+            gi = min(range(len(cents)), key=lambda j: _color_dist(it[0], cents[j]))
+            groups[gi].append(it)
+        new = [centroid(g, cents[j]) for j, g in enumerate(groups)]
+        if new == cents:
+            break
+        cents = new
+    return cents
+
+
+def finalize_frames(frames, graph):
+    """Frame con id del registro → (frame con indici 0..15, palette di 16 colori #rrggbb)."""
+    reg = _CS["rgb"]
+    counts = Counter()
+    for fr in frames:
+        for row in fr:
+            counts.update(row)
+    counts.pop(0, None)
+
+    gp = graph.get("palette") if isinstance(graph, dict) else None
+    manual = isinstance(graph, dict) and graph.get("palette_mode") == "manual" \
+        and isinstance(gp, list) and len(gp) == 16 \
+        and all(isinstance(c, str) and _HEX_RE.match(c) for c in gp)
+
+    lut = [0] * len(reg)
+    if manual:
+        palette = ["#000000"] + [c.lower() for c in gp[1:]]
+        slots = [(i, _hex_rgb(palette[i])) for i in range(1, 16) if palette[i] != "#000000"] \
+            or [(1, (0, 0, 0))]
+        for cid in counts:
+            lut[cid] = min(slots, key=lambda s: (_color_dist(reg[cid], s[1]), s[0]))[0]
+    else:
+        items = [(reg[cid], n) for cid, n in counts.items()]
+        if len(items) <= 15:
+            cents = [c for c, _ in sorted(items, key=lambda it: -it[1])]
+            for cid in counts:
+                lut[cid] = cents.index(reg[cid]) + 1
+        else:
+            cents = _quantize(items, 15)
+            assign = {cid: min(range(len(cents)), key=lambda j: _color_dist(reg[cid], cents[j]))
+                      for cid in counts}
+            used = Counter()
+            for cid, j in assign.items():
+                used[j] += counts[cid]
+            order = [j for j, _ in used.most_common()]
+            rank = {j: r + 1 for r, j in enumerate(order)}
+            cents = [cents[j] for j in order]
+            for cid, j in assign.items():
+                lut[cid] = rank[j]
+        palette = ["#000000"] + [_rgb_hex(c) for c in cents] + ["#000000"] * (15 - len(cents))
+
+    out = [[[lut[v] for v in row] for row in fr] for fr in frames]
+    return out, palette
+
+
 def _draw_cols(canvas, cols, x0, y0, color, width, height):
     for i in range(max(0, -x0), min(len(cols), width - x0)):
         bits = cols[i]
@@ -1108,14 +1446,21 @@ def _draw_cols(canvas, cols, x0, y0, color, width, height):
 
 
 def _draw_gradient(canvas, x, y, w, h, direction, ca, cb, width, height):
+    """ca, cb: id nel registro. Il gradiente è un vero passaggio RGB tra i due colori."""
     if w <= 0 or h <= 0:
         return
-    ca = max(0, min(15, ca))
-    cb = max(0, min(15, cb))
+    ra, rb = _CS["rgb"][ca], _CS["rgb"][cb]
+    vert = direction == "v"
+    span = max(1, (h if vert else w) - 1)
+    cache = {}
     for yy in range(max(0, y), min(height, y + h)):
         for xx in range(max(0, x), min(width, x + w)):
-            t = (yy - y) / max(1, h - 1) if direction == "v" else (xx - x) / max(1, w - 1)
-            canvas[yy][xx] = int(round(ca + (cb - ca) * t))
+            s = (yy - y) if vert else (xx - x)
+            c = cache.get(s)
+            if c is None:
+                t = s / span
+                c = cache[s] = _reg(tuple(int(round(a + (b - a) * t)) for a, b in zip(ra, rb)))
+            canvas[yy][xx] = c
 
 
 def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
@@ -1178,10 +1523,44 @@ def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
     return cycle
 
 
+def _viewport_canvas(p, width, height):
+    """Dimensioni della tela su cui il Viewport disegna le sorgenti "generiche" (pixel, linee, testo, modificatori...).
+    0 = automatico: 4 volte la larghezza e 4 volte l'altezza del display (così X e Y hanno sempre spazio per muoversi)."""
+    cw = _pi(p, "cw", 0, 512, 0) or min(512, width * 4)
+    ch = _pi(p, "ch", 0, 256, 0) or min(256, height * 4)
+    return cw, ch
+
+
+def _plot_line(canvas, x0, y0, x1, y1, color, width, height, thick=1):
+    """Linea di Bresenham (con spessore: pennello quadrato centrato sul tratto)."""
+    dx, dy = abs(x1 - x0), abs(y1 - y0)
+    sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+    err = dx - dy
+    off = thick // 2
+    for _ in range(min(dx + dy + 1, 4000)):
+        for by in range(thick):
+            py = y0 - off + by
+            if 0 <= py < height:
+                row = canvas[py]
+                for bx in range(thick):
+                    px = x0 - off + bx
+                    if 0 <= px < width:
+                        row[px] = color
+        if x0 == x1 and y0 == y1:
+            break
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x0 += sx
+        if e2 < dx:
+            err += dx
+            y0 += sy
+
+
 def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_node):
     p = node.get("params") or {}
     t = node["type"]
-    color = _pi(p, "color", 0, 15, 1)
+    color = _cid(p.get("color"), 1)
     x = _resolve(p, "x", time_values, binds_for_node, -256, 256, 0)
     y = _resolve(p, "y", time_values, binds_for_node, -256, 256, _default_y0(height))
 
@@ -1193,6 +1572,16 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
                 px, py = x + i * dx, y + j * dy
                 if 0 <= px < width and 0 <= py < height:
                     canvas[py][px] = color
+    elif t == "line":
+        x2 = _resolve(p, "x2", time_values, binds_for_node, -256, 256, 7)
+        y2 = _resolve(p, "y2", time_values, binds_for_node, -256, 256, 7)
+        thick = _pi(p, "th", 1, 16, 1)
+        nx, ny = _pi(p, "nx", 1, 32, 1), _pi(p, "ny", 1, 32, 1)
+        ddx, ddy = _pi(p, "dx", -256, 256, 4), _pi(p, "dy", -256, 256, 4)
+        for j in range(ny):
+            for i in range(nx):
+                ox, oy = i * ddx, j * ddy
+                _plot_line(canvas, x + ox, y + oy, x2 + ox, y2 + oy, color, width, height, thick)
     elif t == "rect":
         w = _resolve(p, "w", time_values, binds_for_node, 0, 256, 1)
         h = _resolve(p, "h", time_values, binds_for_node, 0, 256, 1)
@@ -1208,7 +1597,7 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
     elif t == "gradient":
         w = _resolve(p, "w", time_values, binds_for_node, 1, 256, 8)
         h = _resolve(p, "h", time_values, binds_for_node, 1, 256, 8)
-        ca, cb = _pi(p, "color_a", 0, 15, 1), _pi(p, "color_b", 0, 15, 7)
+        ca, cb = _cid(p.get("color_a"), 1), _cid(p.get("color_b"), 7)
         direction = p.get("direction", "h")
         nx, ny = _pi(p, "nx", 1, 32, 1), _pi(p, "ny", 1, 32, 1)
         ddx, ddy = _pi(p, "dx", -256, 256, 8), _pi(p, "dy", -256, 256, 8)
@@ -1219,6 +1608,9 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
         bw = _pi(p, "w", 1, 128, 8)
         bh = _pi(p, "h", 1, 128, 8)
         frames = p.get("frames") if isinstance(p.get("frames"), list) else []
+        bgid = _bitmap_gid(p)
+        bmono = p.get("modo") == "mono"          # monocromatica: tutti i pixel non trasparenti usano il colore del nodo
+        bmono_id = _cid(p.get("color"), 1) if bmono else 0
         if not frames:
             # Compatibilità in lettura con grafi non ancora normalizzati.
             old = (str(p.get("bits", "")) + "0" * 16)[:16]
@@ -1226,7 +1618,7 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
             for yy in range(8):
                 try: byte = int(old[yy * 2:yy * 2 + 2], 16)
                 except ValueError: byte = 0
-                frame.extend(format(color, "X") if byte & (1 << (7 - xx)) else "0" for xx in range(8))
+                frame.extend(format(_pi(p, "color", 0, 15, 1), "X") if byte & (1 << (7 - xx)) else "0" for xx in range(8))
             frames = ["".join(frame)]
             bw = bh = 8
         frame = str(frames[_bitmap_frame_index(p, k, fps)] or "")
@@ -1236,6 +1628,9 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
                 pos = yy * bw + xx
                 try: pixel_color = int(frame[pos], 16)
                 except (ValueError, IndexError): pixel_color = 0
+                if not pixel_color:
+                    continue
+                pixel_color = bmono_id if bmono else bgid(pixel_color)
                 if not pixel_color:
                     continue
                 for dy in range(sc):
@@ -1412,11 +1807,11 @@ def eval_node_matrix(node_id, k, ctx):
         ctx["busy"].discard(node_id)
 
 
-def _blit(matrix, frame, n, ctx):
+def _blit(matrix, frame, n, ctx, src="sub"):
     p, rb = n.get("params") or {}, ctx["binds"].get(n["id"], {})
     x = _resolve(p, "x", ctx["time_values"], rb, -256, 256, 0)
     y = _resolve(p, "y", ctx["time_values"], rb, -256, 256, 0)
-    mono, col = p.get("modo") == "mono", _pi(p, "color", 0, 15, 1)
+    mono, col = p.get("modo") == "mono", _cid(p.get("color"), 1)
     width, height = ctx["width"], ctx["height"]
     for sy, row in enumerate(frame):
         py = y + sy
@@ -1425,7 +1820,7 @@ def _blit(matrix, frame, n, ctx):
         for sx, v in enumerate(row):
             px = x + sx
             if v and 0 <= px < width:
-                matrix[py][px] = col if mono else v
+                matrix[py][px] = col if mono else (v if src == "sub" else _cid(v, 1))
 
 
 def _draw_subgraph(matrix, n, k, ctx):
@@ -1437,7 +1832,7 @@ def _draw_subgraph(matrix, n, k, ctx):
 def _draw_algo(matrix, n, k, ctx):
     frame = ctx["algo_mat"].get(n["id"])
     if frame:
-        _blit(matrix, frame, n, ctx)
+        _blit(matrix, frame, n, ctx, "algo")
 
 
 def _eval_algo_frame(cn, k, t_sec, ctx):
@@ -1478,7 +1873,7 @@ def _anim_frame(n, k, ctx):
 def _draw_animation(matrix, n, k, ctx):
     frame = _anim_frame(n, k, ctx)
     if frame:
-        _blit(matrix, frame, n, ctx)
+        _blit(matrix, frame, n, ctx, "anim")
 
 
 # ─── Nodo algoritmico: script Python eseguito in sandbox ─────────────────────
@@ -1627,6 +2022,16 @@ def _algo_exc_text(exc):
     return f"riga {ln}: {msg}" if ln else msg
 
 
+def _algo_color(c, default):
+    """Colore di pixel()/rect()/…: intero 0..15 (palette globale) oppure "#rrggbb"."""
+    if isinstance(c, str) and _HEX_RE.match(c.strip()):
+        return c.strip().lower()
+    try:
+        return max(0, min(15, int(c)))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 class AlgoRunner:
     """Esegue lo script di un nodo Algoritmico un frame alla volta.
     Ingressi dello script: in1, in2. Uscite: out1, out2 (variabili lette dopo ogni frame).
@@ -1639,7 +2044,7 @@ class AlgoRunner:
         self.N = N = _pi(params, "frames", 1, ALGO_MAX_FRAMES, 32)
         self.seed = seed = _pi(params, "seed", 0, 99999, 1)
         self.keep = bool(params.get("keep"))
-        default_c = _pi(params, "color", 0, 15, 1)
+        default_c = _algo_color(params.get("color"), 1)
         self.empty = not script.strip()
         self.code = None if self.empty else _algo_compile(script)   # AlgoError se non valido
         self.spent = 0.0
@@ -1647,12 +2052,7 @@ class AlgoRunner:
         self.rng = rng = random.Random(seed)
 
         def _col(c):
-            if c is None:
-                return default_c
-            try:
-                return max(0, min(15, int(c)))
-            except (TypeError, ValueError, OverflowError):
-                return default_c
+            return default_c if c is None else _algo_color(c, default_c)
 
         def _ri(v):
             return int(math.floor(v + 0.5))
@@ -1815,27 +2215,64 @@ def _eval_node_matrix(node_id, k, ctx):
                             try: row.append(int(raw[by * bw + bx], 16))
                             except (ValueError, IndexError): row.append(0)
                         source_frame.append(row)
+            else:
+                # Generatore o modificatore: viene disegnato su una tela più grande del display (cw x ch),
+                # con una cache propria, e il Viewport ne ritaglia la finestra.
+                cw, ch = _viewport_canvas(p, width, height)
+                sub_ctx = dict(ctx, width=cw, height=ch,
+                               cache=ctx.setdefault("vp_caches", {}).setdefault((cw, ch), {}))
+                source_frame = eval_node_matrix(source_id, k, sub_ctx)
         if source_frame:
             source_h = len(source_frame)
             source_w = len(source_frame[0]) if source_h else 0
             rb = ctx["binds"].get(node_id, {})
-            x0 = _resolve(p, "x", ctx["time_values"], rb, 0, max(0, source_w - width), 0)
-            y0 = _resolve(p, "y", ctx["time_values"], rb, 0, max(0, source_h - height), 0)
+            if p.get("free"):
+                x0 = _resolve(p, "x", ctx["time_values"], rb, -width, source_w, 0)
+                y0 = _resolve(p, "y", ctx["time_values"], rb, -height, source_h, 0)
+            else:
+                x0 = _resolve(p, "x", ctx["time_values"], rb, 0, max(0, source_w - width), 0)
+                y0 = _resolve(p, "y", ctx["time_values"], rb, 0, max(0, source_h - height), 0)
             source_params = source_node.get("params") or {}
-            mono = source_params.get("modo") == "mono"
-            mono_color = _pi(source_params, "color", 0, 15, 1)
+            generic = source_node.get("type") not in ("subgraph", "animation", "bitmap")
+            mono = source_params.get("modo") == "mono" and not generic
+            mono_color = _cid(source_params.get("color"), 1)
+            from_sub = generic or source_node.get("type") == "subgraph"   # già id del registro colori
+            src_gid = _bitmap_gid(source_params) if source_node.get("type") == "bitmap" else _gid
             for yy in range(height):
                 sy = y0 + yy
+                if sy < 0:
+                    continue
                 if sy >= source_h:
                     break
                 row = source_frame[sy]
                 for xx in range(width):
                     sx = x0 + xx
+                    if sx < 0:
+                        continue
                     if sx >= source_w:
                         break
                     value = row[sx]
                     if value:
-                        matrix[yy][xx] = mono_color if mono else value
+                        matrix[yy][xx] = mono_color if mono else (value if from_sub else src_gid(value))
+        ctx["cache"][cache_key] = matrix
+        return matrix
+
+    if t in ("tr_from", "tr_to"):
+        tr = ctx.get("tr")
+        if tr:
+            rb = ctx["binds"].get(node_id, {})
+            ox = _resolve(p, "x", ctx["time_values"], rb, -256, 256, 0)
+            oy = _resolve(p, "y", ctx["time_values"], rb, -256, 256, 0)
+            seq = tr["from"] if t == "tr_from" else tr["to"]
+            src = seq[k % len(seq)]
+            for sy, row in enumerate(src):
+                py = sy + oy
+                if not 0 <= py < height:
+                    continue
+                for sx, v in enumerate(row):
+                    px = sx + ox
+                    if v and 0 <= px < width:
+                        matrix[py][px] = v
         ctx["cache"][cache_key] = matrix
         return matrix
 
@@ -1867,7 +2304,7 @@ def _eval_node_matrix(node_id, k, ctx):
         for j in range(ny):
             for i in range(nx):
                 idx = j * nx + i
-                target = (cstart + cstep * idx) % 16 if mode == "override" else None
+                target = _gid((cstart + cstep * idx) % 16) if mode == "override" else None
                 tx, ty = x + i * dx, y + j * dy
                 for yy in range(height):
                     for xx in range(width):
@@ -1892,9 +2329,37 @@ def _eval_node_matrix(node_id, k, ctx):
                     matrix[y][x] = 0 if (va and vb) else (va or vb)
                 else:
                     matrix[y][x] = 0 if vb else va
+    elif t == "mix":
+        mat_a = eval_node_matrix(get_in("mix_a"), k, ctx)
+        mat_b = eval_node_matrix(get_in("mix_b"), k, ctx)
+        modo = p.get("modo", "fade")
+        w = _tr_curve(ctx.get("prog", 1.0), p.get("curve", "linear"))
+        if modo == "mask":
+            mat_m = eval_node_matrix(get_in("mix_m"), k, ctx)
+            for y in range(height):
+                for x in range(width):
+                    matrix[y][x] = mat_b[y][x] if mat_m[y][x] else mat_a[y][x]
+        elif modo == "dissolve":
+            seed = _pi(p, "seed", 0, 99999, 1)
+            for y in range(height):
+                for x in range(width):
+                    matrix[y][x] = mat_b[y][x] if _hash01(x, y, seed) < w else mat_a[y][x]
+        else:                                     # fade: miscela RGB vera tra i due colori
+            reg, cache = _CS["rgb"], {}
+            for y in range(height):
+                for x in range(width):
+                    va, vb = mat_a[y][x], mat_b[y][x]
+                    if va == vb:
+                        matrix[y][x] = va
+                        continue
+                    c = cache.get((va, vb))
+                    if c is None:
+                        ra, rb2 = reg[va], reg[vb]
+                        c = cache[(va, vb)] = _reg(tuple(int(round(a + (b - a) * w)) for a, b in zip(ra, rb2)))
+                    matrix[y][x] = c
     elif t == "color":
         inner_mat = eval_node_matrix(get_in("color"), k, ctx)
-        col = _pi(p, "col", 0, 15, 2)
+        col = _cid(p.get("col"), 2)
         for y in range(height):
             for x in range(width):
                 if inner_mat[y][x]:
@@ -1970,6 +2435,7 @@ def _eval_node_matrix(node_id, k, ctx):
     elif t == "trail":
         inner_id = get_in(t)
         n_count, step, eco = _pi(p, "n", 0, 30, 3), _pi(p, "passo", 1, 30, 1), _pi(p, "eco", 0, 15, 0)
+        eco_id = _gid(eco)
         for i in range(n_count, -1, -1):
             past_k = (k - i * step) % ctx["cycle"]
             past_mat = eval_node_matrix(inner_id, past_k, ctx)
@@ -1977,14 +2443,60 @@ def _eval_node_matrix(node_id, k, ctx):
                 for xx in range(width):
                     val = past_mat[yy][xx]
                     if val:
-                        matrix[yy][xx] = eco if (i > 0 and eco > 0) else val
+                        matrix[yy][xx] = eco_id if (i > 0 and eco > 0) else val
 
     ctx["cache"][cache_key] = matrix
     return matrix
 
 
+def frame_to_rgb(frame, palette):
+    """Frame a indici (0..15) + palette → righe di "#rrggbb" (None = spento)."""
+    return [[palette[v] if v else None for v in row] for row in frame]
+
+
+def tr_pattern_rgb(name, w, h):
+    """Immagini di prova per l'anteprima di una transizione."""
+    def grid(fn):
+        return [[fn(x, y) for x in range(w)] for y in range(h)]
+    if name == "checker":
+        return grid(lambda x, y: "#2f8bff" if ((x // 2) + (y // 2)) % 2 == 0 else None)
+    if name == "stripes":
+        cols = ["#ff2d2d", "#ffd21f", "#39ff14", "#2f8bff"]
+        return grid(lambda x, y: cols[(x // 2) % 4])
+    if name == "gradient":
+        def g(x, y):
+            t = x / max(1, w - 1)
+            a, b = (255, 45, 45), (58, 58, 255)
+            return "#%02x%02x%02x" % tuple(int(round(p + (q - p) * t)) for p, q in zip(a, b))
+        return grid(g)
+    if name == "circle":
+        cx, cy, r = (w - 1) / 2, (h - 1) / 2, min(w, h) / 2 - 0.5
+        return grid(lambda x, y: "#39ff14" if (x - cx) ** 2 + (y - cy) ** 2 <= r * r else None)
+    if name == "fill":
+        return grid(lambda x, y: "#ffd21f")
+    return grid(lambda x, y: None)         # blank
+
+
+def _tr_prepare(t):
+    """Converte le sorgenti RGB della transizione (righe di "#rrggbb" o None) in id del registro colori."""
+    def conv(img):
+        return [[_reg(_hex_rgb(c)) if isinstance(c, str) and _HEX_RE.match(c) else 0 for c in row] for row in (img or [])]
+    n = max(2, min(TRANSITION_MAX_FRAMES, int(t.get("frames") or 16)))
+    to = [conv(f) for f in (t.get("to") or [])] or [[]]
+    raw_from = t.get("from") or []
+    # "from" è una sola immagine (righe di colori) oppure una lista di immagini: l'animazione uscente che continua.
+    if raw_from and raw_from[0] and isinstance(raw_from[0][0], list):
+        frm = [conv(f) for f in raw_from] or [[]]
+    else:
+        frm = [conv(raw_from)]
+    return {"n": n, "from": frm, "to": to}
+
+
 def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=None, _depth=0, _stack=(),
-                 warnings_out=None, external_values=None):
+                 warnings_out=None, external_values=None, gpalette=None, transition=None):
+    if _depth == 0:
+        _cs_reset(gpalette)
+    tr = _tr_prepare(transition) if (transition and _depth == 0) else None
     layers = graph_layers(graph)
     time_nodes = graph_time_nodes(graph)
     calc_nodes = graph_calc_nodes(graph)
@@ -2086,7 +2598,22 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
         if not fr:
             algo_state[nid]["dead"] = True
 
-    periods = [max(1, node_period(nodes[nid], width, fps, time_nodes, binds.get(nid, {}), loops))
+    # Nodi a monte di un Viewport su tela propria: il loro periodo (es. testo che scorre) dipende dalla larghezza della tela.
+    canvas_w = {}
+    for vid in reached:
+        vn = nodes[vid]
+        src = inputs["viewport"].get(vid) if vn.get("type") == "viewport" else None
+        if not src or nodes.get(src, {}).get("type") in ("subgraph", "animation", "bitmap"):
+            continue
+        cw = _viewport_canvas(vn.get("params") or {}, width, height)[0]
+        stack = [src]
+        while stack:
+            cid = stack.pop()
+            if not cid or cid in canvas_w or cid not in nodes:
+                continue
+            canvas_w[cid] = cw
+            stack.extend(_children(nodes[cid], inputs))
+    periods = [max(1, node_period(nodes[nid], canvas_w.get(nid, width), fps, time_nodes, binds.get(nid, {}), loops))
                for nid in reached]
 
     if not periods:
@@ -2096,9 +2623,14 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
         cycle = math.lcm(cycle, per)
     min_cycle = min(max_frames, max(16, fps * 2))
     if cycle < min_cycle:
-        cycle = min_cycle
+        # Il ciclo va allungato per MULTIPLI del periodo: se non lo è, al giro successivo
+        # l'animazione riparte dal frame 0 invece che dal frame giusto e si vede uno strappo.
+        mult = math.ceil(min_cycle / cycle)
+        cycle = cycle * mult if cycle * mult <= max_frames else max(cycle, (max_frames // cycle) * cycle)
     if cycle > max_frames:
         cycle = max_frames
+    if tr:
+        cycle = tr["n"]            # una transizione dura esattamente i suoi frame
 
     if values_out is not None:
         for cid in calc_order:
@@ -2119,7 +2651,12 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
         t_sec = k / max(1, fps)
         time_values = {}
         for tid, tn in time_nodes.items():
-            time_values[tid] = _eval_value(tn, k, fps) if _node_active_at(tn, t_sec) else 0
+            if not _node_active_at(tn, t_sec):
+                time_values[tid] = 0
+            elif tn.get("type") == "progress":
+                time_values[tid] = _eval_progress(tn.get("params") or {}, k, cycle, width, height)
+            else:
+                time_values[tid] = _eval_value(tn, k, fps)
         for eid, en in external_nodes.items():
             ep = en.get("params") or {}
             key = ep.get("key", "")
@@ -2133,7 +2670,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
         ctx = {"nodes": nodes, "inputs": inputs, "binds": binds, "time_values": time_values,
                "width": width, "height": height, "fps": fps, "now": now, "cycle": cycle,
                "cache": {}, "busy": set(), "mbusy": set(), "sub_frames": sub_frames, "anims": anims,
-               "algo": algo_state, "algo_mat": {}, "warn": local_warn}
+               "algo": algo_state, "algo_mat": {}, "warn": local_warn,
+               "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0}
         for cid in calc_order:
             cn = calc_nodes[cid]
             if cn["type"] == "algo":
@@ -2411,13 +2949,16 @@ def _render_worker(payload: dict) -> dict:
         values_out=values,
         warnings_out=warnings,
         external_values=payload.get("external_values") or {},
+        gpalette=payload.get("gpal"),
+        transition=payload.get("transition"),
     )
+    frames, palette = finalize_frames(frames, payload["graph"])
     total = len(frames)
     max_out = payload.get("max_out")
     if max_out:
         frames = frames[:max_out]
         values = {nid: v[:max_out] for nid, v in values.items()}
-    return {"total": total, "frames": frames, "values": values, "warnings": warnings}
+    return {"total": total, "frames": frames, "values": values, "warnings": warnings, "palette": palette}
 
 
 # ─── Cache render risultato completo ─────────────────────────────────────────
@@ -2457,8 +2998,8 @@ def _cache_scope(graph, now):
     return "static", 3600
 
 
-def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope):
-    blob = json.dumps([graph, width, height, fps, max_frames, max_out],
+def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal=None, transition=None):
+    blob = json.dumps([graph, width, height, fps, max_frames, max_out, gpal, transition],
                       sort_keys=True, separators=(",", ":"))
     h = hashlib.blake2b(blob.encode(), digest_size=16).hexdigest()
     return f"{h}:{scope}"
@@ -2534,7 +3075,7 @@ def graph_has_external_inputs(graph, _stack=(), _depth=0):
     return False
 
 
-async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, timeout):
+async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, timeout, transition=None):
     if _render_pool is None:
         raise PlayError("Render pool non disponibile", 503)
 
@@ -2542,10 +3083,18 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
     dynamic_inputs = graph_has_external_inputs(graph)
     external_values, external_revision = get_external_inputs()
     scope, ttl = _cache_scope(graph, now)
-    cache_key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope)
+    gpal = get_palette()
+    # Le transizioni non si cachano: i frame uscenti dipendono dall'istante, la chiave sarebbe ogni volta
+    # diversa (mai un HIT) e ogni inserimento espellerebbe una voce utile.
+    # Idem per i grafi con orologio a secondi/minuti: la chiave cambia ogni 1-60 s, quasi mai si rilegge
+    # (nel log: 0 HIT su 4193 inserimenti a secondi, 3% a minuti) e intasa la cache. Si cachano solo
+    # scope "static" e "ora" (ttl >= 3600).
+    fast_clock = ttl < 3600
+    use_cache = not RENDER_CACHE_DISABLED and not dynamic_inputs and transition is None and not fast_clock
+    cache_key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal, transition) if use_cache else None
     t_start = time.monotonic()
 
-    if not RENDER_CACHE_DISABLED and not dynamic_inputs:
+    if use_cache:
         cached = _render_cache_get(cache_key)
         if cached is not None:
             dt = time.monotonic() - t_start
@@ -2566,6 +3115,8 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
                 "now": now.isoformat(),
                 "anims": anims_snapshot,
                 "external_values": external_values,
+                "gpal": gpal,
+                "transition": transition,
                 "max_frames": max_frames,
                 "max_out": max_out,
             }),
@@ -2581,9 +3132,10 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
         result["_external_state"] = {key: {"updated_at": rec.get("updated_at", 0)}
                                      for key, rec in external_values.items()}
     dt = time.monotonic() - t_start
-    if RENDER_CACHE_DISABLED or dynamic_inputs:
+    if not use_cache:
         _render_cache_stats["bypass"] += 1
-        reason = "external-input" if dynamic_inputs else "disabled"
+        reason = ("external-input" if dynamic_inputs else "transition" if transition is not None
+                  else "clock-fast" if fast_clock else "disabled")
         log.info(f"[render] BYPASS    ({dt:.2f}s) reason={reason} scope={scope} "
                  f"{width}x{height}@{fps}fps frames={len(result['frames'])}")
         _stats_record_render("bypass", scope, width, height, fps, dt)
@@ -2696,6 +3248,9 @@ async def ensure_link(device, link, color):
 async def load_content(device, item):
     kind = item.get("type", "animation")
     width, height = int(device["width"]), int(device["height"])
+    # Con ingrandimento k× si renderizza a dimensione ridotta (più veloce) e poi si ingrandisce in play_item.
+    k = effective_scale(device, item)
+    width, height = width // k, height // k
 
     if kind == "animation":
         return await fetch_animation(item["animation_id"])
@@ -2708,8 +3263,10 @@ async def load_content(device, item):
         result = await _render_in_pool(
             graph, width, height, item["fps"],
             max_frames=4000, max_out=None, timeout=120.0,
+            transition=item.get("_transition"),       # solo per la prova di una transizione sulla board
         )
         frames = result["frames"]
+        graph_palette = result.get("palette")
         for w in result.get("warnings") or []:
             log.info(f"[graph] {w['msg']}")
             _stats_record_error(f"graph: {w['msg']}")
@@ -2717,10 +3274,12 @@ async def load_content(device, item):
         frames = render_text(item["text"], width, height)
     else:
         frames = render_clock(width, height, local_now())
-    return {"width": width, "height": height,
+    info = {"width": width, "height": height,
             "_external_revision": result.get("_external_revision") if kind == "graph" else None,
-            "_external_state": result.get("_external_state", {}) if kind == "graph" else {}}, \
-           [{"pixels": f} for f in frames]
+            "_external_state": result.get("_external_state", {}) if kind == "graph" else {}}
+    if kind == "graph" and graph_palette:
+        info["_palette"] = graph_palette      # palette scelta/bloccata per questo grafo
+    return info, [{"pixels": f} for f in frames]
 
 
 async def play_pause(device, item, link):
@@ -2750,68 +3309,318 @@ async def play_pause(device, item, link):
     return link, info
 
 
-async def play_item(device, item, link, loop=True, frame_offset=0, phase_started=None):
-    kind = item.get("type", "animation")
-    if kind == "pause":
-        return await play_pause(device, item, link)
+async def _prepare_item_payload(device, item, content=None):
+    """Carica, adatta e codifica un elemento SENZA inviarlo alla board (parte pesante di play_item).
 
+    Si può preparare in anticipo (es. mentre gira una transizione) e inviare subito dopo con
+    play_item(prepared=...). `content` = (animation, frames) già caricati, per non rifare il render."""
+    kind = item.get("type", "animation")
     check_dims(device)
     rgb = rgb_from(item["color"], item["brightness"])
-    animation, frames = await load_content(device, item)
+    animation, frames = content if content is not None else await load_content(device, item)
     fps = 1 if kind == "clock" else item["fps"]
-    if phase_started is not None:
-        frame_offset = int((time.monotonic() - phase_started) * max(1, fps))
     use_pal = item["use_palette"] and kind in ("animation", "graph")
     did = device["id"]
 
     dev_w, dev_h = int(device["width"]), int(device["height"])
     src_w = int(animation.get("width", dev_w))
     src_h = int(animation.get("height", dev_h))
+    scale = effective_scale(device, item)
+    if scale > 1:
+        frames = upscale_frames(frames, scale)
+        src_w, src_h = src_w * scale, src_h * scale
 
     log.info(f"[play_item] device={did} kind={kind} fps={fps} frames={len(frames)} "
-             f"src={src_w}x{src_h} dst={dev_w}x{dev_h}")
-    _stats_record_play(did, kind)
+             f"src={src_w}x{src_h} dst={dev_w}x{dev_h} scale={scale}")
 
     if src_w > dev_w:
         raise PlayError(
-            f"Animazione troppo larga per la board: {src_w} > {dev_w}", 400)
+            f"Animazione troppo larga per la board: {src_w} > {dev_w}"
+            + (f" (con ingrandimento {scale}×)" if scale > 1 else ""), 400)
     if src_h > dev_h:
         raise PlayError(
-            f"Animazione troppo alta per la board: {src_h} > {dev_h}", 400)
+            f"Animazione troppo alta per la board: {src_h} > {dev_h}"
+            + (f" (con ingrandimento {scale}×)" if scale > 1 else ""), 400)
 
     if src_w < dev_w or src_h < dev_h:
         repeat_x = int(item.get("repeat_x", 0) or 0)
+        if scale > 1:
+            repeat_x = 0  # con zoom il numero di copie è sempre automatico (in base alla larghezza ingrandita)
         if repeat_x <= 0:
             repeat_x = max(1, dev_w // max(1, src_w))
         frames = tile_frames(frames, src_w, src_h, dev_w, dev_h, repeat_x)
 
     rotate = bool(device.get("rotate", False)) or bool(item.get("rotate", False))
-    if frames and frame_offset:
-        offset = int(frame_offset) % len(frames)
-        if offset:
-            frames = frames[offset:] + frames[:offset]
+    meta = {"width": dev_w, "height": dev_h, "rgb": rgb,
+            "external_revision": animation.get("_external_revision"),
+            "external_state": animation.get("_external_state", {})}
+    payload = {"kind": kind, "fps": fps, "did": did, "dev_w": dev_w, "dev_h": dev_h, "rgb": rgb, "meta": meta}
 
     if device["color"]:
-        pix = encode_color(frames, dev_w, dev_h, rotate, binary=not use_pal)
+        # La codifica è CPU-bound (migliaia di frame): in un thread, per non bloccare il loop.
+        pix = await asyncio.to_thread(encode_color, frames, dev_w, dev_h, rotate, binary=not use_pal)
         if all(set(p) <= {"0"} for p in pix):
             raise PlayError("Animazione vuota", 400)
-        palette96 = build_palette(use_pal, item["color"], item["brightness"], get_palette())
-        link = await ensure_link(device, link, True)
-        await link.cplay(pix, palette96, fps, loop)
-        _set_active_frame(did, pix, fps, dev_w, dev_h, True, get_palette(), rgb, running=True)
-        return link, {"frames": len(pix), "width": dev_w, "height": dev_h, "rgb": rgb,
-                      "external_revision": animation.get("_external_revision"),
-                      "external_state": animation.get("_external_state", {})}
+        pal_src = animation.get("_palette") or get_palette()
+        palette96 = build_palette(use_pal, item["color"], item["brightness"], pal_src)
+        payload.update(color=True, enc=pix, palette96=palette96,
+                       active_palette=["#" + palette96[i:i + 6] for i in range(0, 96, 6)])
+    else:
+        hex_frames = await asyncio.to_thread(encode_animation, frames, dev_w, dev_h, rotate)
+        if all(not any(int(f[i:i+2], 16) for i in range(0, len(f), 2)) for f in hex_frames):
+            raise PlayError("Animazione vuota", 400)
+        payload.update(color=False, enc=hex_frames)
+    return payload
 
-    hex_frames = encode_animation(frames, dev_w, dev_h, rotate)
-    if all(not any(int(f[i:i+2], 16) for i in range(0, len(f), 2)) for f in hex_frames):
-        raise PlayError("Animazione vuota", 400)
-    link = await ensure_link(device, link, False)
-    await link.play(hex_frames, fps, rgb, loop)
-    _set_active_frame(did, hex_frames, fps, dev_w, dev_h, False, get_palette(), rgb, running=True)
-    return link, {"frames": len(hex_frames), "width": dev_w, "height": dev_h, "rgb": rgb,
-                  "external_revision": animation.get("_external_revision"),
-                  "external_state": animation.get("_external_state", {})}
+
+async def play_item(device, item, link, loop=True, frame_offset=0, phase_started=None, prepared=None):
+    kind = item.get("type", "animation")
+    if kind == "pause":
+        return await play_pause(device, item, link)
+
+    p = prepared if prepared is not None else await _prepare_item_payload(device, item)
+    fps, did, dev_w, dev_h, rgb = p["fps"], p["did"], p["dev_w"], p["dev_h"], p["rgb"]
+    _stats_record_play(did, kind)
+    if phase_started is not None:
+        # calcolato al momento dell'invio: include anche il tempo speso a preparare/codificare
+        frame_offset = int((time.monotonic() - phase_started) * max(1, fps))
+    enc = p["enc"]
+    if enc and frame_offset:
+        offset = int(frame_offset) % len(enc)
+        if offset:
+            enc = enc[offset:] + enc[:offset]
+
+    if p["color"]:
+        link = await ensure_link(device, link, True)
+        await link.cplay(enc, p["palette96"], fps, loop)
+        _set_active_frame(did, enc, fps, dev_w, dev_h, True, p["active_palette"], rgb, running=True)
+    else:
+        link = await ensure_link(device, link, False)
+        await link.play(enc, fps, rgb, loop)
+        _set_active_frame(did, enc, fps, dev_w, dev_h, False, get_palette(), rgb, running=True)
+    return link, {"frames": len(enc), **p["meta"]}
+
+
+async def _transition_incoming_frames_rgb(device, item, total, fps_tr, content=None):
+    """Frame dell'elemento in ingresso per i `total` frame della transizione (RGB, già adattati alla board).
+
+    L'animazione entrante parte dal frame 0 e prosegue a velocità reale mentre la transizione gira
+    (a `fps_tr`), invece di restare ferma sul primo frame."""
+    width, height = int(device["width"]), int(device["height"])
+    scale = effective_scale(device, item)
+    kind = item.get("type", "animation")
+    animation, frames = content if content is not None else await load_content(device, item)
+    if not frames:
+        return None
+    src_w = int(animation.get("width", width // scale))
+    src_h = int(animation.get("height", height // scale))
+    if scale > 1:
+        frames = upscale_frames(frames, scale)
+        src_w, src_h = src_w * scale, src_h * scale
+    if src_w > width or src_h > height:
+        return None
+    if src_w < width or src_h < height:
+        repeat_x = int(item.get("repeat_x", 0) or 0)
+        if scale > 1:
+            repeat_x = 0
+        if repeat_x <= 0:
+            repeat_x = max(1, width // max(1, src_w))
+        frames = tile_frames(frames, src_w, src_h, width, height, repeat_x)
+    source_palette = animation.get("_palette") or get_palette()
+    use_palette = bool(item.get("use_palette", True)) and kind in ("animation", "graph")
+    brightness = int(item.get("brightness", 100))
+    rgb = rgb_from(item.get("color", "#00ff66"), brightness)
+    solid = "#%02x%02x%02x" % tuple(rgb)
+    if use_palette:
+        pal96 = build_palette(True, item.get("color", "#00ff66"), brightness, source_palette)
+        source_palette = ["#" + pal96[i:i + 6] for i in range(0, 96, 6)]
+    rotate = bool(device.get("rotate", False)) or bool(item.get("rotate", False))
+
+    def to_image(frame):
+        pixels = frame.get("pixels", [])
+        image = []
+        for y in range(height):
+            row = []
+            for x in range(width):
+                try:
+                    value = int(pixels[y][x])
+                except (IndexError, TypeError, ValueError):
+                    value = 0
+                if value <= 0:
+                    row.append(None)
+                elif use_palette:
+                    row.append(source_palette[value] if value < len(source_palette) else source_palette[1])
+                else:
+                    row.append(solid)
+            image.append(row)
+        if rotate:
+            image = [list(reversed(row)) for row in reversed(image)]
+        return image
+
+    # Velocità con cui l'elemento entrante verrà riprodotto dopo la transizione (clock: 1 fps).
+    play_fps = 1 if kind == "clock" else max(1, int(item.get("fps", 8) or 8))
+    cache, out = {}, []
+    for k in range(total):
+        idx = int(k * play_fps / max(1, fps_tr)) % len(frames)
+        if idx not in cache:
+            cache[idx] = to_image(frames[idx])
+        out.append(cache[idx])
+    return out
+
+
+def _active_frame_to_rgb(active, raw):
+    """Un frame già codificato per la board (hex) -> immagine RGB (righe di '#rrggbb' o None)."""
+    width, height = int(active["width"]), int(active["height"])
+    image = []
+    if active.get("color"):
+        palette = active.get("palette") or get_palette()
+        for y in range(height):
+            row = []
+            for x in range(width):
+                pos = y * width + x
+                try:
+                    value = int(raw[pos], 16)
+                except (IndexError, TypeError, ValueError):
+                    value = 0
+                row.append(palette[value] if value and value < len(palette) else None)
+            image.append(row)
+    else:
+        rgb = active.get("rgb") or (0, 255, 0)
+        color = "#%02x%02x%02x" % tuple(rgb)
+        bpr = max(1, width // 8)
+        for y in range(height):
+            row = []
+            for x in range(width):
+                pos = y * bpr + x // 8
+                try:
+                    byte = int(raw[pos * 2:pos * 2 + 2], 16)
+                    on = bool(byte & (1 << (7 - (x % 8))))
+                except (IndexError, TypeError, ValueError):
+                    on = False
+                row.append(color if on else None)
+            image.append(row)
+    return image
+
+
+def _active_frames_rgb(device_id, total, fps_tr, lead=0.0):
+    """Frame uscenti per i `total` frame della transizione.
+
+    L'animazione in onda continua a scorrere alla sua velocità reale per tutta la durata della
+    transizione (non resta congelata sull'ultimo frame). `lead` è il ritardo previsto tra questo
+    istante e quello in cui la transizione parte davvero sulla board (render + invio)."""
+    active = active_frames.get(device_id)
+    if not active or not active.get("frames"):
+        return None
+    frames = active["frames"]
+    n = len(frames)
+    play_fps = max(1, int(active.get("fps", 1)))
+    running = bool(active.get("running"))
+    if running:
+        elapsed = max(0.0, time.time() - float(active.get("updated_at", time.time()))) + max(0.0, lead)
+        idx0 = int(elapsed * play_fps) % n
+    else:
+        idx0 = int(active.get("frame_index", 0)) % n
+    cache, out = {}, []
+    for k in range(total):
+        idx = (idx0 + int(k * play_fps / max(1, fps_tr))) % n if running else idx0
+        if idx not in cache:
+            cache[idx] = _active_frame_to_rgb(active, frames[idx])
+        out.append(cache[idx])
+    return out
+
+
+# Ritardo medio (s) tra "calcolo i frame uscenti" e "la transizione parte sulla board", per board.
+_tr_lead = {}
+
+
+async def play_playlist_transition(device, item, link):
+    """Esegue la transizione associata all'elemento in ingresso.
+
+    Ritorna (link, partenza, preparazione). `partenza` è l'istante (time.monotonic) in cui la transizione
+    è partita sulla board (None se non c'è stata). `preparazione` è il task che prepara (carica+codifica)
+    l'elemento entrante MENTRE la transizione gira: a fine transizione basta inviarlo, senza il blocco
+    di render/codifica che prima lasciava la board ferma sull'ultimo frame. Il frame di partenza
+    dell'animazione entrante viene calcolato al momento dell'invio (nessun salto)."""
+    try:
+        transition_id = int(item.get("transition_id") or 0)
+    except (TypeError, ValueError):
+        transition_id = 0
+    if not transition_id or item.get("type") == "pause":
+        return link, None, None
+    did = device["id"]
+    if not (active_frames.get(did) or {}).get("frames"):
+        return link, None, None  # primo elemento del giro o nessun frame precedente
+    graph = graph_data(transition_id)
+    if not graph or graph.get("kind") != "transition":
+        log.warning(f"[transition] transizione #{transition_id} non trovata o non valida; salto")
+        return link, None, None
+
+    width, height = int(device["width"]), int(device["height"])
+    fps = max(1, min(30, int(item.get("fps", 8) or 8)))
+    duration = max(0.2, min(10.0, float(graph.get("duration", 1.5) or 1.5)))
+    total = max(2, min(TRANSITION_MAX_FRAMES, int(round(duration * fps))))
+    prep = None
+    try:
+        t0 = time.monotonic()
+        content = await load_content(device, item)   # un solo caricamento, condiviso
+        incoming = await _transition_incoming_frames_rgb(device, item, total, fps, content=content)
+        if incoming is None:
+            return link, None, None
+        # Preparazione dell'elemento entrante in parallelo alla transizione.
+        prep = asyncio.create_task(_prepare_item_payload(device, item, content=content))
+        lead = _tr_lead.get(did, 0.3)
+        outgoing = _active_frames_rgb(did, total, fps, lead=lead)
+        if outgoing is None:
+            prep.cancel()
+            return link, None, None
+        result = await _render_in_pool(
+            graph, width, height, fps, max_frames=total, max_out=None,
+            timeout=30.0,
+            transition={"frames": total, "from": outgoing, "to": incoming},
+        )
+        frames = result.get("frames") or []
+        if not frames:
+            prep.cancel()
+            return link, None, None
+        palette = result.get("palette") or get_palette()
+        color_board = bool(device["color"])
+        link = await ensure_link(device, link, color_board)
+        wrapped = [{"pixels": frame} for frame in frames]
+        if color_board:
+            encoded = encode_color(wrapped, width, height, rotate=False)
+            palette96 = build_palette(
+                True, item.get("color", "#00ff66"),
+                int(item.get("brightness", 100)), palette)
+            active_palette = ["#" + palette96[i:i + 6] for i in range(0, 96, 6)]
+            await link.cplay(encoded, palette96, fps, False)
+            started = time.monotonic()
+            _set_active_frame(did, encoded, fps, width, height, True,
+                              active_palette, [0, 0, 0], running=True)
+        else:
+            encoded = encode_animation(wrapped, width, height, rotate=False)
+            rgb = rgb_from(item.get("color", "#00ff66"), int(item.get("brightness", 100)))
+            await link.play(encoded, fps, rgb, False)
+            started = time.monotonic()
+            _set_active_frame(did, encoded, fps, width, height, False,
+                              palette, rgb, running=True)
+        # Aggiorna la stima del ritardo (media mobile) per allineare meglio la prossima transizione.
+        measured = max(0.0, min(1.5, started - t0))
+        _tr_lead[did] = 0.5 * _tr_lead.get(did, measured) + 0.5 * measured
+        end = started + (len(encoded) / fps)
+        while time.monotonic() < end:
+            await wait_tick(did, min(0.1, max(0.0, end - time.monotonic())))
+        log.info(f"[transition] board={did} id={transition_id} {duration:.2f}s "
+                 f"frames={len(encoded)}@{fps}fps lead={lead:.2f}s")
+        return link, started, prep
+    except asyncio.CancelledError:
+        if prep is not None:
+            prep.cancel()
+        raise
+    except Exception as exc:
+        if prep is not None:
+            prep.cancel()
+        log.warning(f"[transition] board={did} id={transition_id} errore: {exc}; proseguo senza transizione")
+        return link, None, None
 
 
 # ─── Runner / messaggi ──────────────────────────────────────────────────────
@@ -2819,9 +3628,152 @@ async def play_item(device, item, link, loop=True, frame_offset=0, phase_started
 links = {}
 runners = {}
 runner_status = {}
+runner_progress = {}  # checkpoint volatile per ripresa dopo preemption
+runner_context = {}
+api_board_queues = {}
+api_board_events = {}
+api_board_workers = {}
+_api_activation_order = itertools.count(1)
+api_board_status = {}
+
+
+def _api_queue_top(device_id):
+    queue = api_board_queues.get(device_id, [])
+    return max(queue, key=lambda x: (x["priority"], -x["order"])) if queue else None
+
+
+def _checkpoint_at_now(checkpoint, items):
+    if checkpoint is None:
+        return None
+    checkpoint = dict(checkpoint)
+    started = checkpoint.get("playback_started")
+    idx = checkpoint.get("index")
+    if started is not None and isinstance(idx, int) and 0 <= idx < len(items):
+        checkpoint["elapsed"] = min(
+            float(items[idx].get("duration", 0)), max(0.0, time.monotonic() - started))
+        checkpoint["frame_offset"] = int(
+            checkpoint["elapsed"] * checkpoint.get("fps", 1)) % max(1, checkpoint.get("frame_count", 1))
+    return checkpoint
+
+
+async def _api_board_worker(device_id):
+    """Arbitra le attivazioni API di una board e sospende/riprende il runner ciclico."""
+    was_running = runner_alive(device_id)
+    context = runner_context.get(device_id, {})
+    cyclic_override = context.get("override")
+    cyclic_once = bool(context.get("once", False))
+    cyclic_slot, source_items = 0, []
+    if was_running:
+        if cyclic_override is not None:
+            source_items = cyclic_override
+        else:
+            cyclic_slot, _slot_name, source_items = active_playlist(device_id)
+    cyclic_resume = _checkpoint_at_now(runner_progress.get(device_id), source_items)
+    if cyclic_resume is not None:
+        cyclic_resume = {**cyclic_resume, "slot_id": cyclic_slot}   # il runner la scarta se la fascia è cambiata
+    if was_running:
+        old = runners.pop(device_id, None)
+        if old is not None:
+            old.cancel()
+            await asyncio.gather(old, return_exceptions=True)
+    api_board_status[device_id] = {"mode": "api", "playlist_id": None, "priority": None}
+    normal_exit = False
+    try:
+        event = api_board_events.setdefault(device_id, asyncio.Event())
+        while api_board_queues.get(device_id):
+            current = _api_queue_top(device_id)
+            if current is None:
+                break
+            api_board_status[device_id] = {
+                "mode": "api", "playlist_id": current["id"],
+                "name": current["name"], "priority": current["priority"],
+                "state": "running" if current.get("resume") is None else "resuming",
+            }
+            task = asyncio.create_task(playlist_runner(
+                device_id, override=current["items"],
+                resume_state=current.get("resume"), once=True))
+            runners[device_id] = task
+            preempted = False
+            while not task.done():
+                event.clear()
+                event_task = asyncio.create_task(event.wait())
+                done, _ = await asyncio.wait((task, event_task), return_when=asyncio.FIRST_COMPLETED)
+                if task in done:
+                    event_task.cancel()
+                    await asyncio.gather(event_task, return_exceptions=True)
+                    break
+                event_task.cancel()
+                await asyncio.gather(event_task, return_exceptions=True)
+                top = _api_queue_top(device_id)
+                if top is not None and top["order"] != current["order"] and top["priority"] > current["priority"]:
+                    current["resume"] = _checkpoint_at_now(
+                        runner_progress.get(device_id), current["items"])
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    preempted = True
+                    break
+            if not preempted:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.error(f"[api-playlist] device={device_id} id={current['id']} error={exc}")
+                queue = api_board_queues.get(device_id, [])
+                if current in queue:
+                    queue.remove(current)
+            # In caso di preemption il palinsesto resta in coda con il checkpoint.
+        normal_exit = True
+    finally:
+        api_board_status.pop(device_id, None)
+        api_board_workers.pop(device_id, None)
+        api_board_events.pop(device_id, None)
+        if runners.get(device_id) is not None and runners[device_id].done():
+            runners.pop(device_id, None)
+        if normal_exit and was_running and get_device(device_id) is not None:
+            log.info(f"[api-playlist] device={device_id} ripristino palinsesto ciclico")
+            runners[device_id] = asyncio.create_task(
+                playlist_runner(device_id, override=cyclic_override,
+                                resume_state=cyclic_resume, once=cyclic_once))
+
+
+async def activate_api_playlist(data):
+    accepted, already = [], []
+    board_rows = {did: get_device(did) for did in data["boards"]}
+    for did, row in board_rows.items():
+        if row is None:
+            raise PlayError(f"La board {did} non esiste più", 404)
+        if not row["api_key"]:
+            raise PlayError(f"La board {did} non ha una chiave API configurata", 400)
+    for did in data["boards"]:
+        queue = api_board_queues.setdefault(did, [])
+        if any(x["id"] == data["id"] for x in queue):
+            already.append(did)
+            continue
+        activation = {
+            "id": data["id"], "name": data["name"], "priority": int(data["priority"]),
+            "items": data["items"], "resume": None, "order": next(_api_activation_order),
+        }
+        queue.append(activation)
+        accepted.append(did)
+        event = api_board_events.setdefault(did, asyncio.Event())
+        event.set()
+        worker = api_board_workers.get(did)
+        if worker is None or worker.done():
+            api_board_workers[did] = asyncio.create_task(_api_board_worker(did))
+    return {"accepted": accepted, "already_active": already}
 
 
 async def stop_device(key):
+    api_worker = api_board_workers.pop(key, None)
+    if api_worker is not None:
+        api_worker.cancel()
+        await asyncio.gather(api_worker, return_exceptions=True)
+    api_board_queues.pop(key, None)
+    api_board_status.pop(key, None)
+    api_board_events.pop(key, None)
+    runner_progress.pop(key, None)
+    runner_context.pop(key, None)
     task = runners.pop(key, None)
     if task is not None:
         task.cancel()
@@ -2837,7 +3789,7 @@ async def stop_all():
     for task in list(message_tasks.values()):
         task.cancel()
     await asyncio.gather(*message_tasks.values(), return_exceptions=True)
-    for key in list(runners) + list(links):
+    for key in set(runners) | set(links) | set(api_board_workers):
         await stop_device(key)
 
 
@@ -2932,20 +3884,100 @@ async def message_worker(device_id):
         message_tasks.pop(device_id, None)
 
 
-async def playlist_runner(device_id, override=None):
+# ─── Pausa periodica del palinsesto ─────────────────────────────────────────
+# Ogni board può avere una pausa globale: dopo `every` secondi di riproduzione si inserisce una pausa di `duration`
+# secondi (stessi modi della pausa del palinsesto: hold / blank / release). La pausa scatta al primo cambio di
+# elemento entro ±`tolerance` secondi dal momento previsto; se un elemento supererebbe la tolleranza viene accorciato.
+PAUSE_MODES = ("hold", "blank", "release")
+PAUSE_DEFAULT = {"enabled": False, "every": 600, "duration": 30, "tolerance": 30, "mode": "blank"}
+
+
+def normalize_pause_cfg(d):
+    d = d if isinstance(d, dict) else {}
+
+    def _i(key, lo, hi):
+        try:
+            return max(lo, min(hi, int(d.get(key, PAUSE_DEFAULT[key]))))
+        except (TypeError, ValueError, OverflowError):
+            return PAUSE_DEFAULT[key]
+    every = _i("every", 5, 86400)
+    mode = d.get("mode") if d.get("mode") in PAUSE_MODES else PAUSE_DEFAULT["mode"]
+    return {"enabled": bool(d.get("enabled", False)), "every": every, "duration": _i("duration", 1, 3600),
+            "tolerance": min(_i("tolerance", 0, 86400), every), "mode": mode}
+
+
+def get_playlist_pause(device_id):
+    try:
+        with device_db() as db:
+            row = db.execute("SELECT value FROM settings WHERE key=?", (f"playlist_pause:{int(device_id)}",)).fetchone()
+        return normalize_pause_cfg(json.loads(row[0]) if row else None)
+    except Exception:
+        return dict(PAUSE_DEFAULT)
+
+
+def set_playlist_pause(device_id, cfg):
+    cfg = normalize_pause_cfg(cfg)
+    with device_db() as db:
+        db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   (f"playlist_pause:{int(device_id)}", json.dumps(cfg)))
+        db.commit()
+    return cfg
+
+
+async def run_periodic_pause(device_id, device, cfg, link):
+    """Esegue la pausa periodica con gli stessi meccanismi di un elemento «pausa» del palinsesto."""
+    pitem = {"type": "pause", "pause_mode": cfg["mode"], "duration": cfg["duration"], "enabled": True}
+    link, _ = await play_item(dict(device), pitem, link)
+    if link is not None:
+        links[device_id] = link
+    else:
+        links.pop(device_id, None)
+    end = time.monotonic() + cfg["duration"]
+    while time.monotonic() < end:
+        await wait_tick(device_id, min(1.0, max(0.0, end - time.monotonic())))
+        if link is not None and link.closed:
+            raise PlayError(link.last_error or "Connessione persa")
+        if message_queues.get(device_id):          # un messaggio prioritario può comparire anche durante la pausa
+            t0 = time.monotonic()
+            link = await deliver_messages(device_id, dict(device), link)
+            resume = pitem if cfg["mode"] != "hold" else {**pitem, "pause_mode": "blank"}
+            link, _ = await play_item(dict(device), resume, link)
+            if link is not None:
+                links[device_id] = link
+            else:
+                links.pop(device_id, None)
+            end += time.monotonic() - t0
+    return link
+
+
+async def playlist_runner(device_id, override=None, resume_state=None, once=False):
+    runner_context[device_id] = {"override": override, "once": once}
     st = runner_status[device_id] = {"running": True, "index": None, "total": 0, "error": None}
     link = None
     last_idx = None
+    last_item = None
+    pp_t0 = time.monotonic()      # inizio della riproduzione dopo l'ultima pausa periodica
     try:
         while True:
-            items = override if override is not None else playlist_items(device_id)
-            st["total"] = len(items)
+            if override is not None:
+                slot_id, slot_name, items = 0, "", override
+            else:
+                # palinsesto della fascia oraria attiva adesso (o palinsesto base)
+                slot_id, slot_name, items = active_playlist(device_id)
+            st["total"], st["slot_id"], st["slot"] = len(items), slot_id, (slot_name or None)
+            if resume_state and resume_state.get("slot_id") not in (None, slot_id):
+                resume_state = None   # la fascia è cambiata mentre era sospeso: gli indici non valgono più
+            gap = False
             if not items:
-                st["error"] = "Palinsesto vuoto"
-                return
+                if override is None and has_any_playlist_items(device_id):
+                    gap = True        # nessun palinsesto per quest'ora: attende la prossima fascia
+                else:
+                    st["error"] = "Palinsesto vuoto"
+                    return
             active = [(i, it) for i, it in enumerate(items) if it.get("enabled", True)]
             if not active:
-                st["index"], st["error"] = None, "Nessun elemento attivo"
+                st["index"] = None
+                st["error"] = "In attesa della prossima fascia oraria" if gap else "Nessun elemento attivo"
                 try:
                     if message_queues.get(device_id):
                         row = get_device(device_id)
@@ -2959,7 +3991,7 @@ async def playlist_runner(device_id, override=None):
                     await link.close()
                     link = None
                     links.pop(device_id, None)
-                await wait_tick(device_id, 2.0)
+                await wait_tick(device_id, 5.0 if gap else 2.0)
                 continue
 
             # Costruisce la coda del giro corrente (sequenziale o casuale)
@@ -2968,13 +4000,18 @@ async def playlist_runner(device_id, override=None):
                 st["error"] = "Board eliminata"
                 return
 
-            if dict(dev_check).get("shuffle") and len(active) > 1:
+            if resume_state and resume_state.get("indices"):
+                by_index = {i: it for i, it in active}
+                indices = list(resume_state["indices"])
+                step_list = [(i, by_index[i]) for i in indices if i in by_index]
+                resume_state = dict(resume_state)
+            elif override is None and dict(dev_check).get("shuffle") and len(active) > 1:
                 pool = [pair for pair in active if pair[0] != last_idx] or active
                 step_list = [random.choice(pool)]
             else:
                 step_list = active
 
-            for idx, item in step_list:
+            for step_pos, (idx, item) in enumerate(step_list):
                 if not item.get("enabled", True):
                     continue
                 try:
@@ -2983,14 +4020,61 @@ async def playlist_runner(device_id, override=None):
                         st["error"] = "Board eliminata"
                         return
                     # Se nel frattempo lo shuffle è stato attivato durante un giro sequenziale, interrompe il giro per ricalcolare
-                    if len(step_list) > 1 and dict(device).get("shuffle"):
+                    if override is None and len(step_list) > 1 and dict(device).get("shuffle"):
+                        break
+                    # Cambio di fascia oraria: interrompe il giro e riparte dal palinsesto della nuova fascia
+                    if override is None and current_slot_id(device_id) != slot_id:
+                        log.info(f"[playlist] device={device_id} cambio fascia oraria")
                         break
                     if message_queues.get(device_id):
                         link = await deliver_messages(device_id, dict(device), link)
+                    if override is None:                          # pausa periodica (non per i palinsesti API)
+                        pcfg = get_playlist_pause(device_id)
+                        if pcfg["enabled"]:
+                            played = time.monotonic() - pp_t0
+                            if pcfg["every"] - played <= pcfg["tolerance"]:
+                                st["index"] = None
+                                runner_progress.pop(device_id, None)
+                                log.info(f"[playlist] device={device_id} pausa periodica {pcfg['duration']}s ({pcfg['mode']})")
+                                link = await run_periodic_pause(device_id, device, pcfg, link)
+                                pp_t0 = time.monotonic()
+                                played = 0.0
+                            if played + float(item.get("duration", 0)) > pcfg["every"] + pcfg["tolerance"]:
+                                item = {**item, "duration": max(1, int(round(pcfg["every"] - played)))}   # accorcia per rispettare la tolleranza
                     log.info(f"[playlist] device={device_id} idx={idx + 1}/{len(items)} shuffle={bool(dict(device).get('shuffle'))}")
+                    trans_started = None
+                    prep_task = None
+                    if last_item is not None and item.get("transition_id") and item.get("type") != "pause":
+                        link, trans_started, prep_task = await play_playlist_transition(dict(device), item, link)
+                    prepared = None
+                    if prep_task is not None:
+                        try:
+                            prepared = await prep_task
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            log.warning(f"[transition] preparazione elemento fallita ({exc}); ricarico normalmente")
                     live_external = item_has_external_input(item)
-                    link, play_info = await play_item(dict(device), item, link)
-                    playback_started = time.monotonic()
+                    resume_current = (resume_state if resume_state and resume_state.get("index") == idx else None)
+                    elapsed_before = min(float(item.get("duration", 0)),
+                                         max(0.0, float(resume_current.get("elapsed", 0)))) if resume_current else 0.0
+                    frame_offset = int(resume_current.get("frame_offset", 0)) if resume_current else 0
+                    runner_progress[device_id] = {
+                        "index": idx, "elapsed": elapsed_before, "frame_offset": frame_offset,
+                        "frame_count": max(1, int(resume_current.get("frame_count", 1))) if resume_current else 1,
+                        "fps": 1 if item.get("type") == "clock" else max(1, int(item.get("fps", 8))),
+                        "indices": [pair[0] for pair in step_list[step_pos:]],
+                        "item_type": item.get("type", "animation"),
+                    }
+                    if trans_started is not None and not resume_current:
+                        # Dopo una transizione l'animazione entrante prosegue dal frame che avrebbe
+                        # raggiunto, così non riparte da capo (niente salto/"scatto" a fine transizione).
+                        link, play_info = await play_item(dict(device), item, link, phase_started=trans_started, prepared=prepared)
+                    else:
+                        link, play_info = await play_item(dict(device), item, link, frame_offset=frame_offset,
+                                                          prepared=prepared if not resume_current else None)
+                    last_item = dict(item)
+                    playback_started = time.monotonic() - elapsed_before
                     external_rev = (play_info.get("external_revision")
                                     if live_external and play_info.get("external_revision") is not None
                                     else (external_input_revision() if live_external else None))
@@ -3001,13 +4085,38 @@ async def playlist_runner(device_id, override=None):
                     else:
                         links.pop(device_id, None)
                     st["index"], st["error"] = idx, None
-                    end = time.monotonic() + item["duration"]
+                    end = time.monotonic() + max(0.0, item["duration"] - elapsed_before)
+                    frame_count = max(1, int(play_info.get("frames", 1)))
+                    fps_now = 1 if item.get("type") == "clock" else max(1, int(item.get("fps", 8)))
+                    runner_progress[device_id] = {
+                        "index": idx, "elapsed": elapsed_before, "frame_offset": frame_offset,
+                        "frame_count": frame_count, "fps": fps_now,
+                        "indices": [pair[0] for pair in step_list[step_pos:]],
+                        "playback_started": playback_started,
+                        "item_type": item.get("type", "animation"),
+                    }
+                    resume_state = None
                     refresh_seconds = item_has_seconds_clock(item)
                     refresh_clock = item_has_clock(item) and not refresh_seconds
                     shown, shown_sec = clock_key(), clock_key_seconds()
                     tick = 0.25 if (refresh_seconds or live_external) else 1.0
+                    slot_chk, slot_switch = time.monotonic(), False
                     while time.monotonic() < end:
                         await wait_tick(device_id, min(tick, max(0.0, end - time.monotonic())))
+                        if override is None and time.monotonic() - slot_chk >= 2.0:
+                            slot_chk = time.monotonic()
+                            if current_slot_id(device_id) != slot_id:
+                                slot_switch = True   # l'elemento in onda non viene più lasciato finire
+                                break
+                        elapsed_now = min(float(item["duration"]), max(0.0, time.monotonic() - playback_started))
+                        runner_progress[device_id] = {
+                            "index": idx, "elapsed": elapsed_now,
+                            "frame_offset": int(elapsed_now * fps_now) % frame_count,
+                            "frame_count": frame_count, "fps": fps_now,
+                            "indices": [pair[0] for pair in step_list[step_pos:]],
+                            "playback_started": playback_started,
+                            "item_type": item.get("type", "animation"),
+                        }
                         input_changed = live_external and external_input_revision() != external_rev
                         input_expired = live_external and external_expiry is not None and time.time() >= external_expiry
                         if input_changed or input_expired:
@@ -3047,6 +4156,10 @@ async def playlist_runner(device_id, override=None):
                             shown = clock_key()
                             link, _ = await play_item(dict(device), item, link)
                             links[device_id] = link
+                    runner_progress.pop(device_id, None)
+                    if slot_switch:
+                        log.info(f"[playlist] device={device_id} cambio fascia oraria durante l'elemento")
+                        break
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -3057,8 +4170,13 @@ async def playlist_runner(device_id, override=None):
                         link = None
                     links.pop(device_id, None)
                     await asyncio.sleep(5)
+            if once:
+                return
     finally:
         st["running"] = False
+        if not asyncio.current_task().cancelling():
+            runner_progress.pop(device_id, None)
+        runner_context.pop(device_id, None)
         _mark_running(device_id, False)
         if link is not None:
             await link.close()

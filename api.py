@@ -1,7 +1,7 @@
 """Endpoint HTTP di PixelAnim Broadcast. La logica applicativa risiede in core.py."""
 from fastapi import APIRouter, Header, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import Response
-import math, re, secrets
+import math, re, secrets, os
 import core as core_runtime
 from core import *  # condivide funzioni, configurazione e stato runtime
 from core import _build_stats, _bump, _format_stats_text, _invalidate_palette_cache, _invalidate_render_cache, _percentile, _pi, _render_in_pool, _scope_type, _stats, _tail_lines
@@ -317,6 +317,7 @@ async def delete_device(device_id: int):
     with device_db() as db:
         cur = db.execute("DELETE FROM devices WHERE id=?", (device_id,))
         db.execute("DELETE FROM playlist_items WHERE device_id=?", (device_id,))
+        db.execute("DELETE FROM playlist_slots WHERE device_id=?", (device_id,))
         db.commit()
         if not cur.rowcount:
             raise HTTPException(404, "Dispositivo non trovato")
@@ -338,6 +339,8 @@ class PlaylistItem(BaseModel):
     use_palette: bool = True
     auto_duration: bool = False
     repeat_x: int = Field(default=0, ge=0, le=64)
+    scale: int = Field(default=1, ge=1, le=4)  # zoom pixel dell'elemento: 1 = nessuno, 2 = 8×8 → 16×16
+    transition_id: int = Field(default=0, ge=0)  # transizione in ingresso, 0 = nessuna
 
     @model_validator(mode="after")
     def check_type(self):
@@ -354,9 +357,53 @@ class PlaylistRequest(BaseModel):
     items: list[PlaylistItem] = Field(max_length=MAX_PLAYLIST_ITEMS)
 
 
+class ApiPlaylistRequest(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$")
+    name: str = Field(min_length=1, max_length=80)
+    priority: int = Field(default=0, ge=0, le=1000000)
+    boards: list[int] = Field(min_length=1, max_length=100)
+    items: list[PlaylistItem] = Field(min_length=1, max_length=MAX_PLAYLIST_ITEMS)
+
+    @model_validator(mode="after")
+    def validate_boards(self):
+        if len(set(self.boards)) != len(self.boards) or any(x <= 0 for x in self.boards):
+            raise ValueError("Le board devono essere ID positivi e non duplicati")
+        if not any(item.enabled for item in self.items):
+            raise ValueError("Attiva almeno un oggetto nel palinsesto")
+        return self
+
+
 class ImportRequest(BaseModel):
     source_id: int
     mode: Literal["replace", "append"] = "replace"
+    slot_id: int = 0          # fascia di destinazione (0 = palinsesto base)
+    source_slot_id: int = 0   # fascia di origine sulla board sorgente (0 = palinsesto base)
+
+
+MAX_SLOTS_PER_DEVICE = 24
+
+
+class SlotRequest(BaseModel):
+    name: str = Field(default="", max_length=60)
+    start: str = Field(default="00:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(default="00:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: int = Field(default=127, ge=1, le=127)   # bit0 = lunedì ... bit6 = domenica
+    enabled: bool = True
+
+
+class SlotOrderRequest(BaseModel):
+    ids: list[int] = Field(max_length=MAX_SLOTS_PER_DEVICE)
+
+
+def require_slot(device_id, slot_id):
+    """slot_id 0 = palinsesto base; altrimenti la fascia deve appartenere alla board."""
+    slot_id = int(slot_id or 0)
+    if slot_id == 0:
+        return None
+    slot = get_slot(slot_id)
+    if slot is None or slot["device_id"] != device_id:
+        raise HTTPException(404, "Fascia oraria non trovata")
+    return slot
 
 
 def require_device(device_id):
@@ -387,32 +434,105 @@ async def set_shuffle(device_id: int, req: AutostartRequest):
     return {"shuffle": req.enabled}
 
 
-@router.get("/api/devices/{device_id}/playlist")
-async def get_playlist(device_id: int):
+class PlaylistPauseRequest(BaseModel):
+    enabled: bool = False
+    every: int = Field(default=600, ge=5, le=86400)
+    duration: int = Field(default=30, ge=1, le=3600)
+    tolerance: int = Field(default=30, ge=0, le=86400)
+    mode: Literal["hold", "blank", "release"] = "blank"
+
+
+@router.get("/api/devices/{device_id}/playlist/pause")
+async def get_playlist_pause_cfg(device_id: int):
     require_device(device_id)
-    return playlist_items(device_id)
+    return get_playlist_pause(device_id)
+
+
+@router.put("/api/devices/{device_id}/playlist/pause")
+async def put_playlist_pause_cfg(device_id: int, req: PlaylistPauseRequest):
+    require_device(device_id)
+    return set_playlist_pause(device_id, req.model_dump())
+
+
+@router.get("/api/devices/{device_id}/playlist")
+async def get_playlist(device_id: int, slot_id: int = 0):
+    require_device(device_id)
+    require_slot(device_id, slot_id)
+    return playlist_items(device_id, slot_id)
 
 
 @router.put("/api/devices/{device_id}/playlist")
-async def put_playlist(device_id: int, req: PlaylistRequest):
+async def put_playlist(device_id: int, req: PlaylistRequest, slot_id: int = 0):
     require_device(device_id)
-    save_playlist(device_id, [i.model_dump() for i in req.items])
-    return playlist_items(device_id)
+    require_slot(device_id, slot_id)
+    save_playlist(device_id, [i.model_dump() for i in req.items], slot_id)
+    return playlist_items(device_id, slot_id)
 
 
 @router.post("/api/devices/{device_id}/playlist/import")
 async def import_playlist(device_id: int, req: ImportRequest):
     require_device(device_id)
     require_device(req.source_id)
-    if req.source_id == device_id:
+    require_slot(device_id, req.slot_id)
+    require_slot(req.source_id, req.source_slot_id)
+    if req.source_id == device_id and req.source_slot_id == req.slot_id:
         raise HTTPException(400, "Origine e destinazione coincidono")
-    items = playlist_items(req.source_id)
+    items = playlist_items(req.source_id, req.source_slot_id)
     if req.mode == "append":
-        items = playlist_items(device_id) + items
+        items = playlist_items(device_id, req.slot_id) + items
     if len(items) > MAX_PLAYLIST_ITEMS:
         raise HTTPException(400, "Troppi elementi")
-    save_playlist(device_id, items)
-    return playlist_items(device_id)
+    save_playlist(device_id, items, req.slot_id)
+    return playlist_items(device_id, req.slot_id)
+
+
+# ─── Fasce orarie: più palinsesti per board, scelti in base all'orario ───────
+@router.get("/api/devices/{device_id}/slots")
+async def list_slots(device_id: int):
+    require_device(device_id)
+    slots = slot_rows(device_id)
+    active = active_playlist(device_id)[0]
+    for slot in slots:
+        slot["items"] = len(playlist_items(device_id, slot["id"]))
+        slot["active"] = slot["id"] == active
+    return {"slots": slots, "active_slot_id": active, "base_items": len(playlist_items(device_id, 0))}
+
+
+@router.post("/api/devices/{device_id}/slots")
+async def add_slot(device_id: int, req: SlotRequest):
+    require_device(device_id)
+    if len(slot_rows(device_id)) >= MAX_SLOTS_PER_DEVICE:
+        raise HTTPException(400, f"Massimo {MAX_SLOTS_PER_DEVICE} fasce per board")
+    data = req.model_dump()
+    data["name"] = data["name"].strip() or f"{data['start']}–{data['end']}"
+    return create_slot(device_id, data)
+
+
+@router.put("/api/devices/{device_id}/slots/order")
+async def order_slots(device_id: int, req: SlotOrderRequest):
+    require_device(device_id)
+    mine = {s["id"] for s in slot_rows(device_id)}
+    if set(req.ids) != mine:
+        raise HTTPException(400, "L'elenco deve contenere tutte le fasce della board")
+    reorder_slots(device_id, req.ids)
+    return {"slots": slot_rows(device_id)}
+
+
+@router.put("/api/devices/{device_id}/slots/{slot_id}")
+async def edit_slot(device_id: int, slot_id: int, req: SlotRequest):
+    require_device(device_id)
+    require_slot(device_id, slot_id)
+    data = req.model_dump()
+    data["name"] = data["name"].strip() or f"{data['start']}–{data['end']}"
+    return update_slot(slot_id, data)
+
+
+@router.delete("/api/devices/{device_id}/slots/{slot_id}")
+async def remove_slot(device_id: int, slot_id: int):
+    require_device(device_id)
+    require_slot(device_id, slot_id)
+    delete_slot(slot_id)
+    return {"ok": True}
 
 
 @router.post("/api/devices/{device_id}/playlist/start")
@@ -420,7 +540,7 @@ async def start_playlist(device_id: int):
     device = require_device(device_id)
     if not device["api_key"]:
         raise HTTPException(400, "Manca la chiave noise_psk")
-    if not playlist_items(device_id):
+    if not has_any_playlist_items(device_id):
         raise HTTPException(400, "Il palinsesto è vuoto")
     await stop_device(device_id)
     runners[device_id] = asyncio.create_task(playlist_runner(device_id))
@@ -442,7 +562,92 @@ async def playlists_status():
     for did, ms in message_status.items():
         entry = out.setdefault(str(did), {"running": False, "index": None, "total": 0, "error": None})
         entry["message"] = {**ms, "pending": len(message_queues.get(did, []))}
+    for did, api_status in api_board_status.items():
+        entry = out.setdefault(str(did), {"running": False, "index": None, "total": 0, "error": None})
+        entry["api_playlist"] = {
+            **api_status,
+            "queued": [{"id": x["id"], "name": x["name"], "priority": x["priority"],
+                        "suspended": x.get("resume") is not None}
+                       for x in api_board_queues.get(did, [])],
+        }
     return out
+
+
+@router.get("/api/api-playlists")
+async def list_api_playlists():
+    return api_playlist_rows()
+
+
+@router.post("/api/api-playlists")
+async def create_api_playlist(req: ApiPlaylistRequest):
+    if get_api_playlist(req.id):
+        raise HTTPException(409, "ID palinsesto già esistente")
+    for did in req.boards:
+        require_device(did)
+    data = req.model_dump()
+    data["name"] = data["name"].strip()
+    if not data["name"]:
+        raise HTTPException(400, "Il nome non può essere vuoto")
+    return save_api_playlist(data)
+
+
+@router.put("/api/api-playlists/{playlist_id}")
+async def update_api_playlist(playlist_id: str, req: ApiPlaylistRequest):
+    if playlist_id != req.id:
+        raise HTTPException(400, "L'ID nel percorso deve coincidere con quello della configurazione")
+    if not get_api_playlist(playlist_id):
+        raise HTTPException(404, "Palinsesto API non trovato")
+    for did in req.boards:
+        require_device(did)
+    data = req.model_dump()
+    data["name"] = data["name"].strip()
+    if not data["name"]:
+        raise HTTPException(400, "Il nome non può essere vuoto")
+    return save_api_playlist(data)
+
+
+@router.delete("/api/api-playlists/{playlist_id}")
+async def remove_api_playlist(playlist_id: str):
+    if not delete_api_playlist(playlist_id):
+        raise HTTPException(404, "Palinsesto API non trovato")
+    return {"ok": True}
+
+
+def _check_playlist_token(authorization: str | None):
+    expected = os.getenv("PLAYLIST_API_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(503, "Attivazione palinsesti API disabilitata: configura PLAYLIST_API_TOKEN")
+    supplied = (authorization or "").strip()
+    if not supplied.startswith("Bearer ") or not secrets.compare_digest(supplied[7:].strip(), expected):
+        raise HTTPException(401, "Token API non valido")
+
+
+@router.post("/api/api-playlists/{playlist_id}/activate")
+async def activate_api_playlist_endpoint(playlist_id: str, authorization: str | None = Header(default=None)):
+    _check_playlist_token(authorization)
+    data = get_api_playlist(playlist_id)
+    if data is None:
+        raise HTTPException(404, "Palinsesto API non trovato")
+    if not any(item.get("enabled", True) for item in data["items"]):
+        raise HTTPException(400, "Il palinsesto non contiene oggetti attivi")
+    try:
+        result = await core_runtime.activate_api_playlist(data)
+    except PlayError as exc:
+        raise HTTPException(exc.status, exc.msg)
+    return {"ok": True, "playlist_id": playlist_id, **result}
+
+
+@router.get("/api/api-playlists/status")
+async def api_playlists_status():
+    return {
+        str(did): {
+            **status,
+            "queued": [{"id": x["id"], "name": x["name"], "priority": x["priority"],
+                        "suspended": x.get("resume") is not None}
+                       for x in api_board_queues.get(did, [])],
+        }
+        for did, status in api_board_status.items()
+    }
 
 
 class GraphIn(BaseModel):
@@ -465,16 +670,30 @@ class GraphPlayRequest(BaseModel):
     brightness: int = Field(default=100, ge=1, le=100)
     rotate: bool | None = None
     use_palette: bool = True
+    scale: int = Field(default=1, ge=1, le=4)
 
 
 def graph_row_out(row):
-    return {"id": row["id"], "name": row["name"], "updated_at": row["updated_at"]}
+    out = {"id": row["id"], "name": row["name"], "updated_at": row["updated_at"]}
+    if "kind" in row.keys() and row["kind"]:
+        out["kind"] = row["kind"]            # "transition" per le transizioni, assente per i grafi normali
+    return out
 
 
 @router.get("/api/graphs")
 async def list_graphs():
     with device_db() as db:
-        rows = db.execute("SELECT id,name,updated_at FROM graphs ORDER BY name COLLATE NOCASE").fetchall()
+        try:
+            rows = db.execute("SELECT id,name,updated_at,json_extract(data,'$.kind') AS kind FROM graphs "
+                              "ORDER BY name COLLATE NOCASE").fetchall()
+        except Exception:                                   # SQLite senza JSON1: si legge il campo dai dati
+            rows = []
+            for r in db.execute("SELECT id,name,updated_at,data FROM graphs ORDER BY name COLLATE NOCASE").fetchall():
+                try:
+                    kind = (json.loads(r["data"]) or {}).get("kind")
+                except ValueError:
+                    kind = None
+                rows.append({"id": r["id"], "name": r["name"], "updated_at": r["updated_at"], "kind": kind})
     return [graph_row_out(r) for r in rows]
 
 
@@ -645,8 +864,112 @@ async def render_graph_preview(req: GraphRenderRequest):
             "values": {nid: _squash(v) for nid, v in result["values"].items()},
             "warnings": warnings,
             "algo_errors": {w["node"]: w["err"] for w in algo_warn if w.get("node")},
-            "palette": get_palette(),
+            "palette": result.get("palette") or get_palette(),
             "cycle_sec": (result["total"] / req.fps) if result["total"] else 0}
+
+
+# ─── Transizioni: anteprima con sorgenti di prova ─────────────────────────────
+
+class TransitionSource(BaseModel):
+    kind: Literal["pattern", "graph"] = "pattern"
+    name: str = "checker"            # pattern: checker, stripes, gradient, circle, fill, blank
+    id: int = 0                      # grafo salvato (kind = graph)
+
+
+class TransitionRenderRequest(BaseModel):
+    graph: dict
+    width: Literal[8, 16, 32] = 8
+    height: Literal[8, 16] = 8
+    fps: int = Field(default=15, ge=1, le=30)
+    duration: float = Field(default=1.5, ge=0.2, le=10)
+    from_src: TransitionSource = TransitionSource(kind="pattern", name="checker")
+    to_src: TransitionSource = TransitionSource(kind="pattern", name="circle")
+
+
+async def _tr_source(src, width, height, fps, role):
+    """Sequenza di frame RGB (uscente o entrante) per una transizione di prova."""
+    if src.kind == "pattern":
+        img = tr_pattern_rgb(src.name, width, height)
+        return [img]
+    with device_db() as db:
+        row = db.execute("SELECT data FROM graphs WHERE id=?", (src.id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Grafo sorgente non trovato")
+    try:
+        g = json.loads(row["data"])
+    except ValueError:
+        raise HTTPException(400, "Grafo sorgente non valido")
+    if g.get("kind") == "transition":
+        raise HTTPException(400, "Una transizione non può essere sorgente di un'altra")
+    res = await _render_in_pool(g, width, height, fps, max_frames=400, max_out=None, timeout=20.0)
+    pal, frames = res["palette"], res["frames"]
+    if not frames:
+        raise HTTPException(400, "Il grafo sorgente non produce frame")
+    # Sia l'uscente sia l'entrante sono sequenze: durante la transizione le animazioni continuano a muoversi.
+    return [frame_to_rgb(f, pal) for f in frames[:TRANSITION_MAX_FRAMES]]
+
+
+@router.post("/api/transitions/render")
+async def render_transition_preview(req: TransitionRenderRequest):
+    check_graph(req.graph)
+    if req.graph.get("kind") != "transition":
+        raise HTTPException(400, "Il grafo non è una transizione")
+    if core_runtime._render_pool is None:
+        raise HTTPException(503, "Render pool non disponibile")
+    n = max(2, min(TRANSITION_MAX_FRAMES, int(round(req.duration * req.fps))))
+    try:
+        from_img = await _tr_source(req.from_src, req.width, req.height, req.fps, "from")
+        to_frames = await _tr_source(req.to_src, req.width, req.height, req.fps, "to")
+        result = await _render_in_pool(
+            req.graph, req.width, req.height, req.fps, max_frames=max(n, 400), max_out=None, timeout=30.0,
+            transition={"frames": n, "from": from_img, "to": to_frames})
+    except PlayError as e:
+        raise HTTPException(e.status, e.msg)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Errore render: {exc}")
+    return {"total": result["total"], "width": req.width, "height": req.height,
+            "frames": ["".join(f"{v:x}" for row in fr for v in row) for fr in result["frames"]],
+            "values": {}, "warnings": [], "algo_errors": {}, "external_specs": [], "external_state": {},
+            "palette": result.get("palette") or get_palette(),
+            "cycle_sec": result["total"] / req.fps}
+
+
+class TransitionPlayRequest(GraphPlayRequest):
+    duration: float = Field(default=1.5, ge=0.2, le=10)
+    from_src: TransitionSource = TransitionSource(kind="pattern", name="checker")
+    to_src: TransitionSource = TransitionSource(kind="pattern", name="circle")
+
+
+@router.post("/api/transitions/play")
+async def play_transition(req: TransitionPlayRequest):
+    """Prova una transizione sulla board: la clip (con le sorgenti scelte nell'anteprima) gira in loop."""
+    row = get_device(req.device_id)
+    if row is None:
+        raise HTTPException(404, "Dispositivo non trovato")
+    if not row["api_key"]:
+        raise HTTPException(400, "Manca la chiave noise_psk")
+    check_graph(req.graph)
+    if req.graph.get("kind") != "transition":
+        raise HTTPException(400, "Il grafo non è una transizione")
+    rotate = bool(row["rotate"]) if req.rotate is None else req.rotate
+    item = {"type": "graph", "graph": req.graph, "graph_id": 0, "animation_id": 0, "text": "",
+            "duration": 86400, "fps": req.fps, "color": req.color, "brightness": req.brightness,
+            "rotate": rotate, "use_palette": req.use_palette, "pause_mode": "hold",
+            "repeat_x": 0, "enabled": True, "auto_duration": False, "scale": req.scale}
+    k = effective_scale(row, item)
+    width, height = int(row["width"]) // k, int(row["height"]) // k
+    try:
+        from_img = await _tr_source(req.from_src, width, height, req.fps, "from")
+        to_frames = await _tr_source(req.to_src, width, height, req.fps, "to")
+    except PlayError as e:
+        raise HTTPException(e.status, e.msg)
+    n = max(2, min(TRANSITION_MAX_FRAMES, int(round(req.duration * req.fps))))
+    item["_transition"] = {"frames": n, "from": from_img, "to": to_frames}
+    await stop_device(req.device_id)
+    runners[req.device_id] = asyncio.create_task(playlist_runner(req.device_id, [item]))
+    return {"ok": True}
 
 
 @router.post("/api/graph/play")
@@ -657,11 +980,13 @@ async def play_graph(req: GraphPlayRequest):
     if not row["api_key"]:
         raise HTTPException(400, "Manca la chiave noise_psk")
     check_graph(req.graph)
+    if req.graph.get("kind") == "transition":
+        raise HTTPException(400, "Una transizione si prova con le immagini di prova: usa «Prova» dal pannello della transizione")
     rotate = bool(row["rotate"]) if req.rotate is None else req.rotate
     item = {"type": "graph", "graph": req.graph, "graph_id": 0, "animation_id": 0, "text": "",
             "duration": 86400, "fps": req.fps, "color": req.color, "brightness": req.brightness,
             "rotate": rotate, "use_palette": req.use_palette, "pause_mode": "hold",
-            "repeat_x": 0, "enabled": True, "auto_duration": False}
+            "repeat_x": 0, "enabled": True, "auto_duration": False, "scale": req.scale}
     await stop_device(req.device_id)
     runners[req.device_id] = asyncio.create_task(playlist_runner(req.device_id, [item]))
     return {"ok": True}
@@ -846,6 +1171,7 @@ class PlayRequest(BaseModel):
     loop: bool = True
     use_palette: bool = True
     repeat_x: int = 0
+    scale: int = Field(default=1, ge=1, le=4)
 
 
 class StopRequest(BaseModel):
@@ -958,7 +1284,7 @@ async def play(req: PlayRequest):
         raise HTTPException(400, "Manca la chiave noise_psk")
     item = {"type": "animation", "animation_id": req.animation_id, "fps": req.fps,
             "color": req.color, "brightness": req.brightness, "rotate": req.rotate,
-            "use_palette": req.use_palette, "repeat_x": req.repeat_x, "enabled": True,
+            "use_palette": req.use_palette, "repeat_x": req.repeat_x, "scale": req.scale, "enabled": True,
             "graph_id": 0, "text": "", "pause_mode": "hold", "auto_duration": False,
             "duration": 0}
     try:

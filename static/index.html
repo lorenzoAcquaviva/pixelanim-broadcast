@@ -13,6 +13,7 @@
 <div class="nav" id="nav">
   <button id="openMonitor" type="button" class="small">📺 Monitor</button>
   <button id="openPlaylist" type="button" class="small">☰ Palinsesto</button>
+  <button id="openApiPlaylists" type="button" class="small">⚡ Palinsesti API</button>
   <button id="openNodes" type="button" class="small">◈ Nodi</button>
   <button id="openSettings" type="button" class="small" title="Impostazioni">⚙ Impostazioni</button>
   <button id="openStats" type="button" class="small">📊 Statistiche</button></div>
@@ -68,8 +69,39 @@
 <label for="plDevice">BOARD</label>
 <select id="plDevice"></select>
 <div id="plBoardInfo" class="muted" style="margin-top:8px"></div>
+<div id="plSlotBox" class="plslots">
+  <label for="plSlot">PALINSESTO / FASCIA ORARIA</label>
+  <select id="plSlot"></select>
+  <div class="actions" style="margin-top:8px">
+    <button id="plSlotNew" type="button" class="small">＋ Nuova fascia</button>
+    <button id="plSlotUp" type="button" class="small" title="Più in alto = più priorità">▲</button>
+    <button id="plSlotDown" type="button" class="small" title="Più in basso = meno priorità">▼</button>
+    <button id="plSlotDel" type="button" class="small">🗑 Elimina fascia</button>
+  </div>
+  <div id="plSlotForm" class="hidden">
+    <div class="plpause-fields">
+      <div><label for="plSlotName">NOME</label><input id="plSlotName" type="text" maxlength="60"></div>
+      <div><label for="plSlotStart">DALLE</label><input id="plSlotStart" type="time" value="08:00"></div>
+      <div><label for="plSlotEnd">ALLE</label><input id="plSlotEnd" type="time" value="18:00"></div>
+    </div>
+    <div id="plSlotDays" class="pldays"></div>
+    <label class="check" style="margin:8px 0 0"><input id="plSlotEnabled" type="checkbox" checked> Fascia attiva</label>
+    <div class="actions" style="margin-top:8px"><button id="plSlotSave" type="button" class="small">💾 Salva fascia</button></div>
+  </div>
+  <p id="plSlotNote" class="muted" style="margin:8px 0 0">Il <b>palinsesto base</b> va in onda quando nessuna fascia è attiva. Se più fasce coincidono vince quella più in alto nell'elenco. Una fascia che finisce dopo la mezzanotte (es. 22:00–06:00) vale per il giorno in cui inizia.</p>
+</div>
 <label class="check" style="margin:10px 0 0"><input id="plAutostart" type="checkbox"> Avvia questo palinsesto automaticamente quando parte Broadcast</label>
 <label class="check" style="margin:6px 0 0"><input id="plShuffle" type="checkbox"> Riproduzione casuale (shuffle)</label>
+<div id="plPauseBox" class="plpause">
+  <label class="check" style="margin:0"><input id="plPauseOn" type="checkbox"> Pausa periodica</label>
+  <div class="plpause-fields">
+    <div><label for="plPauseEvery">OGNI (s)</label><input id="plPauseEvery" type="number" min="5" max="86400" value="600"></div>
+    <div><label for="plPauseDur">DURATA (s)</label><input id="plPauseDur" type="number" min="1" max="3600" value="30"></div>
+    <div><label for="plPauseTol">TOLLERANZA ± (s)</label><input id="plPauseTol" type="number" min="0" max="86400" value="30"></div>
+    <div><label for="plPauseMode">TIPO DI PAUSA</label><select id="plPauseMode"><option value="blank">Spenta</option><option value="hold">Ferma (ultimo frame)</option><option value="release">Rilascia la board</option></select></div>
+  </div>
+  <p class="muted" style="margin:6px 0 0">Dopo ogni intervallo di riproduzione fa una pausa. Scatta al primo cambio di elemento entro la tolleranza; se un elemento la supererebbe viene accorciato. Vale per questo palinsesto, non per quelli API.</p>
+</div>
 <div id="plRun" class="muted"></div>
 <p id="plNote" class="muted hidden">Board a colori: con <b>Palette</b> attiva i pixel usano i colori della palette.</p>
 <div id="plItems"></div>
@@ -97,26 +129,61 @@
 </section>
 </main>
 
+<main id="apiPlaylistView" class="hidden">
+<section>
+  <div class="actions" style="margin:0 0 14px"><button id="backFromApiPlaylists" type="button" class="small">← Indietro</button></div>
+  <h2>PALINSESTI API</h2>
+  <p class="muted">Palinsesti temporanei attivati da eventi esterni. Ogni esecuzione termina automaticamente dopo l'ultimo oggetto; le board condivise vengono arbitrate in base alla priorità.</p>
+  <div class="grid">
+    <div><label for="apiPlSelect">PALINSESTO</label><select id="apiPlSelect"></select></div>
+    <div class="actions" style="align-items:flex-end;margin:0"><button id="apiPlNew" type="button" class="small">＋ Nuovo</button><button id="apiPlDelete" type="button" class="small danger">Elimina</button></div>
+  </div>
+  <div class="grid">
+    <div><label for="apiPlId">ID (usato nell'API)</label><input id="apiPlId" maxlength="64" placeholder="es. cambio-meteo"></div>
+    <div><label for="apiPlName">NOME</label><input id="apiPlName" maxlength="80" placeholder="Cambio meteo"></div>
+    <div><label for="apiPlPriority">PRIORITÀ</label><input id="apiPlPriority" type="number" min="0" max="1000000" value="50"></div>
+  </div>
+  <h3>BOARD INTERESSATE</h3>
+  <div id="apiPlBoards" class="grid"></div>
+  <h3>OGGETTI DA ESEGUIRE</h3>
+  <div id="apiPlItems"></div>
+  <div class="actions" style="margin-top:12px">
+    <button id="apiPlAddAnimation" type="button" class="small">＋ Animazione</button>
+    <button id="apiPlAddGraph" type="button" class="small">＋ Grafo</button>
+    <button id="apiPlAddText" type="button" class="small">＋ Testo</button>
+    <button id="apiPlAddClock" type="button" class="small">＋ Orologio</button>
+    <button id="apiPlAddPause" type="button" class="small">＋ Pausa</button>
+    <button id="apiPlSave" type="button" class="small">💾 Salva</button>
+  </div>
+  <p id="apiPlStatus" class="muted"></p>
+  <div style="border-top:1px solid #2d3a4b;margin-top:18px;padding-top:14px">
+    <h3>ATTIVAZIONE VIA API</h3>
+    <p class="muted">Configura <code>PLAYLIST_API_TOKEN</code> nell'ambiente di Broadcast e invia una richiesta POST con Bearer token:</p>
+    <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#101720;padding:12px;border-radius:6px">POST /api/api-playlists/ID/activate
+Authorization: Bearer IL_TUO_TOKEN</pre>
+    <p class="muted">Una board può appartenere a più palinsesti API. Se ne arriva uno con priorità superiore, quello in corso viene sospeso e riprende dal frame raggiunto quando torna disponibile.</p>
+  </div>
+</section>
+</main>
+
 <main id="nodesView" class="hidden">
 <section>
-<div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:14px;">
-  <button id="backFromNodes" type="button" class="small" style="margin:0;">← Indietro</button>
-  <h2 style="margin:0; flex:1;">NODI · ANIMAZIONI ALGORITMICHE</h2>
-  <span id="ngDirty" class="muted" style="margin-left:auto; font-weight:normal; letter-spacing:0;"></span>
-</div>
-
-<div class="grid" style="margin-bottom:10px;">
-  <div><label for="ngSelect">GRAFO</label><select id="ngSelect"></select></div>
-  <div><label for="ngName">NOME</label><input id="ngName" maxlength="60" value="Nuovo grafo"></div>
-</div>
-
-<div class="actions" style="margin:0 0 12px; align-items:center; gap:8px;">
+<div class="ng-toolbar">
+  <button id="backFromNodes" type="button" class="small">← Indietro</button>
+  <select id="ngSelect" class="hidden" title="Grafo" aria-label="Grafo"></select>
+  <div class="ng-picker">
+    <button id="ngPickBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Apri un grafo o una transizione"><span id="ngPickLabel"></span><span aria-hidden="true"> ▾</span></button>
+    <div id="ngPickPop" class="ng-pick-pop hidden">
+      <input id="ngPickSearch" type="search" placeholder="Cerca grafo…" autocomplete="off" aria-label="Cerca grafo">
+      <div id="ngPickList" role="listbox" aria-label="Grafi"></div>
+    </div>
+  </div>
+  <input id="ngName" maxlength="60" value="Nuovo grafo" title="Nome del grafo" aria-label="Nome del grafo">
   <button id="ngSave" type="button" class="small">💾 Salva</button>
   <button id="ngDup" type="button" class="small">Duplica</button>
   <button id="ngDel" type="button" class="small danger">Elimina</button>
   <button id="ngResetView" type="button" class="small" title="Inquadra tutti i nodi">⌖ Inquadra</button>
-  <button id="ngCollapseAll" type="button" class="small" title="Comprimi tutti i nodi">▸ Comprimi</button>
-  <button id="ngExpandAll" type="button" class="small" title="Espandi tutti i nodi">▾ Espandi</button>
+  <select id="ngNewTr" class="small" title="Crea una transizione da un modello"><option value="">＋ Transizione…</option></select>
   <input id="ngImportFile" type="file" accept=".json,application/json" class="hidden">
   <details class="ngadd-menu ngfile-menu">
     <summary>⇅ Esporta / Importa</summary>
@@ -132,6 +199,8 @@
       </div>
     </div>
   </details>
+  <span id="ngDirty" class="muted"></span>
+  <span id="ngSelInfo" class="muted" title="Maiusc/Ctrl + clic o trascinamento sullo sfondo per selezionare; Canc elimina, Ctrl+D duplica, Esc deseleziona"></span>
 </div>
 
 <div class="ng-editor-layout">
@@ -142,6 +211,7 @@
         <summary>Generatori</summary>
         <div class="ng-palette-items">
           <button type="button" class="ngadd ng-node-pixel" data-type="pixel" data-icon="✣" draggable="true">Pixel</button>
+          <button type="button" class="ngadd ng-node-line" data-type="line" data-icon="╱" draggable="true">Linea</button>
           <button type="button" class="ngadd ng-node-rect" data-type="rect" data-icon="▰" draggable="true">Rettangolo</button>
           <button type="button" class="ngadd ng-node-circle" data-type="circle" data-icon="●" draggable="true">Cerchio</button>
           <button type="button" class="ngadd ng-node-gradient" data-type="gradient" data-icon="◒" draggable="true">Gradiente</button>
@@ -183,6 +253,15 @@
           <button type="button" class="ngadd ng-node-viewport" data-type="viewport" data-icon="▣" draggable="true">Viewport</button>
         </div>
       </details>
+      <details class="ng-palette-group ng-palette-tr" open>
+        <summary>Transizione</summary>
+        <div class="ng-palette-items">
+          <button type="button" class="ngadd ng-node-tr_from" data-type="tr_from" data-icon="◀" draggable="true">Da (uscente)</button>
+          <button type="button" class="ngadd ng-node-tr_to" data-type="tr_to" data-icon="▶" draggable="true">A (entrante)</button>
+          <button type="button" class="ngadd ng-node-progress" data-type="progress" data-icon="⏱" draggable="true">Progresso</button>
+          <button type="button" class="ngadd ng-node-mix" data-type="mix" data-icon="⇄" draggable="true">Mix</button>
+        </div>
+      </details>
     </div>
   </aside>
   <div id="ngWrap"><div id="ngInner"><svg id="ngWires" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
@@ -200,6 +279,19 @@
 <h3>ANTEPRIMA</h3>
 <canvas id="ngPreview" width="192" height="192"></canvas>
 <div id="ngInfo" class="muted"></div>
+<div id="ngTrBox" class="ng-tr-box hidden">
+  <h3>TRANSIZIONE</h3>
+  <div class="ng-tr-grid">
+    <div><label for="ngTrFrom">DA (FRAME USCENTE)</label><select id="ngTrFrom"></select></div>
+    <div><label for="ngTrTo">A (FRAME ENTRANTE)</label><select id="ngTrTo"></select></div>
+    <div><label for="ngTrDur">DURATA (s)</label><input id="ngTrDur" type="number" min="0.2" max="10" step="0.1" value="1.5"></div>
+  </div>
+  <div class="ng-tr-scrub"><button id="ngTrPlay" type="button" class="small" title="Riprendi la riproduzione">▶</button><input id="ngTrScrub" type="range" min="0" max="0" value="0"></div>
+</div>
+<h3>PALETTE DEL GRAFO</h3>
+<div id="ngPalGrid" class="pgGrid"></div>
+<label class="check"><input id="ngPalLock" type="checkbox"> Blocca la palette (manuale)</label>
+<div id="ngPalInfo" class="muted"></div>
 <div class="pvRow">
 <div><label for="ngSize">MISURE</label><select id="ngSize"><option value="8x8">8×8</option><option value="16x16">16×16</option><option value="32x8">32×8</option></select></div>
 <div><label for="ngFps">FPS</label><input id="ngFps" type="number" min="1" max="30" value="8"></div>
@@ -235,6 +327,7 @@
 <div><label for="deviceHeight">ALTEZZA (LED)</label><select id="deviceHeight"><option>8</option><option>16</option></select></div>
 <div><label for="deviceColor">TIPO</label><select id="deviceColor"><option value="0">Monocromatica</option><option value="1">A colori (palette)</option></select></div>
 <div><label for="deviceRotate">ORIENTAMENTO</label><select id="deviceRotate"><option value="0">Normale</option><option value="1">Ruotata di 180°</option></select></div>
+<div><label for="deviceScale">INGRANDIMENTO</label><select id="deviceScale"><option value="1">Nessuno (1×)</option><option value="2">2× (8×8 → 16×16)</option></select></div>
 <div><label for="deviceTextFps">FPS TESTO (1–30)</label><input id="deviceTextFps" type="number" min="1" max="30" value="10"></div>
 </div>
 <div class="actions"><button id="saveDevice" type="button">Salva board</button><button id="cancelDevice" type="button">Annulla</button></div>
@@ -349,7 +442,7 @@
           <b>Variabili</b>: <code>W</code> <code>H</code> dimensione · <code>k</code> frame (0…N-1) · <code>N</code> frame del ciclo · <code>t</code> secondi · <code>fps</code> · <code>seed</code><br>
           <b>Ingressi</b>: leggi <code>in1</code> e <code>in2</code> (impostabili o collegabili dal grafo).<br>
           <b>Uscite</b>: assegna <code>out1 = valore</code> e <code>out2 = valore</code>; collegale dalle due porte viola numerate 1 e 2.<br>
-          <b>Disegno</b> (<code>c</code> = colore 0-15, se omesso usa il colore del nodo):<br>
+          <b>Disegno</b> (<code>c</code> = colore 0-15 oppure <code>"#rrggbb"</code>, se omesso usa il colore del nodo):<br>
           <code>pixel(x, y, c)</code> · <code>rect(x, y, w, h, c, fill)</code> · <code>line(x0, y0, x1, y1, c)</code> · <code>circle(cx, cy, r, c, fill)</code> · <code>get(x, y)</code> · <code>clear()</code><br>
           <b>Matematica</b>: <code>sin cos tan atan2 sqrt floor ceil hypot radians degrees exp log pi</code> e <code>math.*</code><br>
           <b>Casuali</b> (con seed fisso, quindi ripetibili): <code>rand()</code> · <code>randint(a, b)</code> · <code>choice(lista)</code><br>

@@ -1,7 +1,28 @@
 # Changelog
 
+Modifiche rilevanti delle versioni pubblicate su GitHub.
+Le voci in **[Unreleased]** verranno pubblicate con il prossimo aggiornamento: `scripts/publish-public.sh --push` rinomina la sezione con la data di pubblicazione.
 
-## [Unreleased]
+## [2026-12-07]
+
+- Palinsesti: ogni elemento può avere una transizione facoltativa **in ingresso**. La transizione viene eseguita tra il frame effettivamente mostrato dall'elemento precedente e il primo frame del nuovo elemento; funziona nei palinsesti ciclici e in quelli pilotati via API. Migrazione DB automatica (default nessuna transizione).
+- Editor transizioni: la palette resta disponibile dopo la cancellazione di un nodo; reinserendo «Da», «A» o «Mix» vengono ripristinati automaticamente i collegamenti strutturali mancanti.
+- Palinsesti: nuovo campo «Zoom» (1× / 2×) per ogni elemento (animazione, grafo, testo, orologio), anche nei palinsesti API e nell'API `/api/play` e `/api/graphs/play` (`scale`). Con 2× il contenuto viene prodotto a metà risoluzione (più veloce) e ingrandito pixel per pixel prima dell'invio: 8×8 → 16×16. Con lo zoom le copie orizzontali (Duplica) diventano automatiche. Migrazione DB automatica (default 1×).
+- Bitmap a schermo intero: nuova barra in alto con il pulsante evidente «Torna alla finestra compatta» (Esc funziona anche senza aver cliccato sull'editor).
+- Bitmap: frecce ◀ ▶ dei frame più grandi e colorate (grigie quando non ci sono frame precedenti/successivi); i tasti ← → funzionano anche nel nodo compatto, basta tenere il mouse sopra l'editor, e vengono ignorati mentre è aperto il popup GIF.
+- Bitmap, importazione GIF con «Riempi»: l'originale diventa grande, con riquadro di ritaglio verde (maniglie agli angoli e croce al centro) trascinabile; un clic fuori dal riquadro lo centra in quel punto; i cursori restano per la regolazione fine. Il titolo del popup non viene più schiacciato quando il contenuto è alto.
+- Palinsesti: **fasce orarie**. Oltre al palinsesto base, una board può avere fino a 24 fasce orarie (nome, orario dalle/alle, giorni della settimana, attiva/disattiva), ognuna con il proprio palinsesto; il cambio avviene da solo e rispetta la transizione in ingresso.
+- Palinsesti: **pausa periodica** (ogni N secondi, con durata e tolleranza): la board si spegne, resta ferma sull'ultimo frame oppure viene rilasciata.
+- Transizioni: nuovi grafi di tipo *transizione* (nodi «Da», «A», «Progresso» e «Mix»), con modelli pronti da cui partire.
+- Grafi: **palette del grafo**, automatica o bloccata a mano, e colori liberi (#rrggbb) nei parametri colore dei nodi.
+- Nodi: nuovo nodo **Linea** (X1/Y1/X2/Y2 collegabili, spessore, ripetizioni).
+- Nodo Viewport: accetta come sorgente qualunque generatore o modificatore, disegnato su una tela propria (larghezza e altezza impostabili, automatiche = 4× il display); opzione **Libero** per X/Y negativi e finestra oltre i bordi.
+- Editor dei nodi: la tela si estende anche sopra e a sinistra dell'origine; la vista scorre da sola trascinando vicino ai bordi; **selezione multipla** (Maiusc/Ctrl + clic o rettangolo) con spostamento di gruppo; scorciatoie Ctrl+A, Canc, Ctrl+D, Esc, Ctrl+S.
+- Editor dei nodi: il menu dei grafi ha la ricerca, i grafi recenti in cima e la data dell'ultima modifica.
+- Interfaccia in inglese: i riepiloghi dei nodi nel nodo Uscita sono tradotti.
+- Export pubblico: `compose.yml` e `.env.example` includono `PLAYLIST_API_TOKEN`; aggiunto `compose.local.example.yml`.
+
+## [2026-11-26]
 
 - Bitmap: zoom (rotella sul punto, pulsanti −/+, tasti +/−/0, fino a 32×) e spostamento della vista (strumento ✋, tasto centrale/destro o Spazio+trascina); l'area di disegno a schermo intero ora occupa tutto lo spazio disponibile e viene ridisegnata nitida alla risoluzione dello schermo.
 - Bitmap: esportazione GIF animata (pulsante «⇩ GIF») con tutti i frame, durate per frame, loop infinito e ingrandimento a scelta; i punti spenti sono neri.

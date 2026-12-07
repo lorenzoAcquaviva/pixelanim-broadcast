@@ -17,12 +17,18 @@ async function api(url,options={}){
 
 async function navigateTo(name){
   const onPlaylist = !$('playlistView').classList.contains('hidden');
+  const onApiPlaylists = !$('apiPlaylistView').classList.contains('hidden');
   const onNodes    = !$('nodesView').classList.contains('hidden');
   const onSettings = !$('settingsView').classList.contains('hidden');
   if(onPlaylist && name!=='playlist'){
     if(plDirty&&!confirm('Hai modifiche non salvate al palinsesto: verranno perse. Continuare?'))return false;
     plDirty=false;
     if(plPollTimer){clearInterval(plPollTimer);plPollTimer=null}
+  }
+  if(onApiPlaylists && name!=='api-playlists'){
+    if(apiPlDirty&&!confirm('Hai modifiche non salvate ai palinsesti API: verranno perse. Continuare?'))return false;
+    apiPlDirty=false;
+    if(apiPlPollTimer){clearInterval(apiPlPollTimer);apiPlPollTimer=null}
   }
   if(onNodes && name!=='nodes'){
     if(ng.dirty&&!confirm('Hai modifiche non salvate ai nodi: verranno perse. Continuare?'))return false;
@@ -655,15 +661,16 @@ async function clearMessageQueue(){
 /* NODI */
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
-const NG_DRAW_TYPES=['pixel','rect','gradient','bitmap','circle','text','clock','subgraph','animation','algo','viewport'];
-const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport'];
-const NG_VALUE_TYPES=['time','random','width','math','algo','external'];
+const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
+const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix'];
+const NG_VALUE_TYPES=['time','random','width','math','algo','external','progress'];
 const NG_CALC_TYPES=['width','math','algo'];   // valori calcolati dal backend, non in JS
 const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
+  line:{title:'Linea',num:[['x','X1',-256,256],['y','Y1',-256,256],['x2','X2',-256,256],['y2','Y2',-256,256],['th','Spessore',1,16]],bind:['x','y','x2','y2'],rep:true,color:true,def:{x:0,y:0,x2:7,y2:7,th:1,color:1,nx:1,ny:1,dx:4,dy:4}},
   rect:{title:'Rettangolo',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',0,256],['h','Alt.',0,256]],bind:['x','y','w','h'],rep:true,chk:[['fill','Pieno']],color:true,def:{x:0,y:0,w:4,h:4,fill:false,color:1,nx:1,ny:1,dx:4,dy:4}},
   gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:true,def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
-  bitmap:{title:'Bitmap 128x128',num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1}},
+  bitmap:{title:'Bitmap 128x128',sel:[['modo','Colori',[['color','Colori della bitmap'],['mono','Monocromatico (colore del nodo)']]]],num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1,modo:'color'}},
   circle:{title:'Cerchio',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256]],bind:['x','y','r'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,fill:true,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
@@ -672,7 +679,7 @@ const NG_TYPES={
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
   animation:{title:'Animazione',sel:[['anim_id','Animazione PixelAnim',animationOptions],['modo','Colori',[['color','Colori della palette'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256],['hold','Rallenta ×',1,60]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{anim_id:0,anim_name:'',modo:'color',hold:1,x:0,y:0,color:1}},
   subgraph:{title:'Grafo',sel:[['graph_id','Grafo salvato',subgraphOptions],['size','Dimensione del grafo',[['8x8','8×8'],['16x8','16×8'],['32x8','32×8'],['8x16','8×16'],['16x16','16×16'],['32x16','32×16']]],['modo','Colori',[['color','Colori del grafo'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{graph_id:0,graph_name:'',size:'8x8',modo:'color',x:0,y:0,color:1}},
-  viewport:{title:'Viewport',num:[['x','X',0,256],['y','Y',0,256]],bind:['x','y'],ins:['in'],def:{x:0,y:0}},
+  viewport:{title:'Viewport',num:[['x','X',-256,256],['y','Y',-256,256],['cw','Tela largh. (0 = auto)',0,512],['ch','Tela alt. (0 = auto)',0,256]],chk:[['free','Libero (anche X/Y negativi, fuori dai bordi)']],bind:['x','y'],ins:['in'],def:{x:0,y:0,cw:0,ch:0,free:true}},
   width:{title:'Larghezza',sel:[['misura','Misura',[['ink','Pixel accesi'],['box','Ingombro']]]],num:[['offset','Offset (px)',-256,256]],ins:['in'],readout:true,unit:'px',def:{misura:'ink',offset:0}},
   math:{title:'Matematica',sel:[['op','Operazione',[['add','A + B'],['sub','A − B'],['mul','A × B'],['div','A ÷ B']]]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000]],bind:['va','vb'],float:true,readout:true,unit:'',def:{op:'add',va:0,vb:1}},
   repeat:{title:'Ripetizioni',sel:[['color_mode','Colore',[['override','Cambia colore'],['original','Mantieni colore']]]],num:[['x','X',-256,256],['y','Y',-256,256],['nx','N.x',1,32],['ny','N.y',1,32],['dx','Δx',-256,256],['dy','Δy',-256,256],['color_start','Colore iniz.',0,15],['color_step','Passo colore',-15,15]],bind:['x','y','dx','dy','nx','ny'],ins:['in'],def:{x:0,y:0,nx:3,ny:3,dx:8,dy:8,color_mode:'override',color_start:1,color_step:1}},
@@ -683,7 +690,34 @@ const NG_TYPES={
   scale:{title:'Scala',num:[['s0','Scala iniz.',0.1,5],['vel','Velocità',-1,1],['range','Ampiezza',0,5],['cx','Centro X',-256,256],['cy','Centro Y',-256,256]],sel:[['modo','Modo',[['rimbalzo','Rimbalzo'],['continuo','Continuo']]]],ins:['in'],def:{s0:0.5,vel:0.1,modo:'rimbalzo',range:1,cx:4,cy:4}},
   mirror:{title:'Specchia',num:[['cx','Centro X',-256,256],['cy','Centro Y',-256,256]],chk:[['h','Orizzontale'],['v','Verticale']],ins:['in'],def:{h:true,v:false,cx:4,cy:4}},
   blink:{title:'Lampeggia',num:[['on','Frame accesi',0,30],['off','Frame spenti',0,30],['fase','Fase',0,30]],ins:['in'],def:{on:1,off:1,fase:0}},
-  trail:{title:'Scia',num:[['n','Ripetizioni',0,20],['passo','Distanza (frame)',1,20],['eco','Colore echi',0,15]],ins:['in'],def:{n:3,passo:1,eco:0}}
+  trail:{title:'Scia',num:[['n','Ripetizioni',0,20],['passo','Distanza (frame)',1,20],['eco','Colore echi',0,15]],ins:['in'],def:{n:3,passo:1,eco:0}},
+  // nodi disponibili solo nelle transizioni
+  tr_from:{title:'Da (frame uscente)',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],def:{x:0,y:0}},
+  tr_to:{title:'A (frame entrante)',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],def:{x:0,y:0}},
+  progress:{title:'Progresso',sel:[['unit','Unità',[['w','Larghezza del display'],['h','Altezza del display'],['pct','Percentuale (0–100)'],['px','Pixel']]],['curve','Curva',[['linear','Lineare'],['in','Accelera'],['out','Rallenta'],['inout','Dolce']]]],num:[['da','Da (× unità)',-8,8],['a','A (× unità)',-8,8]],float:true,def:{unit:'w',curve:'linear',da:0,a:1}},
+  mix:{title:'Mix',sel:[['modo','Modo',[['fade','Dissolvenza (colori)'],['dissolve','Dissolvenza a pixel'],['mask','Con maschera']]],['curve','Curva',[['linear','Lineare'],['in','Accelera'],['out','Rallenta'],['inout','Dolce']]]],num:[['seed','Seed',0,99999]],ins:['a','b','m'],def:{modo:'fade',curve:'linear',seed:1}}
+};
+const NG_TR_PATTERNS=[['checker','Scacchi'],['stripes','Righe'],['gradient','Gradiente'],['circle','Cerchio'],['fill','Pieno'],['blank','Spento']];
+// Modelli di transizione: ingressi «Da» e «A», uscita = frame della transizione. Il Progresso va da 0 a 1 lungo la durata.
+const NG_TR_PRESETS={
+  fade:{name:'Dissolvenza',graph:{kind:'transition',duration:1.5,out:{x:760,y:70},
+    nodes:[{id:'n1',type:'tr_from',x:30,y:30,params:{x:0,y:0}},{id:'n2',type:'tr_to',x:30,y:180,params:{x:0,y:0}},{id:'n3',type:'mix',x:330,y:90,params:{modo:'fade',curve:'linear',seed:1}}],
+    links:[{from:'n1',to:'n3',to_port:'a'},{from:'n2',to:'n3',to_port:'b'},{from:'n3',to:'out'}]}},
+  dissolve:{name:'Dissolvenza a pixel',graph:{kind:'transition',duration:1.5,out:{x:760,y:70},
+    nodes:[{id:'n1',type:'tr_from',x:30,y:30,params:{x:0,y:0}},{id:'n2',type:'tr_to',x:30,y:180,params:{x:0,y:0}},{id:'n3',type:'mix',x:330,y:90,params:{modo:'dissolve',curve:'linear',seed:7}}],
+    links:[{from:'n1',to:'n3',to_port:'a'},{from:'n2',to:'n3',to_port:'b'},{from:'n3',to:'out'}]}},
+  wipe:{name:'Tendina da sinistra',graph:{kind:'transition',duration:1.2,out:{x:900,y:110},
+    nodes:[{id:'n1',type:'tr_from',x:30,y:30,params:{x:0,y:0}},{id:'n2',type:'tr_to',x:30,y:180,params:{x:0,y:0}},
+           {id:'n3',type:'progress',x:30,y:340,params:{unit:'w',curve:'linear',da:0,a:1}},
+           {id:'n4',type:'rect',x:330,y:340,params:{x:0,y:0,w:4,h:64,fill:true,color:1,nx:1,ny:1,dx:4,dy:4}},
+           {id:'n5',type:'mix',x:640,y:110,params:{modo:'mask',curve:'linear',seed:1}}],
+    links:[{from:'n3',to:'n4',to_port:'w'},{from:'n1',to:'n5',to_port:'a'},{from:'n2',to:'n5',to_port:'b'},{from:'n4',to:'n5',to_port:'m'},{from:'n5',to:'out'}]}},
+  push:{name:'Scorrimento verso sinistra',graph:{kind:'transition',duration:1.2,out:{x:900,y:110},
+    nodes:[{id:'n1',type:'tr_from',x:330,y:30,params:{x:0,y:0}},{id:'n2',type:'tr_to',x:330,y:200,params:{x:0,y:0}},
+           {id:'n3',type:'progress',x:30,y:30,params:{unit:'w',curve:'inout',da:0,a:-1}},
+           {id:'n4',type:'progress',x:30,y:200,params:{unit:'w',curve:'inout',da:1,a:0}},
+           {id:'n5',type:'combine',x:640,y:110,params:{modo:'unione'}}],
+    links:[{from:'n3',to:'n1',to_port:'x'},{from:'n4',to:'n2',to_port:'x'},{from:'n1',to:'n5',to_port:'a'},{from:'n2',to:'n5',to_port:'b'},{from:'n5',to:'out'}]}}
 };
 const ALGO_EXAMPLES={
  "onda": {
@@ -714,6 +748,7 @@ NG_TYPES.algo={title:'Algoritmico',
   bind:['x','y','in1','in2'],color:true,colorLabel:'COLORE (PREDEFINITO DI pixel())',script:true,
   def:{w:8,h:8,frames:32,in1:0,in2:0,x:0,y:0,seed:1,modo:'color',keep:false,color:1,script:ALGO_EXAMPLES.onda.code}};
 
+let transitions=[];
 let graphs=[], ng={id:null,name:'Nuovo grafo',graph:null,dirty:false};
 let ngAlgoErr={}, algoEditId=null;
 let ngFrames=[],ngW=8,ngH=8,ngPal=[],ngK=0,ngLoop=null,ngPrevT=null,ngMinute=null,ngSecLoop=null;
@@ -725,13 +760,16 @@ function fmtVal(v){return Number.isInteger(v)?String(v):String(Math.round(v*100)
 function readoutText(id,unit){const v=valueAt(id);return (v===undefined?'—':fmtVal(v))+(unit?' '+unit:'')}
 function bindShown(v,isFloat){return isFloat?v:Math.floor(v+0.5)}
 let ngZTop=10;
+let ngSel=new Set();                 // nodi selezionati nell'editor ('out' = nodo Uscita)
 
-const NG_CW=6000, NG_CH=4000, NG_ZOOM_MIN=0.1, NG_ZOOM_MAX=3, NG_GRID=40;
-$('ngInner').style.width=NG_CW+'px'; $('ngInner').style.height=NG_CH+'px';
+// Coordinate dei nodi: X da -NG_OX a NG_CW, Y da -NG_OY a NG_CH (l'origine non è più l'angolo in alto a sinistra:
+// c'è spazio anche sopra e a sinistra). Nell'elemento #ngInner un nodo sta a (x+NG_OX, y+NG_OY).
+const NG_CW=6000, NG_CH=4000, NG_OX=3000, NG_OY=2000, NG_ZOOM_MIN=0.1, NG_ZOOM_MAX=3, NG_GRID=40;
+$('ngInner').style.width=(NG_CW+NG_OX)+'px'; $('ngInner').style.height=(NG_CH+NG_OY)+'px';
 let ngTx=0, ngTy=0, ngScale=1;
 
 function applyNgTransform(){
-  $('ngInner').style.transform=`translate(${ngTx}px, ${ngTy}px) scale(${ngScale})`;
+  $('ngInner').style.transform=`translate(${ngTx-NG_OX*ngScale}px, ${ngTy-NG_OY*ngScale}px) scale(${ngScale})`;
   // sfondo a punti che segue zoom e spostamento: un punto ogni NG_GRID px del canvas,
   // più marcato ogni 5; quelli piccoli spariscono quando lo zoom li renderebbe troppo fitti
   const minor=NG_GRID*ngScale, major=minor*5, img=[], size=[], pos=[];
@@ -742,8 +780,8 @@ function applyNgTransform(){
 function clampPan(){
   const wrap=$('ngWrap'), W=wrap.clientWidth, H=wrap.clientHeight;
   const CW=NG_CW*ngScale, CH=NG_CH*ngScale, M=100;
-  ngTx=Math.min(M, Math.max(W-CW-M, ngTx));
-  ngTy=Math.min(M, Math.max(H-CH-M, ngTy));
+  ngTx=Math.min(M+NG_OX*ngScale, Math.max(W-CW-M, ngTx));
+  ngTy=Math.min(M+NG_OY*ngScale, Math.max(H-CH-M, ngTy));
 }
 function zoomAt(clientX, clientY, factor){
   const wrap=$('ngWrap'), rect=wrap.getBoundingClientRect();
@@ -786,11 +824,17 @@ $('ngWrap').addEventListener('pointerdown',e=>{
   if($('nodesView').classList.contains('hidden'))return;
   if(e.pointerType==='mouse' && e.button!==0)return;
   if(e.target.closest && e.target.closest('.node'))return;
+  if(e.shiftKey||e.ctrlKey||e.metaKey){ startMarquee(e); return; }
   e.preventDefault();
   const sx=e.clientX, sy=e.clientY, ox=ngTx, oy=ngTy;
+  let moved=false;
   $('ngWrap').classList.add('panning');
-  const move=ev=>{ ngTx=ox+(ev.clientX-sx); ngTy=oy+(ev.clientY-sy); clampPan(); applyNgTransform(); };
+  const move=ev=>{
+    if(Math.abs(ev.clientX-sx)+Math.abs(ev.clientY-sy)>3) moved=true;
+    ngTx=ox+(ev.clientX-sx); ngTy=oy+(ev.clientY-sy); clampPan(); applyNgTransform();
+  };
   const up=()=>{
+    if(!moved && ngSel.size) setSelection([]);
     document.removeEventListener('pointermove',move);
     document.removeEventListener('pointerup',up);
     document.removeEventListener('pointercancel',up);
@@ -919,23 +963,115 @@ function startTick(){
 function stopTick(){ if(ngTickerHandle){cancelAnimationFrame(ngTickerHandle);ngTickerHandle=null} }
 
 async function loadGraphs(){
-  try{graphs=await api('/api/graphs')}catch{graphs=[]}
+  let all=[];
+  try{all=await api('/api/graphs')}catch{all=[]}
+  graphs=all.filter(g=>g.kind!=='transition');          // i selettori di grafi (nodo Grafo, palinsesto) non mostrano le transizioni
+  transitions=all.filter(g=>g.kind==='transition');
   fillGraphSelect();
 }
 function fillGraphSelect(){
   const s=$('ngSelect');s.replaceChildren();
   const o=document.createElement('option');o.value='';o.textContent='(nuovo grafo)';s.appendChild(o);
-  graphs.forEach(g=>{const x=document.createElement('option');x.value=g.id;x.textContent=g.name;x.dataset.noTranslate='1';s.appendChild(x)});
+  const group=(label,list)=>{
+    if(!list.length)return;
+    const og=document.createElement('optgroup');og.label=label;
+    list.forEach(g=>{const x=document.createElement('option');x.value=g.id;x.textContent=g.name;x.dataset.noTranslate='1';og.appendChild(x)});
+    s.appendChild(og);
+  };
+  if(transitions.length){group('Grafi',graphs);group('Transizioni',transitions)}
+  else graphs.forEach(g=>{const x=document.createElement('option');x.value=g.id;x.textContent=g.name;x.dataset.noTranslate='1';s.appendChild(x)});
   s.value=ng.id?String(ng.id):'';
+  updatePickLabel();
 }
+/* Menu dei grafi: ricerca (anche per parole, senza accenti), recenti in cima, data dell'ultima modifica.
+   Il <select id="ngSelect"> nascosto resta la fonte del valore usata da selectGraph(). */
+const NG_RECENT_KEY='pixelanim.ngRecent';
+let ngPickIdx=0, ngPickItems=[];
+function ngRecentIds(){ try{ return (JSON.parse(localStorage.getItem(NG_RECENT_KEY))||[]).map(Number).filter(Boolean); }catch{ return []; } }
+function ngPushRecent(id){
+  if(!id) return;
+  const list=[Number(id),...ngRecentIds().filter(x=>x!==Number(id))].slice(0,8);
+  localStorage.setItem(NG_RECENT_KEY,JSON.stringify(list));
+}
+function updatePickLabel(){
+  const lbl=$('ngPickLabel'); if(!lbl) return;
+  const g=ng.id?[...graphs,...transitions].find(x=>x.id===ng.id):null;
+  if(g){ lbl.textContent=g.name; lbl.dataset.noTranslate='1'; }
+  else { delete lbl.dataset.noTranslate; lbl.textContent=ng.id?(ng.name||'#'+ng.id):'(nuovo grafo)'; }
+}
+function ngNorm(v){ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function ngShortDate(v){
+  const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m?`${m[3]}/${m[2]}/${m[1].slice(2)}`:'';
+}
+function renderPickList(){
+  const list=$('ngPickList'); list.replaceChildren(); ngPickItems=[];
+  const words=ngNorm($('ngPickSearch').value).split(/\s+/).filter(Boolean);
+  const match=g=>words.every(w=>ngNorm(g.name).includes(w));
+  const all=[...graphs,...transitions];
+  const section=(title,items)=>{
+    if(!items.length) return;
+    const h=document.createElement('h4'); h.textContent=title; list.appendChild(h);
+    for(const g of items){
+      const b=document.createElement('button'); b.type='button'; b.className='ng-pick-item'; b.setAttribute('role','option');
+      if(g.id && g.id===ng.id) b.classList.add('current');
+      const nm=document.createElement('span'); nm.className='nm'; nm.textContent=g.name;
+      if(g.id) nm.dataset.noTranslate='1';
+      const dt=document.createElement('span'); dt.className='dt'; dt.textContent=g.id?ngShortDate(g.updated_at):'';
+      b.append(nm,dt);
+      const idx=ngPickItems.length;
+      b.onmouseenter=()=>setPickActive(idx,false);
+      b.onclick=()=>choosePick(g.id);
+      ngPickItems.push({el:b,id:g.id});
+      list.appendChild(b);
+    }
+  };
+  if(!words.length){
+    section('Nuovo',[{id:'',name:'＋ Nuovo grafo'}]);
+    const byId=new Map(all.map(g=>[g.id,g]));
+    section('Recenti',ngRecentIds().map(id=>byId.get(id)).filter(g=>g && g.id!==ng.id).slice(0,5));
+  }
+  const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base',numeric:true});
+  section(`Grafi (${graphs.filter(match).length})`,graphs.filter(match).sort(byName));
+  section(`Transizioni (${transitions.filter(match).length})`,transitions.filter(match).sort(byName));
+  if(!ngPickItems.length){ const d=document.createElement('div'); d.className='ng-pick-empty'; d.textContent='Nessun grafo trovato.'; list.appendChild(d); }
+  setPickActive(0,true);
+}
+function setPickActive(i,scroll=true){
+  if(!ngPickItems.length) return;
+  ngPickIdx=Math.max(0,Math.min(ngPickItems.length-1,i));
+  ngPickItems.forEach((it,k)=>it.el.classList.toggle('active',k===ngPickIdx));
+  if(scroll) ngPickItems[ngPickIdx].el.scrollIntoView({block:'nearest'});
+}
+function openPick(){
+  $('ngPickPop').classList.remove('hidden'); $('ngPickBtn').setAttribute('aria-expanded','true');
+  $('ngPickSearch').value=''; renderPickList(); $('ngPickSearch').focus();
+}
+function closePick(){ $('ngPickPop').classList.add('hidden'); $('ngPickBtn').setAttribute('aria-expanded','false'); }
+function choosePick(id){
+  closePick();
+  if(String(id)===String(ng.id||'')) return;
+  $('ngSelect').value=id?String(id):'';
+  selectGraph();
+}
+$('ngPickBtn').onclick=()=>{ $('ngPickPop').classList.contains('hidden') ? openPick() : closePick(); };
+$('ngPickSearch').addEventListener('input',renderPickList);
+$('ngPickSearch').addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){ e.preventDefault(); setPickActive(ngPickIdx+1); }
+  else if(e.key==='ArrowUp'){ e.preventDefault(); setPickActive(ngPickIdx-1); }
+  else if(e.key==='Enter'){ e.preventDefault(); const it=ngPickItems[ngPickIdx]; if(it) choosePick(it.id); }
+  else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePick(); $('ngPickBtn').focus(); }
+});
+document.addEventListener('pointerdown',e=>{ if(!e.target.closest?.('.ng-picker')) closePick(); });
 function defaultGraph(){
   return {nodes:[{id:'n1',type:'text',x:30,y:30,params:{...NG_TYPES.text.def}}],links:[{from:'n1',to:'out'}],out:{x:620,y:30}};
 }
 function setGraph(id,name,graph){
   graph.out=graph.out||{x:620,y:30};graph.links=graph.links||[];
-  ng={id,name,graph,dirty:false};ngVals={};ngAlgoErr={};
+  ng={id,name,graph,dirty:false};ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
   ngTimeOrigin=performance.now(); ngCycleSec=0;
-  $('ngName').value=name;$('ngDirty').textContent='';fillGraphSelect();renderNodes();schedulePreview();
+  ngPushRecent(id);
+  $('ngName').value=name;$('ngDirty').textContent='';fillGraphSelect();renderNodes();applyKindUI();renderGraphPalette();schedulePreview();
 }
 function ngStatus(t){$('ngStatus').textContent=t}
 function ngChanged(){ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate';schedulePreview()}
@@ -955,6 +1091,7 @@ function animationOptions(n){
 }
 function nodeLabel(n){const t=NG_TYPES[n.type];return n.name||(t?t.title:n.type)}
 function refreshNodeLabels(){
+  if(!ng.graph) return;
   document.querySelectorAll('#ngInner .layer span[data-nid]').forEach(s=>{
     const n=ng.graph.nodes.find(x=>x.id===s.dataset.nid); if(n) s.textContent=`${s.dataset.idx}. ${nodeSummary(n)}`;
   });
@@ -967,6 +1104,7 @@ function refreshNodeLabels(){
     }
   });
 }
+document.addEventListener('pixelanim:languagechange',()=>refreshNodeLabels());
 function startRename(n,ttl,t){
   if(ttl.querySelector('input')) return;
   const inp=document.createElement('input'); inp.type='text'; inp.maxLength=40; inp.className='rename-input';
@@ -990,44 +1128,49 @@ function startRename(n,ttl,t){
   inp.onblur=()=>finish(true);
   inp.onpointerdown=e=>e.stopPropagation();
 }
-function setAllCollapsed(v){
-  if(!ng.graph) return;
-  ng.graph.nodes.forEach(n=>{ if(v) n.collapsed=true; else delete n.collapsed; });
-  renderNodes(); ngDirtyOnly();
-}
 function nextNodeId(){return 'n'+(1+Math.max(0,...ng.graph.nodes.map(n=>parseInt(String(n.id).slice(1),10)||0)))}
 
 function nodeSummary(n){ const s=nodeSummaryBase(n); return n.name?`${n.name} — ${s}`:s; }
 function nodeSummaryBase(n){
+  // Il riepilogo contiene testi dell'utente (nomi, testo, chiavi): è escluso dalla traduzione automatica
+  // e viene generato già nella lingua corrente (rigenerato al cambio lingua da refreshNodeLabels).
+  const en = (window.getAppLanguage?.() || 'it') === 'en';
+  const L = (it, eng) => en ? eng : it;
   const p = n.params || {};
   const rf = Number(p.range_from) || 0;
   const rt = Number(p.range_to) || 0;
   const rng = (rf || rt) ? ` [${rf}-${rt || '∞'}s]` : '';
-  if (n.type === 'text')      return `Testo: ${(p.text || '').slice(0,14)}` + rng;
+  const mono = p.modo === 'mono';
+  if (n.type === 'text')      return `${L('Testo','Text')}: ${(p.text || '').slice(0,14)}` + rng;
   if (n.type === 'pixel')     return `Pixel (${p.x ?? 0},${p.y ?? 0})` + rng;
-  if (n.type === 'rect')      return `Rettangolo ${p.w ?? 0}×${p.h ?? 0}` + rng;
-  if (n.type === 'circle')    return `Cerchio r=${p.r ?? 4}` + rng;
-  if (n.type === 'gradient')  return `Gradiente ${p.w ?? 0}×${p.h ?? 0}` + rng;
+  if (n.type === 'line')      return `${L('Linea','Line')} (${p.x ?? 0},${p.y ?? 0})→(${p.x2 ?? 7},${p.y2 ?? 7})${Number(p.th) > 1 ? L(' sp.',' th.') + p.th : ''}` + rng;
+  if (n.type === 'rect')      return `${L('Rettangolo','Rectangle')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
+  if (n.type === 'circle')    return `${L('Cerchio','Circle')} r=${p.r ?? 4}` + rng;
+  if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
-  if (n.type === 'time')      return `Tempo ${p.mode || 'linear'} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
-  if (n.type === 'random')    return `Casuale [${p.min ?? 0}..${p.max ?? 31}] ogni ${p.step ?? 1} fr` + rng;
-  if (n.type === 'animation') return `Animazione: ${p.anim_name || '—'} (${p.modo === 'mono' ? 'monocromatico' : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
-  if (n.type === 'subgraph')  return `Grafo: ${p.graph_name || '—'} (${p.size || '8x8'}, ${p.modo === 'mono' ? 'monocromatico' : 'colori'})` + rng;
-  if (n.type === 'viewport')  return `Viewport X:${p.x ?? 0} Y:${p.y ?? 0}` + rng;
-  if (n.type === 'algo')      return `Algoritmico ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
-  if (n.type === 'math')      return `Matematica (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
-  if (n.type === 'width')     return `Larghezza (${p.misura === 'box' ? 'ingombro' : 'pixel accesi'})` + rng;
+  if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode || 'linear'} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
+  if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
+  if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
+  if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colours')})` + rng;
+  if (n.type === 'viewport')  return `Viewport X:${p.x ?? 0} Y:${p.y ?? 0}${p.free ? L(' · libero',' · free') : ''}` + ((Number(p.cw) || Number(p.ch)) ? ` · ${L('tela','canvas')} ${Number(p.cw) || 'auto'}×${Number(p.ch) || 'auto'}` : '') + rng;
+  if (n.type === 'algo')      return `${L('Algoritmico','Algorithmic')} ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
+  if (n.type === 'math')      return `${L('Matematica','Math')} (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
+  if (n.type === 'width')     return `${L('Larghezza','Width')} (${p.misura === 'box' ? L('ingombro','bounding box') : L('pixel accesi','lit pixels')})` + rng;
   if (n.type === 'external')  return `Input: ${p.key || '—'} (default ${p.default ?? 0})` + rng;
-  if (n.type === 'repeat')    return `Ripetizioni ${p.nx || 3}×${p.ny || 3}` + rng;
-  if (n.type === 'combine')   return `Combina (${p.modo || 'sottrai'})` + rng;
-  if (n.type === 'color')     return `Colora (${p.col ?? 2})` + rng;
-  if (n.type === 'move')      return `Muovi (vx:${p.vx || 0}, vy:${p.vy || 0})` + rng;
-  if (n.type === 'rotate')    return `Ruota (${p.a0 || 0}° + ${p.vel || 15}°)` + rng;
-  if (n.type === 'scale')     return `Scala (${p.s0 || 0.5})` + rng;
-  if (n.type === 'mirror')    return `Specchia (${p.h ? 'H' : ' '}${p.v ? 'V' : ' '})` + rng;
-  if (n.type === 'blink')     return `Lampeggia (${p.on ?? 1}/${p.off ?? 1})` + rng;
-  if (n.type === 'trail')     return `Scia (n=${p.n ?? 3}, passo=${p.passo ?? 1})` + rng;
-  return `Ora ${p.part || 'HH:MM'}` + rng;
+  if (n.type === 'repeat')    return `${L('Ripetizioni','Repeat')} ${p.nx || 3}×${p.ny || 3}` + rng;
+  if (n.type === 'combine')   return `${L('Combina','Combine')} (${(en ? {unione:'union',sottrai:'subtract',intersezione:'intersection',xor:'xor'} : {unione:'unione',sottrai:'sottrai',intersezione:'intersezione',xor:'xor'})[p.modo || 'sottrai'] || p.modo})` + rng;
+  if (n.type === 'tr_from')   return L('Da: frame uscente','From: outgoing frame') + rng;
+  if (n.type === 'tr_to')     return L('A: frame entrante','To: incoming frame') + rng;
+  if (n.type === 'progress')  return `${L('Progresso','Progress')} ${p.da ?? 0}→${p.a ?? 1} × ${(en ? {w:'width',h:'height',pct:'%',px:'px'} : {w:'larghezza',h:'altezza',pct:'%',px:'px'})[p.unit] || L('larghezza','width')}` + rng;
+  if (n.type === 'mix')       return `Mix (${(en ? {fade:'fade',dissolve:'pixel dissolve',mask:'mask'} : {fade:'dissolvenza',dissolve:'a pixel',mask:'maschera'})[p.modo] || L('dissolvenza','fade')})` + rng;
+  if (n.type === 'color')     return `${L('Colora','Colour')} (${p.col ?? 2})` + rng;
+  if (n.type === 'move')      return `${L('Muovi','Move')} (vx:${p.vx || 0}, vy:${p.vy || 0})` + rng;
+  if (n.type === 'rotate')    return `${L('Ruota','Rotate')} (${p.a0 || 0}° + ${p.vel || 15}°)` + rng;
+  if (n.type === 'scale')     return `${L('Scala','Scale')} (${p.s0 || 0.5})` + rng;
+  if (n.type === 'mirror')    return `${L('Specchia','Mirror')} (${p.h ? 'H' : ' '}${p.v ? 'V' : ' '})` + rng;
+  if (n.type === 'blink')     return `${L('Lampeggia','Blink')} (${p.on ?? 1}/${p.off ?? 1})` + rng;
+  if (n.type === 'trail')     return `${L('Scia','Trail')} (n=${p.n ?? 3}, ${L('passo','step')}=${p.passo ?? 1})` + rng;
+  return `${L('Ora','Clock')} ${p.part || 'HH:MM'}` + rng;
 }
 
 function bringToFront(el){ if(!el)return; el.style.zIndex = ++ngZTop; }
@@ -1055,38 +1198,70 @@ function renderNodes(){
   [...inner.querySelectorAll('.node')].forEach(e=>e.remove());
   ng.graph.nodes.forEach(n=>inner.appendChild(buildNode(n)));
   inner.appendChild(buildOut());
-  layoutPorts(); drawWires();
+  layoutPorts(); drawWires(); applySelection();
+  // Mantieni la palette coerente con il tipo di grafo anche dopo aggiunta/rimozione nodi.
+  if(typeof applyKindUI==='function') applyKindUI();
   if(!$('nodesView').classList.contains('hidden')) startTick();
 }
 function mkField(label,el,wide){
   const d=document.createElement('div');if(wide)d.className='wide';
   const l=document.createElement('label');l.textContent=label;d.append(l,el);return d;
 }
+const HEX6=/^#[0-9a-f]{6}$/i;
+function colorCss(v,fallback){
+  if(typeof v==='string'&&HEX6.test(v))return v;
+  return palette[v]||fallback||'#39c98a';
+}
+function graphPaletteLocked(){
+  return !!(ng.graph&&ng.graph.palette_mode==='manual'&&Array.isArray(ng.graph.palette)&&ng.graph.palette.length===16);
+}
+/* Colore di un parametro: intero 0..15 = voce della palette globale, "#rrggbb" = colore libero.
+   Con la palette del grafo bloccata le caselle sono quelle del grafo (scrivono l'esadecimale). */
 function colorPicker(n,field){
   const key=field||'color';
+  const locked=graphPaletteLocked();
+  const src=locked?ng.graph.palette:palette;
+  const wrap=document.createElement('div');
   const box=document.createElement('div');box.className='sw';
+  const isSel=(i,cur)=>{
+    if(i===0)return cur===0;
+    if(locked)return typeof cur==='string'&&cur.toLowerCase()===String(src[i]).toLowerCase();
+    return cur===i;
+  };
+  const free=document.createElement('div');free.className='swfree';
+  const inp=document.createElement('input');inp.type='color';
+  const refresh=()=>{
+    const cur=n.params[key]??1;
+    box.querySelectorAll('button').forEach((x,j)=>x.classList.toggle('sel',isSel(j,cur)));
+    inp.value=HEX6.test(cur)?String(cur).toLowerCase():(HEX6.test(palette[cur])?palette[cur]:'#ffffff');
+  };
+  const apply=v=>{
+    n.params[key]=v;refresh();ngChanged();
+    if(n.type==='bitmap'&&key==='color'){
+      const editor=document.querySelector(`#ngInner .node[data-id="${n.id}"] .bitmap-editor`);
+      if(editor){editor.querySelectorAll('.bm-cell').forEach(cell=>cell.style.setProperty('--c',colorCss(v)))}
+    }
+  };
   for(let i=0;i<16;i++){
-    const b=document.createElement('button');b.type='button';b.title=i===0?'0 · spento':String(i);
-    b.style.background=palette[i]||'#000';if(i===0)b.textContent='✕';
-    if((n.params[key]??1)===i)b.classList.add('sel');
-    b.onclick=()=>{
-      n.params[key]=i;
-      box.querySelectorAll('button').forEach((x,j)=>x.classList.toggle('sel',j===i));
-      ngChanged();
-      if(n.type==='bitmap' && key==='color'){
-        const editor=document.querySelector(`#ngInner .node[data-id="${n.id}"] .bitmap-editor`);
-        if(editor){ editor.querySelectorAll('.bm-cell').forEach(cell=>cell.style.setProperty('--c',palette[i]||'#39c98a')); }
-      }
-    };
+    const b=document.createElement('button');b.type='button';b.title=i===0?'0 · spento':(locked?String(src[i]):String(i));
+    b.style.background=src[i]||'#000';if(i===0)b.textContent='✕';
+    b.onclick=()=>apply(i===0?0:(locked?String(src[i]).toLowerCase():i));
     box.appendChild(b);
   }
-  return box;
+  inp.oninput=()=>apply(inp.value.toLowerCase());
+  free.append(inp,document.createTextNode(' colore libero'));
+  refresh();
+  wrap.append(box,free);
+  return wrap;
 }
+const bmUnlockedNodes=new WeakSet();   // bitmap sbloccate (default: tutte bloccate); lo stato non viene salvato nel grafo
 function createBitmapEditor(n){
   const p=n.params;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||a));
   p.w=clamp(p.w||8,1,128); p.h=clamp(p.h||8,1,128);
   const blank=()=> '0'.repeat(p.w*p.h);
+  // Palette della bitmap: se non ne ha una propria usa quella globale. Modificare un colore crea la palette propria (solo di questa bitmap).
+  const pal=()=>(Array.isArray(p.palette)&&p.palette.length===16)?p.palette:palette;
   if(!Array.isArray(p.frames)||!p.frames.length){
     if(typeof p.bits==='string' && p.bits.length>=16){
       const old=(p.bits+'0'.repeat(16)).slice(0,16); let f='';
@@ -1098,7 +1273,7 @@ function createBitmapEditor(n){
   if(!p.frames.length)p.frames=[blank()];
   p.frame_durations=Array.isArray(p.frame_durations)?p.frame_durations.slice(0,p.frames.length):[]; while(p.frame_durations.length<p.frames.length)p.frame_durations.push(100);
   let active=0, tool='pen', onion=true, drawing=false, start=null, preview=null, strokeValue=1;
-  let zoom=1, ox=0, oy=0, spaceDown=false, panning=null;
+  let zoom=1, ox=0, oy=0, spaceDown=false, panning=null, locked=!bmUnlockedNodes.has(n), rowsSync=[], editSnap=null, remapBusy=false;
   const undoStack=[]; const redoStack=[]; const maxUndo=50; let strokeSnapshot=null; let focusMode=false;
   const root=document.createElement('div');root.className='bm-editor';
   const top=document.createElement('div');top.className='bm-toolbar';
@@ -1107,10 +1282,13 @@ function createBitmapEditor(n){
   const hIn=document.createElement('input');hIn.type='number';hIn.min=1;hIn.max=128;hIn.value=p.h;hIn.title='Altezza';
   const resizeBtn=document.createElement('button');resizeBtn.type='button';resizeBtn.textContent='Applica';resizeBtn.title='Ridimensiona mantenendo i pixel in alto a sinistra';
   dims.append('W',wIn,'H',hIn,resizeBtn);
+  const lockBtn=document.createElement('button');lockBtn.type='button';lockBtn.className='bm-lock';
+  const remapBtn=document.createElement('button');remapBtn.type='button';remapBtn.textContent='🎨 Colori';remapBtn.title='Cambia i colori usati nell’animazione (anche dopo un’importazione GIF)';
+  const remapBox=document.createElement('div');remapBox.className='bm-remap hidden';
   const toolBox=document.createElement('div');toolBox.className='bm-tools';
-  const tools=[['pen','✎','Pennello'],['erase','⌫','Gomma'],['line','╱','Linea'],['circle','◯','Cerchio'],['rect','▭','Rettangolo'],['triangle','△','Triangolo'],['pan','✋','Sposta la vista (anche tasto centrale/destro del mouse, oppure Spazio + trascina)']];
+  const tools=[['pen','✎','Pennello'],['erase','⌫','Gomma'],['line','╱','Linea'],['circle','◯','Cerchio'],['rect','▭','Rettangolo'],['triangle','△','Triangolo'],['pick','💧','Contagocce: preleva il colore di un pixel'],['pan','✋','Sposta la vista (anche tasto centrale/destro del mouse, oppure Spazio + trascina)']];
   function selectTool(id){tool=id;toolBox.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x.dataset.tool===tool));updateCursor();}
-  function updateCursor(){canvas.style.cursor=panning?'grabbing':(tool==='pan'||spaceDown)?'grab':'crosshair'}
+  function updateCursor(){canvas.style.cursor=panning?'grabbing':(tool==='pan'||spaceDown)?'grab':(locked?'default':'crosshair')}
   tools.forEach(([id,glyph,label])=>{const b=document.createElement('button');b.type='button';b.textContent=glyph;b.title=label;b.dataset.tool=id;b.classList.toggle('active',id===tool);b.onclick=()=>selectTool(id);toolBox.appendChild(b)});
   const undoBtn=document.createElement('button');undoBtn.type='button';undoBtn.textContent='↶';undoBtn.title='Annulla (Ctrl+Z)';undoBtn.disabled=true;
   const redoBtn=document.createElement('button');redoBtn.type='button';redoBtn.textContent='↷';redoBtn.title='Ripristina (Ctrl+Y)';redoBtn.disabled=true;
@@ -1125,7 +1303,7 @@ function createBitmapEditor(n){
     const v=prompt(`Ingrandimento: pixel GIF per ogni punto (1–32).\nSuggerito ${def} → ${p.w*def}×${p.h*def} px`,String(def));if(v===null)return;
     const scale=clamp(v,1,32);const old=exportGif.textContent;exportGif.disabled=true;exportGif.textContent='Esporto…';
     try{
-      const res=await fetch('/api/bitmap/export-gif',{method:'POST',headers:JSONH,body:JSON.stringify({w:p.w,h:p.h,frames:p.frames,durations:p.frame_durations,palette,scale})});
+      const res=await fetch('/api/bitmap/export-gif',{method:'POST',headers:JSONH,body:JSON.stringify({w:p.w,h:p.h,frames:p.frames,durations:p.frame_durations,palette:pal(),scale})});
       if(!res.ok){const d=await res.json().catch(()=>({}));throw new Error(d.detail||'Esportazione GIF non riuscita')}
       const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='bitmap.gif';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
       hint.textContent=`GIF esportata · ${p.frames.length} frame · ${p.w*scale}×${p.h*scale} px`;
@@ -1136,33 +1314,53 @@ function createBitmapEditor(n){
   const zoomLbl=document.createElement('button');zoomLbl.type='button';zoomLbl.textContent='100%';zoomLbl.title='Vista intera (0)';
   const zoomInBtn=document.createElement('button');zoomInBtn.type='button';zoomInBtn.textContent='+';zoomInBtn.title='Ingrandisci (+) · rotella del mouse per zoomare sul punto';
   zoomBox.append('Zoom',zoomOutBtn,zoomLbl,zoomInBtn);
-  top.append(dims,toolBox,zoomBox,undoBtn,redoBtn,onionLabel,focusBtn,importGif,exportGif);
+  top.append(lockBtn,dims,toolBox,zoomBox,undoBtn,redoBtn,onionLabel,focusBtn,importGif,exportGif,remapBtn);
   const rangeBox=document.createElement('div');rangeBox.className='bm-range';
   const inLabel=document.createElement('label');inLabel.textContent='IN ';const inInput=document.createElement('input');inInput.type='number';inInput.min=1;inInput.value=1;inInput.title='Primo frame da conservare';inLabel.append(inInput);
   const outLabel=document.createElement('label');outLabel.textContent='OUT ';const outInput=document.createElement('input');outInput.type='number';outInput.min=1;outInput.value=p.frames.length;outInput.title='Ultimo frame da conservare';outLabel.append(outInput);
   const trimBtn=document.createElement('button');trimBtn.type='button';trimBtn.textContent='✂ Taglia';trimBtn.title='Conserva solo l’intervallo IN–OUT';const durationBtn=document.createElement('button');durationBtn.type='button';durationBtn.textContent='Durata frame';durationBtn.onclick=()=>{const v=prompt('Durata frame in millisecondi (20–10000)',String(p.frame_durations[active]||100));if(v===null)return;const ms=clamp(v,20,10000);pushUndo();p.frame_durations[active]=ms;ngChanged()};rangeBox.append(inLabel,outLabel,trimBtn,durationBtn);
   const canvas=document.createElement('canvas');canvas.className='bm-canvas';canvas.tabIndex=0;canvas.setAttribute('aria-label','Editor bitmap');canvas.title='Disegna · Ctrl+Z per annullare';canvas.style.aspectRatio=`${p.w}/${p.h}`;
-  const hint=document.createElement('div');hint.className='bm-hint';hint.textContent='Tasto sinistro: disegna (colore 0 cancella). Rotella: zoom sul punto · ✋, tasto centrale o Spazio+trascina: sposta · ← → cambia frame.';
+  const hint=document.createElement('div');hint.className='bm-hint';hint.textContent='Tasto sinistro: disegna (colore 0 cancella). Rotella: zoom sul punto · ✋, tasto centrale o Spazio+trascina: sposta · ← → cambia frame (anche senza cliccare, con il mouse sopra l’editor).';
   const colors=document.createElement('div');colors.className='bm-colors';
   let selectedColor=clamp(p.color??1,0,15);
-  for(let i=0;i<16;i++){const b=document.createElement('button');b.type='button';b.title=i===0?'0 · gomma':`Colore ${i}`;b.style.background=palette[i]||'#000';if(i===0)b.textContent='×';b.classList.toggle('active',i===selectedColor);b.onclick=()=>{selectedColor=i;colors.querySelectorAll('button').forEach((x,j)=>x.classList.toggle('active',j===i));};colors.appendChild(b)}
+  for(let i=0;i<16;i++){const b=document.createElement('button');b.type='button';b.title=i===0?'0 · gomma':`Colore ${i}`;b.style.background=pal()[i]||'#000';if(i===0)b.textContent='×';b.classList.toggle('active',i===selectedColor);b.onclick=()=>{selectedColor=i;colors.querySelectorAll('button').forEach((x,j)=>x.classList.toggle('active',j===i));};colors.appendChild(b)}
+  function refreshColorBar(){colors.querySelectorAll('button').forEach((b,i)=>{b.style.background=pal()[i]||'#000'})}
+  const pickInput=document.createElement('input');pickInput.type='color';pickInput.className='bm-pick';pickInput.tabIndex=-1;
+  colors.querySelectorAll('button').forEach((b,i)=>{if(i>0){b.title+=' · doppio clic: modifica il colore';b.ondblclick=()=>{pickInput.dataset.slot=String(i);pickInput.value=pal()[i];pickInput.click()}}});
+  pickInput.oninput=()=>colorEdit(Number(pickInput.dataset.slot),pickInput.value);
+  pickInput.onchange=()=>commitColorEdit();
+  colors.appendChild(pickInput);
   const stage=document.createElement('div');stage.className='bm-stage';stage.append(canvas);
-  root.append(top,gifInput,rangeBox,framesBar,stage,colors,hint);
+  const focusBar=document.createElement('div');focusBar.className='bm-focusbar';
+  const focusTitle=document.createElement('strong');focusTitle.textContent='Editor Bitmap · schermo intero';
+  const compactBtn=document.createElement('button');compactBtn.type='button';compactBtn.className='bm-compact-btn';compactBtn.textContent='⤡ Torna alla finestra compatta';compactBtn.title='Chiude lo schermo intero e riporta l’editor nel nodo (Esc)';compactBtn.onclick=()=>setFocusMode(false);
+  focusBar.append(focusTitle,compactBtn);
+  root.append(focusBar,top,gifInput,rangeBox,remapBox,framesBar,stage,colors,hint);
   const ctx=canvas.getContext('2d');
   const idx=(x,y)=>y*p.w+x;
   const current=()=>p.frames[active];
   const get=(f,x,y)=>x<0||y<0||x>=p.w||y>=p.h?0:parseInt(f[idx(x,y)]||'0',16)||0;
   const set=(f,x,y,v)=>{if(x>=0&&y>=0&&x<p.w&&y<p.h) f=f.slice(0,idx(x,y))+v.toString(16).toUpperCase()+f.slice(idx(x,y)+1);return f};
-  function snapshot(){return {w:p.w,h:p.h,frames:p.frames.slice(),frame_durations:p.frame_durations.slice(),active};}
+  function snapshot(){return {w:p.w,h:p.h,frames:p.frames.slice(),frame_durations:p.frame_durations.slice(),active,palette:Array.isArray(p.palette)?p.palette.slice():null};}
   function pushUndo(snap=snapshot()){undoStack.push(snap);if(undoStack.length>maxUndo)undoStack.shift();redoStack.length=0;refreshUndo();}
-  function restoreSnapshot(s){p.w=s.w;p.h=s.h;layoutCanvas();p.frames=s.frames.slice();p.frame_durations=(s.frame_durations||p.frames.map(()=>100)).slice();active=Math.max(0,Math.min(s.active,p.frames.length-1));wIn.value=p.w;hIn.value=p.h;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();}
+  function restoreSnapshot(s){p.w=s.w;p.h=s.h;layoutCanvas();p.frames=s.frames.slice();p.frame_durations=(s.frame_durations||p.frames.map(()=>100)).slice();if(s.palette)p.palette=s.palette.slice();else delete p.palette;refreshColorBar();active=Math.max(0,Math.min(s.active,p.frames.length-1));wIn.value=p.w;hIn.value=p.h;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();}
   function refreshUndo(){undoBtn.disabled=!undoStack.length;redoBtn.disabled=!redoStack.length;undoBtn.title=undoStack.length?`Annulla (Ctrl+Z) · ${undoStack.length} disponibili`:'Nessuna modifica da annullare';redoBtn.title=redoStack.length?`Ripristina (Ctrl+Y) · ${redoStack.length} disponibili`:'Nessuna modifica da ripristinare';}
-  function undo(){if(!undoStack.length)return;redoStack.push(snapshot());restoreSnapshot(undoStack.pop());refreshUndo();}
-  function redo(){if(!redoStack.length)return;undoStack.push(snapshot());restoreSnapshot(redoStack.pop());refreshUndo();}
+  function undo(){if(locked||!undoStack.length)return;redoStack.push(snapshot());restoreSnapshot(undoStack.pop());refreshUndo();}
+  function redo(){if(locked||!redoStack.length)return;undoStack.push(snapshot());restoreSnapshot(redoStack.pop());refreshUndo();}
   undoBtn.onclick=undo;redoBtn.onclick=redo;
   let focusPlaceholder=null;
-  function setFocusMode(on){if(on===focusMode)return;focusMode=on;if(on){document.addEventListener('keydown',docKey);focusPlaceholder=document.createComment('bitmap-editor-position');root.parentNode?.insertBefore(focusPlaceholder,root);document.body.appendChild(root);}else{document.removeEventListener('keydown',docKey);root.classList.remove('bm-focus-mode');if(focusPlaceholder?.parentNode)focusPlaceholder.parentNode.insertBefore(root,focusPlaceholder);focusPlaceholder?.remove();focusPlaceholder=null;}root.classList.toggle('bm-focus-mode',focusMode);if(focusMode)root.focus({preventScroll:true});layoutCanvas();requestAnimationFrame(()=>{layoutCanvas();draw()});focusBtn.textContent=focusMode?'⤢':'⛶';focusBtn.title=focusMode?'Esci dall’editor a schermo intero':'Apri editor animazione a schermo intero';}
-  const docKey=e=>{if(!focusMode||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t instanceof HTMLInputElement||t instanceof HTMLTextAreaElement||t instanceof HTMLSelectElement||(t instanceof Element&&t.closest('.bm-import-modal')))return;e.preventDefault();goFrame(e.key==='ArrowLeft'?-1:1)};
+  function setFocusMode(on){if(on===focusMode)return;focusMode=on;if(on){focusPlaceholder=document.createComment('bitmap-editor-position');root.parentNode?.insertBefore(focusPlaceholder,root);document.body.appendChild(root);}else{root.classList.remove('bm-focus-mode');if(focusPlaceholder?.parentNode)focusPlaceholder.parentNode.insertBefore(root,focusPlaceholder);focusPlaceholder?.remove();focusPlaceholder=null;}root.classList.toggle('bm-focus-mode',focusMode);if(focusMode)root.focus({preventScroll:true});layoutCanvas();requestAnimationFrame(()=>{layoutCanvas();draw()});focusBtn.textContent=focusMode?'⤢':'⛶';focusBtn.title=focusMode?'Esci dall’editor a schermo intero':'Apri editor animazione a schermo intero';}
+  const docKey=e=>{
+    if(!root.isConnected){document.removeEventListener('keydown',docKey);return}
+    if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('.bm-import-modal'))return;
+    const t=e.target;
+    if(t instanceof HTMLInputElement||t instanceof HTMLTextAreaElement||t instanceof HTMLSelectElement||(t instanceof Element&&root.contains(t)))return; // dentro l’editor gestisce già il suo listener
+    if(e.key==='Escape'&&focusMode){e.preventDefault();setFocusMode(false);return}
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+    if(!focusMode&&!root.matches(':hover'))return; // nel nodo compatto: solo con il mouse sopra l’editor
+    e.preventDefault();goFrame(e.key==='ArrowLeft'?-1:1);
+  };
+  document.addEventListener('keydown',docKey);
   focusBtn.onclick=()=>setFocusMode(!focusMode);
   root.tabIndex=0;root.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return;e.preventDefault();e.stopPropagation();if(e.shiftKey)redo();else undo();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();e.stopPropagation();redo();}else if(e.key==='Escape'&&focusMode){e.preventDefault();setFocusMode(false);}else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement)){
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();goFrame(e.key==='ArrowLeft'?-1:1);}
@@ -1197,42 +1395,119 @@ function createBitmapEditor(n){
     ctx.globalAlpha=1;ctx.clearRect(0,0,W,H);ctx.fillStyle='#101720';ctx.fillRect(0,0,W,H);
     const x0=Math.max(0,Math.floor(ox)),x1=Math.min(p.w-1,Math.ceil(ox+p.w/zoom)-1),y0=Math.max(0,Math.floor(oy)),y1=Math.min(p.h-1,Math.ceil(oy+p.h/zoom)-1);
     const cell=(x,y)=>{const px=Math.round((x-ox)*cw),py=Math.round((y-oy)*ch);ctx.fillRect(px,py,Math.round((x+1-ox)*cw)-px,Math.round((y+1-oy)*ch)-py)};
-    if(onion&&p.frames.length>1){ctx.globalAlpha=.22;for(const fi of [active-1,active+1])if(fi>=0&&fi<p.frames.length){const f=p.frames[fi];for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=get(f,x,y);if(v){ctx.fillStyle=palette[v]||'#fff';cell(x,y)}}}}
-    ctx.globalAlpha=1;const f=current();for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=get(f,x,y);if(v){ctx.fillStyle=palette[v]||'#39c98a';cell(x,y)}}
-    if(preview&&start){ctx.globalAlpha=.85;ctx.fillStyle=selectedColor?palette[selectedColor]:'#fff';for(const [x,y] of shapePixels(start,preview,tool))if(x>=x0&&x<=x1&&y>=y0&&y<=y1)cell(x,y);ctx.globalAlpha=1}
+    if(onion&&p.frames.length>1){ctx.globalAlpha=.22;for(const fi of [active-1,active+1])if(fi>=0&&fi<p.frames.length){const f=p.frames[fi];for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=get(f,x,y);if(v){ctx.fillStyle=pal()[v]||'#fff';cell(x,y)}}}}
+    ctx.globalAlpha=1;const f=current();for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=get(f,x,y);if(v){ctx.fillStyle=pal()[v]||'#39c98a';cell(x,y)}}
+    if(preview&&start){ctx.globalAlpha=.85;ctx.fillStyle=selectedColor?pal()[selectedColor]:'#fff';for(const [x,y] of shapePixels(start,preview,tool))if(x>=x0&&x<=x1&&y>=y0&&y<=y1)cell(x,y);ctx.globalAlpha=1}
     if(Math.min(cw,ch)>=4){ctx.strokeStyle='rgba(255,255,255,.17)';ctx.lineWidth=1;ctx.beginPath();for(let x=x0;x<=x1+1;x++){const px=Math.round((x-ox)*cw)+.5;ctx.moveTo(px,0);ctx.lineTo(px,H)}for(let y=y0;y<=y1+1;y++){const py=Math.round((y-oy)*ch)+.5;ctx.moveTo(0,py);ctx.lineTo(W,py)}ctx.stroke()}
   }
-  function point(e){const r=canvas.getBoundingClientRect(),W=canvas.clientWidth,H=canvas.clientHeight;const mx=e.clientX-r.left-canvas.clientLeft,my=e.clientY-r.top-canvas.clientTop;return{x:clamp(Math.floor(ox+mx/(W/p.w*zoom)),0,p.w-1),y:clamp(Math.floor(oy+my/(H/p.h*zoom)),0,p.h-1)}}
+  // Con lo zoom del grafo (transform: scale) getBoundingClientRect è in pixel di schermo mentre clientWidth è in pixel di layout:
+  // si divide per il fattore di scala per ottenere coordinate locali al canvas.
+  function localXY(cx,cy){const r=canvas.getBoundingClientRect();const sx=(r.width/(canvas.offsetWidth||1))||1,sy=(r.height/(canvas.offsetHeight||1))||1;return{x:(cx-r.left)/sx-canvas.clientLeft,y:(cy-r.top)/sy-canvas.clientTop,sx,sy}}
+  function point(e){const W=canvas.clientWidth,H=canvas.clientHeight,l=localXY(e.clientX,e.clientY);return{x:clamp(Math.floor(ox+l.x/(W/p.w*zoom)),0,p.w-1),y:clamp(Math.floor(oy+l.y/(H/p.h*zoom)),0,p.h-1)}}
   function paintSegment(a,b,v){let f=current();for(const [x,y] of linePoints(a.x,a.y,b.x,b.y))f=set(f,x,y,v);p.frames[active]=f}
+  function applyLock(){
+    root.classList.toggle('bm-locked',locked);
+    lockBtn.textContent=locked?'🔒':'🔓';lockBtn.classList.toggle('active',!locked);
+    lockBtn.title=locked?'Bitmap bloccata: clicca per sbloccare e disegnare':'Bitmap sbloccata: clicca per bloccare';
+    canvas.title=locked?'Bloccata · sblocca con il lucchetto per disegnare':'Disegna · Ctrl+Z per annullare';
+    updateCursor();
+  }
+  lockBtn.onclick=()=>{locked=!locked;if(locked){bmUnlockedNodes.delete(n);drawing=false;start=null;preview=null;draw()}else bmUnlockedNodes.add(n);applyLock()};
+  // Cambio colori: sostituisce una voce della palette con un'altra su tutti i frame (o solo sul corrente); funziona anche per le GIF importate
+  let remapScope='all';
+  function remapUsed(){const cnt=new Array(16).fill(0);for(const f of (remapScope==='all'?p.frames:[current()]))for(const ch of f)cnt[parseInt(ch,16)||0]++;return cnt}
+  const hexOf=(r,g,b)=>'#'+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.round(Number(v)||0))).toString(16).padStart(2,'0')).join('');
+  const rgbOf=h=>{const m=/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h||'');return m?[parseInt(m[1],16),parseInt(m[2],16),parseInt(m[3],16)]:[0,0,0]};
+  function colorEdit(i,hex){
+    if(!editSnap)editSnap=snapshot();
+    if(!Array.isArray(p.palette)||p.palette.length!==16)p.palette=palette.map(c=>String(c).toLowerCase());
+    p.palette[0]='#000000';p.palette[i]=String(hex).toLowerCase();
+    refreshColorBar();rowsSync.forEach(f=>f());draw();ngChanged();
+  }
+  function commitColorEdit(){
+    if(editSnap){pushUndo(editSnap);editSnap=null}
+    remapBusy=true;renderFrames();remapBusy=false;
+  }
+  function remapApply(map){
+    const conv=f=>{let o='';for(const ch of f){const v=parseInt(ch,16)||0;o+=map[v]!==undefined?map[v].toString(16).toUpperCase():ch}return o};
+    pushUndo();
+    if(remapScope==='all')p.frames=p.frames.map(conv);else p.frames[active]=conv(current());
+    remapBusy=true;renderFrames();remapBusy=false;draw();ngChanged();renderRemap();
+  }
+  function swBtn(idx,title,fn){const b=document.createElement('button');b.type='button';b.className='bm-pk'+(idx===0?' off':'');if(idx>0)b.style.background=pal()[idx]||'#000';b.title=title;b.onclick=fn;return b}
+  function strip(label,items){const d=document.createElement('div');d.className='bm-remap-strip';const l=document.createElement('span');l.textContent=label;d.appendChild(l);items.forEach(x=>d.appendChild(x));return d}
+  function renderRemap(){
+    remapBox.replaceChildren();rowsSync=[];
+    const head=document.createElement('div');head.className='bm-remap-head';
+    const title=document.createElement('strong');title.textContent='Colori dell’animazione';
+    const scope=document.createElement('select');
+    [['all','Tutti i frame'],['one','Solo frame corrente']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;scope.appendChild(o)});
+    scope.value=remapScope;scope.onchange=()=>{remapScope=scope.value;renderRemap()};
+    const close=document.createElement('button');close.type='button';close.className='small';close.textContent='✕';close.title='Chiudi';close.onclick=()=>remapBox.classList.add('hidden');
+    head.append(title,scope,close);remapBox.appendChild(head);
+    const cnt=remapUsed();
+    const used=[];for(let i=1;i<16;i++)if(cnt[i])used.push(i);
+    // trasparente
+    const sec=document.createElement('div');sec.className='bm-remap-sec';
+    const st=document.createElement('strong');st.textContent=`Trasparente · ${cnt[0]} px`;sec.appendChild(st);
+    sec.appendChild(strip('Scegli quale colore è trasparente:',used.map(i=>swBtn(i,`${i} · ${pal()[i]} → trasparente`,()=>remapApply({[i]:0})))));
+    if(cnt[0]>0)sec.appendChild(strip('Riempi la trasparenza con:',Array.from({length:15},(_,k)=>k+1).map(i=>swBtn(i,`trasparente → ${i} · ${pal()[i]}`,()=>remapApply({0:i})))));
+    remapBox.appendChild(sec);
+    // un blocco per ogni colore usato
+    const mk=name=>{const x=document.createElement('input');x.type='number';x.min=0;x.max=255;x.className='bm-rgb';x.title=name;x.placeholder=name;return x};
+    for(const i of used){
+      const row=document.createElement('div');row.className='bm-remap-sec';
+      const line=document.createElement('div');line.className='bm-remap-row';
+      const sw=document.createElement('input');sw.type='color';sw.className='bm-sw-in';sw.title='Modifica il colore';
+      const lbl=document.createElement('small');lbl.textContent=`Colore ${i} · ${cnt[i]} px`;
+      const R=mk('R'),G=mk('G'),B=mk('B');
+      const sync=()=>{const c=pal()[i]||'#000000',[r,g,b]=rgbOf(c);sw.value=c;if(document.activeElement!==R)R.value=r;if(document.activeElement!==G)G.value=g;if(document.activeElement!==B)B.value=b};
+      rowsSync.push(sync);
+      sw.oninput=()=>colorEdit(i,sw.value);
+      [R,G,B].forEach(x=>{x.oninput=()=>colorEdit(i,hexOf(R.value,G.value,B.value));x.onchange=commitColorEdit});
+      sw.onchange=commitColorEdit;
+      line.append(sw,lbl,R,G,B);row.appendChild(line);
+      const targets=[swBtn(0,'trasparente',()=>remapApply({[i]:0}))];
+      for(let t=1;t<16;t++)if(t!==i)targets.push(swBtn(t,`${t} · ${pal()[t]}`,()=>remapApply({[i]:t})));
+      row.appendChild(strip('Sostituisci con:',targets));
+      remapBox.appendChild(row);sync();
+    }
+    if(!used.length&&!cnt[0]){const e=document.createElement('small');e.textContent='Nessun pixel.';remapBox.appendChild(e)}
+    const act=document.createElement('div');act.className='bm-remap-actions';
+    const reset=document.createElement('button');reset.type='button';reset.className='small';reset.textContent='Ripristina palette globale';reset.disabled=!Array.isArray(p.palette);
+    reset.onclick=()=>{if(!Array.isArray(p.palette))return;pushUndo();delete p.palette;refreshColorBar();draw();ngChanged();remapBusy=true;renderFrames();remapBusy=false;renderRemap()};
+    act.appendChild(reset);remapBox.appendChild(act);
+  }
+  remapBtn.onclick=()=>{const open=remapBox.classList.contains('hidden');remapBox.classList.toggle('hidden',!open);if(open)renderRemap()};
   let last=null;
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
-  canvas.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();const r=canvas.getBoundingClientRect();setZoom(zoom*Math.pow(1.0025,-e.deltaY*(e.deltaMode===1?33:1)),e.clientX-r.left-canvas.clientLeft,e.clientY-r.top-canvas.clientTop)},{passive:false});
-  canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);if(e.button!==0||tool==='pan'||spaceDown){panning={sx:e.clientX,sy:e.clientY,ox0:ox,oy0:oy};updateCursor();return}const q=point(e);{const lit=get(current(),q.x,q.y)>0;if(lit)selectTool('erase');else if(tool==='erase')selectTool('pen');}drawing=true;start=q;preview=q;strokeValue=tool==='erase'?0:selectedColor;last=q;strokeSnapshot=snapshot();if(tool==='pen'||tool==='erase'){paintSegment(q,q,strokeValue);draw()} });
-  canvas.addEventListener('pointermove',e=>{if(panning){const W=canvas.clientWidth,H=canvas.clientHeight;ox=panning.ox0-(e.clientX-panning.sx)/(W/p.w*zoom);oy=panning.oy0-(e.clientY-panning.sy)/(H/p.h*zoom);draw();return}if(!drawing)return;const q=point(e);if(tool==='pen'||tool==='erase'){if(last)paintSegment(last,q,strokeValue);last=q;draw()}else{preview=q;draw()}});
+  canvas.addEventListener('wheel',e=>{if(locked)return;e.preventDefault();e.stopPropagation();const l=localXY(e.clientX,e.clientY);setZoom(zoom*Math.pow(1.0025,-e.deltaY*(e.deltaMode===1?33:1)),l.x,l.y)},{passive:false});
+  canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;if(locked&&e.button===0&&tool!=='pan'&&!spaceDown)return;e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);if(e.button!==0||tool==='pan'||spaceDown){panning={sx:e.clientX,sy:e.clientY,ox0:ox,oy0:oy};updateCursor();return}const q=point(e);if(tool==='pick'){const v=get(current(),q.x,q.y);selectedColor=v;colors.querySelectorAll('button').forEach((x,k)=>x.classList.toggle('active',k===v));selectTool('pen');return}{const cv=get(current(),q.x,q.y);if(tool==='pen'&&cv>0&&cv===selectedColor)selectTool('erase');else if(tool==='erase'&&cv===0)selectTool('pen');}drawing=true;start=q;preview=q;strokeValue=tool==='erase'?0:selectedColor;last=q;strokeSnapshot=snapshot();if(tool==='pen'||tool==='erase'){paintSegment(q,q,strokeValue);draw()} });
+  canvas.addEventListener('pointermove',e=>{if(panning){const W=canvas.clientWidth,H=canvas.clientHeight;const l=localXY(e.clientX,e.clientY);ox=panning.ox0-(e.clientX-panning.sx)/l.sx/(W/p.w*zoom);oy=panning.oy0-(e.clientY-panning.sy)/l.sy/(H/p.h*zoom);draw();return}if(!drawing)return;const q=point(e);if(tool==='pen'||tool==='erase'){if(last)paintSegment(last,q,strokeValue);last=q;draw()}else{preview=q;draw()}});
   const finish=e=>{if(panning){panning=null;updateCursor();return}if(!drawing)return;if(tool!=='pen'&&tool!=='erase'&&start&&preview){let f=current();for(const [x,y] of shapePixels(start,preview,tool))f=set(f,x,y,selectedColor);p.frames[active]=f;}drawing=false;start=null;preview=null;last=null;draw();if(strokeSnapshot){if(strokeSnapshot.w!==p.w||strokeSnapshot.h!==p.h||strokeSnapshot.frames.some((f,i)=>f!==p.frames[i]))pushUndo(strokeSnapshot);strokeSnapshot=null;}p.color=selectedColor;ngChanged()};
   canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',()=>{if(drawing||panning)finish()});
   function keepFocus(){if(!root.contains(document.activeElement))root.focus({preventScroll:true})}
   function goFrame(d){const n=Math.max(0,Math.min(p.frames.length-1,active+d));if(n===active)return;active=n;renderFrames();draw();keepFocus()}
   function renderFrames(){framesBar.replaceChildren();inInput.max=outInput.max=p.frames.length;inInput.value=Math.min(Number(inInput.value)||1,p.frames.length);outInput.value=Math.min(Number(outInput.value)||p.frames.length,p.frames.length);
     const nav=document.createElement('div');nav.className='bm-frame-nav';
-    const prev=document.createElement('button');prev.type='button';prev.textContent='‹';prev.title='Frame precedente (←)';prev.disabled=active===0;prev.onclick=()=>goFrame(-1);nav.appendChild(prev);
+    const prev=document.createElement('button');prev.type='button';prev.textContent='◀';prev.className='bm-nav-arrow';prev.title='Frame precedente (←)';prev.disabled=active===0;prev.onclick=()=>goFrame(-1);nav.appendChild(prev);
     const count=document.createElement('small');count.className='bm-frame-count';count.textContent=`${active+1} / ${p.frames.length}`;nav.appendChild(count);
-    const next=document.createElement('button');next.type='button';next.textContent='›';next.title='Frame successivo (→)';next.disabled=active>=p.frames.length-1;next.onclick=()=>goFrame(1);nav.appendChild(next);
+    const next=document.createElement('button');next.type='button';next.textContent='▶';next.className='bm-nav-arrow';next.title='Frame successivo (→)';next.disabled=active>=p.frames.length-1;next.onclick=()=>goFrame(1);nav.appendChild(next);
     const add=document.createElement('button');add.type='button';add.textContent='+';add.title='Aggiungi frame';add.onclick=()=>{pushUndo();p.frames.splice(active+1,0,blank());p.frame_durations.splice(active+1,0,100);active++;renderFrames();draw();ngChanged();keepFocus()};nav.appendChild(add);
     if(p.frames.length>1){const del=document.createElement('button');del.type='button';del.textContent='−';del.title='Elimina frame corrente (annullabile)';del.onclick=()=>{if(p.frames.length<=1)return;pushUndo();p.frames.splice(active,1);p.frame_durations.splice(active,1);active=Math.min(active,p.frames.length-1);renderFrames();draw();ngChanged();keepFocus()};nav.appendChild(del)}
     const strip=document.createElement('div');strip.className='bm-thumbs';
     const from=Math.max(0,active-3),to=Math.min(p.frames.length-1,active+3);
-    for(let i=from;i<=to;i++){const b=document.createElement('button');b.type='button';b.className='bm-frame-thumb'+(i===active?' active':'');b.title=`Frame ${i+1} · ${p.frame_durations[i]||100} ms`;b.setAttribute('aria-label',`Frame ${i+1}`);const cv=document.createElement('canvas');cv.width=Math.min(p.w,24);cv.height=Math.min(p.h,24);const c=cv.getContext('2d');const scale=Math.min(cv.width/p.w,cv.height/p.h);for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){const v=parseInt(p.frames[i][y*p.w+x]||'0',16);if(v){c.fillStyle=palette[v]||'#fff';c.fillRect(Math.floor(x*scale),Math.floor(y*scale),Math.max(1,Math.ceil(scale)),Math.max(1,Math.ceil(scale)))} }const num=document.createElement('small');num.textContent=String(i+1);b.append(cv,num);b.onclick=()=>{active=i;renderFrames();draw();keepFocus()};strip.appendChild(b)}
+    for(let i=from;i<=to;i++){const b=document.createElement('button');b.type='button';b.className='bm-frame-thumb'+(i===active?' active':'');b.title=`Frame ${i+1} · ${p.frame_durations[i]||100} ms`;b.setAttribute('aria-label',`Frame ${i+1}`);const cv=document.createElement('canvas');cv.width=Math.min(p.w,24);cv.height=Math.min(p.h,24);const c=cv.getContext('2d');const scale=Math.min(cv.width/p.w,cv.height/p.h);for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){const v=parseInt(p.frames[i][y*p.w+x]||'0',16);if(v){c.fillStyle=pal()[v]||'#fff';c.fillRect(Math.floor(x*scale),Math.floor(y*scale),Math.max(1,Math.ceil(scale)),Math.max(1,Math.ceil(scale)))} }const num=document.createElement('small');num.textContent=String(i+1);b.append(cv,num);b.onclick=()=>{active=i;renderFrames();draw();keepFocus()};strip.appendChild(b)}
     framesBar.append(nav,strip);
     const act=strip.querySelector('.active');if(act)strip.scrollLeft=act.offsetLeft-strip.clientWidth/2+act.offsetWidth/2;
-    refreshUndo();}
+    refreshUndo();if(!remapBusy&&!remapBox.classList.contains('hidden'))renderRemap();}
   gifInput.onchange=async()=>{
     const file=gifInput.files?.[0];if(!file)return;
     const oldText=importGif.textContent;
     let closed=false,reqId=0,timer=null,srcImg=null,drag=null;
     const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x};
     const modal=el('div','bm-import-modal');
-    const panel=el('div','bm-import-panel');panel.tabIndex=-1;
+    const panel=el('div','bm-import-panel');panel.tabIndex=-1;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
     const head=el('div','bm-import-head');head.append(el('strong','','Importa GIF · '+file.name));
     const body=el('div','bm-import-body');
     const actions=el('div','bm-import-actions');
@@ -1241,14 +1516,14 @@ function createBitmapEditor(n){
     const opts=(sel,list)=>{list.forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;sel.append(o)});return sel};
     const tw=document.createElement('input');tw.type='number';tw.min=1;tw.max=128;tw.value=Math.min(p.w,128);
     const th=document.createElement('input');th.type='number';th.min=1;th.max=128;th.value=Math.min(p.h,128);
-    const fit=opts(document.createElement('select'),[['contain','Adatta · tutta l’immagine'],['cover','Riempi · ritaglia'],['stretch','Stira · deforma']]);
+    const fit=opts(document.createElement('select'),[['contain','Adatta · tutta l’immagine'],['cover','Riempi · scegli il ritaglio'],['stretch','Stira · deforma']]);
     const filter=opts(document.createElement('select'),[['lanczos','Lanczos · qualità'],['nearest','Nearest · pixel netti'],['box','Area · media']]);
     const dims=el('div','bm-import-dims');dims.append(row('Larghezza',tw),row('Altezza',th));
     body.append(dims,row('Adattamento',fit),row('Filtro',filter));
     // Anteprime
     const previews=el('div','bm-import-previews');
     const col=(label)=>{const w=el('div','bm-import-col');const cv=document.createElement('canvas');w.append(el('small','',label),cv);previews.append(w);return cv};
-    const oc=col('Originale');const rc=col('Risultato');body.append(previews);
+    const oc=col('Originale');const ocLabel=oc.previousElementSibling;const rc=col('Risultato');body.append(previews);
     const status=el('small','bm-import-status','');body.append(status);
     // Ritaglio
     const cropBox=el('div','bm-import-crop');
@@ -1271,13 +1546,19 @@ function createBitmapEditor(n){
     // Frazione di originale che resta visibile in modalità “Riempi”
     const geometry=()=>{if(!srcImg||!dimsOk())return null;const nw=srcImg.naturalWidth,nh=srcImg.naturalHeight,w=Number(tw.value),h=Number(th.value);const s=Math.max(w/nw,h/nh);return{nw,nh,fw:Math.min(1,w/Math.max(1,Math.round(nw*s))),fh:Math.min(1,h/Math.max(1,Math.round(nh*s)))}};
     const drawOriginal=()=>{
-      const g=geometry();if(!g)return;const [dw,dh]=fitBox(g.nw,g.nh);oc.width=dw;oc.height=dh;
+      const g=geometry();if(!g)return;
+      const cropOn=fit.value==='cover'&&(g.fw<.999||g.fh<.999);
+      previews.classList.toggle('crop-on',cropOn);
+      const [dw,dh]=cropOn?fitBox(g.nw,g.nh,400,280):fitBox(g.nw,g.nh);oc.width=dw;oc.height=dh;
       const c=oc.getContext('2d');c.imageSmoothingEnabled=false;c.clearRect(0,0,dw,dh);c.drawImage(srcImg,0,0,dw,dh);
-      if(fit.value==='cover'&&(g.fw<.999||g.fh<.999)){
-        const rx=(1-g.fw)*cx.rg.value/100*dw,ry=(1-g.fh)*cy.rg.value/100*dh,rw=g.fw*dw,rh=g.fh*dh;
-        c.fillStyle='rgba(0,0,0,.62)';c.fillRect(0,0,dw,ry);c.fillRect(0,ry+rh,dw,dh-ry-rh);c.fillRect(0,ry,rx,rh);c.fillRect(rx+rw,ry,dw-rx-rw,rh);
-        c.strokeStyle='#39c98a';c.lineWidth=2;c.strokeRect(rx+1,ry+1,Math.max(1,rw-2),Math.max(1,rh-2));
-      }
+      ocLabel.textContent=cropOn?'Originale · trascina il riquadro verde':'Originale';
+      if(!cropOn)return;
+      const rx=Math.round((1-g.fw)*cx.rg.value/100*dw),ry=Math.round((1-g.fh)*cy.rg.value/100*dh),rw=Math.round(g.fw*dw),rh=Math.round(g.fh*dh);
+      c.fillStyle='rgba(0,0,0,.68)';c.fillRect(0,0,dw,ry);c.fillRect(0,ry+rh,dw,dh-ry-rh);c.fillRect(0,ry,rx,rh);c.fillRect(rx+rw,ry,dw-rx-rw,rh);
+      c.strokeStyle='#39c98a';c.lineWidth=2;c.strokeRect(rx+1,ry+1,Math.max(1,rw-2),Math.max(1,rh-2));
+      c.fillStyle='#39c98a';const hs=Math.min(8,Math.max(4,Math.floor(Math.min(rw,rh)/4)));
+      [[rx,ry],[rx+rw-hs,ry],[rx,ry+rh-hs],[rx+rw-hs,ry+rh-hs]].forEach(([x,y])=>c.fillRect(x,y,hs,hs));
+      const mx=rx+rw/2,my=ry+rh/2;c.strokeStyle='rgba(57,201,138,.9)';c.lineWidth=1.5;c.beginPath();c.moveTo(mx-7,my);c.lineTo(mx+7,my);c.moveTo(mx,my-7);c.lineTo(mx,my+7);c.stroke();
     };
     const updateCropUi=()=>{
       const g=geometry(),cover=fit.value==='cover';
@@ -1287,12 +1568,12 @@ function createBitmapEditor(n){
       if(!cover)cropHelp.textContent='Con “Adatta” e “Stira” non viene tagliato nulla. Per ritagliare scegli “Riempi”.';
       else if(!g)cropHelp.textContent='';
       else if(!xOk&&!yOk)cropHelp.textContent='Nessun ritaglio: l’originale ha già le stesse proporzioni del risultato.';
-      else cropHelp.textContent=`L’immagine viene ingrandita per riempire ${tw.value}×${th.value} e ciò che esce ${xOk?'a sinistra o a destra':'in alto o in basso'} viene tagliato. Il riquadro verde sull’originale è la parte che resta: trascinalo oppure usa i cursori.`;
-      oc.style.cursor=(xOk||yOk)?'grab':'default';
+      else cropHelp.textContent=`«Riempi»: l’immagine viene ingrandita fino a coprire ${tw.value}×${th.value} e ciò che esce ${xOk?'a sinistra o a destra':'in alto o in basso'} viene tagliato. Il riquadro verde sull’originale è la parte che resta: trascinalo, oppure clicca un punto dell’originale per centrarlo lì (i cursori servono per la regolazione fine).`;
+      oc.style.cursor=(xOk||yOk)?'move':'default';
       drawOriginal();
     };
-    const drawResult=(data)=>{const w=data.width,h=data.height,frame=data.frames[0];rc.width=w;rc.height=h;const [dw]=fitBox(w,h);rc.style.width=dw+'px';rc.style.height='auto';const c=rc.getContext('2d');c.clearRect(0,0,w,h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const ix=parseInt(frame[y*w+x]||'0',16);if(ix){c.fillStyle=palette[ix]||'#fff';c.fillRect(x,y,1,1)}}};
-    const makeGifForm=(preview)=>{const fd=new FormData();fd.append('file',file);fd.append('palette_json',JSON.stringify(palette));fd.append('target_width',String(tw.value));fd.append('target_height',String(th.value));fd.append('fit_mode',fit.value);fd.append('resample',filter.value);fd.append('crop_x',cx.rg.value);fd.append('crop_y',cy.rg.value);if(preview)fd.append('preview_only','1');return fd};
+    const drawResult=(data)=>{const w=data.width,h=data.height,frame=data.frames[0];rc.width=w;rc.height=h;const [dw]=fitBox(w,h);rc.style.width=dw+'px';rc.style.height='auto';const c=rc.getContext('2d');c.clearRect(0,0,w,h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const ix=parseInt(frame[y*w+x]||'0',16);if(ix){c.fillStyle=pal()[ix]||'#fff';c.fillRect(x,y,1,1)}}};
+    const makeGifForm=(preview)=>{const fd=new FormData();fd.append('file',file);fd.append('palette_json',JSON.stringify(pal()));fd.append('target_width',String(tw.value));fd.append('target_height',String(th.value));fd.append('fit_mode',fit.value);fd.append('resample',filter.value);fd.append('crop_x',cx.rg.value);fd.append('crop_y',cy.rg.value);if(preview)fd.append('preview_only','1');return fd};
     const refreshPreview=async()=>{
       if(!dimsOk()){status.textContent='Larghezza e altezza devono essere tra 1 e 128.';return}
       const id=++reqId;status.textContent='Anteprima in corso…';
@@ -1309,12 +1590,18 @@ function createBitmapEditor(n){
     centerBtn.onclick=()=>{cx.rg.value=50;cy.rg.value=50;cx.upd();cy.upd();drawOriginal();schedule()};
     useCover.onclick=()=>{fit.value='cover';updateCropUi();schedule()};
     // Trascinamento del riquadro di ritaglio sull’originale
-    oc.addEventListener('pointerdown',e=>{const g=geometry();if(!g||fit.value!=='cover'||(g.fw>=.999&&g.fh>=.999))return;e.preventDefault();oc.setPointerCapture(e.pointerId);const r=oc.getBoundingClientRect();drag={px:(e.clientX-r.left)/r.width,py:(e.clientY-r.top)/r.height,lx:(1-g.fw)*cx.rg.value/100,ly:(1-g.fh)*cy.rg.value/100};oc.style.cursor='grabbing'});
+    oc.addEventListener('pointerdown',e=>{const g=geometry();if(!g||fit.value!=='cover'||(g.fw>=.999&&g.fh>=.999))return;e.preventDefault();oc.setPointerCapture(e.pointerId);const r=oc.getBoundingClientRect();const px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
+      let lx=(1-g.fw)*cx.rg.value/100,ly=(1-g.fh)*cy.rg.value/100;
+      if(px<lx||px>lx+g.fw||py<ly||py>ly+g.fh){ // clic fuori dal riquadro: lo centra sul punto cliccato
+        if(g.fw<.999){lx=Math.max(0,Math.min(1-g.fw,px-g.fw/2));cx.rg.value=Math.round(lx/(1-g.fw)*100)}
+        if(g.fh<.999){ly=Math.max(0,Math.min(1-g.fh,py-g.fh/2));cy.rg.value=Math.round(ly/(1-g.fh)*100)}
+        cx.upd();cy.upd();drawOriginal();schedule();lx=(1-g.fw)*cx.rg.value/100;ly=(1-g.fh)*cy.rg.value/100}
+      drag={px,py,lx,ly};oc.style.cursor='grabbing'});
     oc.addEventListener('pointermove',e=>{if(!drag)return;const g=geometry();if(!g)return;const r=oc.getBoundingClientRect();const px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
       if(g.fw<.999)cx.rg.value=Math.round(Math.max(0,Math.min(1-g.fw,drag.lx+px-drag.px))/(1-g.fw)*100);
       if(g.fh<.999)cy.rg.value=Math.round(Math.max(0,Math.min(1-g.fh,drag.ly+py-drag.py))/(1-g.fh)*100);
       cx.upd();cy.upd();drawOriginal();schedule()});
-    const endDrag=()=>{if(!drag)return;drag=null;oc.style.cursor='grab'};oc.addEventListener('pointerup',endDrag);oc.addEventListener('pointercancel',endDrag);
+    const endDrag=()=>{if(!drag)return;drag=null;oc.style.cursor='move'};oc.addEventListener('pointerup',endDrag);oc.addEventListener('pointercancel',endDrag);
 
     const close=()=>{closed=true;clearTimeout(timer);modal.remove();gifInput.value=''};
     cancel.onclick=close;
@@ -1327,14 +1614,14 @@ function createBitmapEditor(n){
       confirm.disabled=true;cancel.disabled=true;confirm.textContent='Importazione…';importGif.disabled=true;importGif.textContent='Importazione…';
       try{
         const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(false)});const data=await res.json();if(!res.ok)throw new Error(data.detail||'Importazione GIF non riuscita');if(!data.frames?.length)throw new Error('La GIF non contiene frame');
-        pushUndo();p.w=data.width;p.h=data.height;layoutCanvas();p.frames=data.frames;p.frame_durations=data.durations||data.frames.map(()=>100);active=0;wIn.value=p.w;hIn.value=p.h;inInput.value=1;outInput.value=p.frames.length;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();hint.textContent=`Importati ${data.count} frame · ${p.w}×${p.h} · durate originali`;close();
+        pushUndo();remapBox.classList.remove('hidden');p.w=data.width;p.h=data.height;layoutCanvas();p.frames=data.frames;p.frame_durations=data.durations||data.frames.map(()=>100);active=0;wIn.value=p.w;hIn.value=p.h;inInput.value=1;outInput.value=p.frames.length;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();hint.textContent=`Importati ${data.count} frame · ${p.w}×${p.h} · durate originali`;close();
       }catch(err){alert(err.message||String(err));confirm.disabled=false;cancel.disabled=false;confirm.textContent='Riprova'}finally{importGif.disabled=false;importGif.textContent=oldText}
     };
   };
   trimBtn.onclick=()=>{let a=clamp(inInput.value,1,p.frames.length)-1,b=clamp(outInput.value,1,p.frames.length)-1;if(a>b){[a,b]=[b,a]}if(a===0&&b===p.frames.length-1)return;pushUndo();p.frames=p.frames.slice(a,b+1);p.frame_durations=p.frame_durations.slice(a,b+1);active=Math.max(0,Math.min(active-a,p.frames.length-1));inInput.value=1;outInput.value=p.frames.length;renderFrames();draw();ngChanged()};
   resizeBtn.onclick=()=>{const nw=clamp(wIn.value,1,128),nh=clamp(hIn.value,1,128);if(nw===p.w&&nh===p.h)return;pushUndo();p.frames=p.frames.map(old=>{let f='0'.repeat(nw*nh);for(let y=0;y<Math.min(p.h,nh);y++)for(let x=0;x<Math.min(p.w,nw);x++)f=f.slice(0,y*nw+x)+old[y*p.w+x]+f.slice(y*nw+x+1);return f});p.w=nw;p.h=nh;wIn.value=nw;hIn.value=nh;layoutCanvas();draw();ngChanged()};
   if(typeof ResizeObserver!=='undefined'){new ResizeObserver(()=>draw()).observe(canvas);new ResizeObserver(()=>layoutCanvas()).observe(stage)}
-  renderFrames();draw();return root;
+  renderFrames();draw();applyLock();return root;
 }
 function buildNode(n){
   const t=NG_TYPES[n.type]; n.params=n.params||{};
@@ -1346,11 +1633,13 @@ function buildNode(n){
   else if(n.type==='math') cls += ' math';
   else if(n.type==='external') cls += ' external';
   else if(n.type==='algo') cls += ' algo';
+  else if(n.type==='progress') cls += ' time';
+  else if(n.type==='tr_from'||n.type==='tr_to') cls += ' ' + n.type;
   else if(NG_MOD_TYPES.includes(n.type)) cls += ' ' + n.type;
   el.className=cls;
   if(n.collapsed) el.classList.add('collapsed');
   el.dataset.id=n.id;
-  el.style.left=n.x+'px';el.style.top=n.y+'px';
+  el.style.left=(n.x+NG_OX)+'px';el.style.top=(n.y+NG_OY)+'px';
   el.style.zIndex = ++ngZTop;
   el.addEventListener('pointerdown', ()=>bringToFront(el), true);
 
@@ -1374,7 +1663,7 @@ function buildNode(n){
     layoutPorts(); drawWires(); ngDirtyOnly();
   };
   hd.addEventListener('dblclick',e=>{ if(e.target.closest&&e.target.closest('button,input')) return; startRename(n,ttl,t); });
-  actions.append(ren, dup, del); hd.append(tg, ttl);
+  actions.append(tg, ren, dup, del); hd.append(ttl);
   if(t.readout){
     const hv=document.createElement('span');hv.className='hdval';hv.dataset.wid=n.id;hv.dataset.unit=t.unit||'';
     hv.textContent=readoutText(n.id,t.unit);hd.appendChild(hv);
@@ -1382,7 +1671,7 @@ function buildNode(n){
   hd.appendChild(actions);
 
   const port=document.createElement('div');
-  if(n.type==='time'){ port.className='port o time-out'; port.title='Trascina sulle porte blu'; }
+  if(n.type==='time'||n.type==='progress'){ port.className='port o time-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='random'){ port.className='port o random-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='width'){ port.className='port o width-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='math'){ port.className='port o math-out'; port.title='Trascina sulle porte blu'; }
@@ -1451,7 +1740,7 @@ function buildNode(n){
         n.params.graph_name=(graphs.find(g=>g.id===id)||{}).name||'';
       } else n.params[k]=s.value;
       ngChanged();
-      if(k==='modo'&&(n.type==='subgraph'||n.type==='animation')){
+      if(k==='modo'&&(n.type==='subgraph'||n.type==='animation'||n.type==='bitmap')){
         const nodeEl=document.querySelector(`#ngInner .node[data-id="${n.id}"]`);
         if(nodeEl) nodeEl.querySelectorAll('.color-param').forEach(el2=>el2.classList.toggle('hidden-param', s.value!=='mono'));
       }
@@ -1519,7 +1808,7 @@ function buildNode(n){
   if(n.type==='bitmap') bd.appendChild(mkField('PIXEL ART (max 128×128)', createBitmapEditor(n), true));
   if(t.color){
     const cf=mkField(t.colorLabel||'COLORE (PALETTE)',colorPicker(n,'color'),true);
-    if(n.type==='subgraph'||n.type==='animation'){ cf.classList.add('color-param'); if((n.params.modo||'color')!=='mono') cf.classList.add('hidden-param'); }
+    if(n.type==='subgraph'||n.type==='animation'||n.type==='bitmap'){ cf.classList.add('color-param'); if((n.params.modo||'color')!=='mono') cf.classList.add('hidden-param'); }
     bd.appendChild(cf);
   }
   if(t.colors){
@@ -1583,7 +1872,7 @@ function buildNode(n){
 
 function buildOut(){
   const o=ng.graph.out,el=document.createElement('div');el.className='node out';el.dataset.id='out';
-  el.style.left=o.x+'px';el.style.top=o.y+'px';
+  el.style.left=(o.x+NG_OX)+'px';el.style.top=(o.y+NG_OY)+'px';
   el.style.zIndex = ++ngZTop;
   el.addEventListener('pointerdown', ()=>bringToFront(el), true);
   const hd=document.createElement('div');hd.className='hd';hd.innerHTML='<span>USCITA</span>';
@@ -1595,7 +1884,7 @@ function buildOut(){
   layers.forEach((l,i)=>{
     const n=ng.graph.nodes.find(x=>x.id===l.from);if(!n)return;
     const r=document.createElement('div');r.className='layer wide';
-    const s=document.createElement('span');s.textContent=`${i+1}. ${nodeSummary(n)}`;s.dataset.nid=n.id;s.dataset.idx=i+1;
+    const s=document.createElement('span');s.textContent=`${i+1}. ${nodeSummary(n)}`;s.dataset.nid=n.id;s.dataset.idx=i+1;s.dataset.noTranslate='1';
     const up=document.createElement('button');up.type='button';up.textContent='↑';up.onclick=()=>moveLayer(l,-1);
     const dn=document.createElement('button');dn.type='button';dn.textContent='↓';dn.onclick=()=>moveLayer(l,1);
     const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Scollega';x.onclick=()=>toggleLink(l.from);
@@ -1605,19 +1894,151 @@ function buildOut(){
   return el;
 }
 
+/* ---- Selezione multipla, trascinamento di gruppo e scorrimento automatico ---- */
+function ngPosOf(id){ return id==='out' ? ng.graph.out : ng.graph.nodes.find(n=>n.id===id); }
+function ngNodeEl(id){ return document.querySelector(`#ngInner .node[data-id="${id}"]`); }
+function ngWorldAt(clientX,clientY){
+  const r=$('ngWrap').getBoundingClientRect();
+  return {x:(clientX-r.left-ngTx)/ngScale, y:(clientY-r.top-ngTy)/ngScale};
+}
+function applySelection(){
+  if(!ng.graph){ ngSel.clear(); return; }
+  for(const id of [...ngSel]) if(!ngPosOf(id)) ngSel.delete(id);
+  document.querySelectorAll('#ngInner .node[data-id]').forEach(el=>el.classList.toggle('selected', ngSel.has(el.dataset.id)));
+  const info=$('ngSelInfo'); if(info) info.textContent = ngSel.size>1 ? `${ngSel.size} nodi selezionati` : '';
+}
+function setSelection(ids){ ngSel=new Set(ids); applySelection(); }
+// Mentre si trascina vicino al bordo del canvas (o oltre), la vista scorre da sola; onScroll riposiziona ciò che si sta trascinando.
+function ngAutoScroll(getPointer, onScroll){
+  let raf=0, stopped=false;
+  const EDGE=48, MAX=18;
+  const speed=d=>d<EDGE ? Math.ceil((EDGE-Math.max(d,0))/EDGE*MAX) : 0;
+  const step=()=>{
+    if(stopped) return;
+    const p=getPointer(), r=$('ngWrap').getBoundingClientRect();
+    const vx=speed(p.x-r.left)-speed(r.right-p.x), vy=speed(p.y-r.top)-speed(r.bottom-p.y);
+    if(vx||vy){
+      const ox=ngTx, oy=ngTy;
+      ngTx+=vx; ngTy+=vy; clampPan();
+      if(ngTx!==ox||ngTy!==oy){ applyNgTransform(); onScroll(); }
+    }
+    raf=requestAnimationFrame(step);
+  };
+  raf=requestAnimationFrame(step);
+  return ()=>{ stopped=true; cancelAnimationFrame(raf); };
+}
 function dragNode(hd,pos,el){
+  const id=el.dataset.id;
   hd.onpointerdown=e=>{
     if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;
-    e.stopPropagation(); bringToFront(el);
-    const sx=e.clientX,sy=e.clientY,ox=pos.x,oy=pos.y;
-    hd.setPointerCapture&&hd.setPointerCapture(e.pointerId);
-    hd.onpointermove=ev=>{
-      pos.x=Math.max(0,Math.min(NG_CW-230,Math.round(ox+(ev.clientX-sx)/ngScale)));
-      pos.y=Math.max(0,Math.min(NG_CH-200,Math.round(oy+(ev.clientY-sy)/ngScale)));
-      el.style.left=pos.x+'px';el.style.top=pos.y+'px';drawWires();
+    if(e.pointerType==='mouse' && e.button!==0)return;
+    e.stopPropagation();
+    // Maiusc / Ctrl + clic: aggiunge o toglie il nodo dalla selezione
+    if(e.shiftKey||e.ctrlKey||e.metaKey){
+      if(ngSel.has(id)) ngSel.delete(id); else ngSel.add(id);
+      applySelection(); return;
+    }
+    const wasSelected=ngSel.has(id);
+    if(!wasSelected) setSelection([id]);
+    const group=[...ngSel].map(i=>({pos:ngPosOf(i), el:ngNodeEl(i)})).filter(g=>g.pos&&g.el);
+    group.forEach(g=>{ g.x=g.pos.x; g.y=g.pos.y; bringToFront(g.el); });
+    bringToFront(el);
+    // limiti comuni: il gruppo si ferma tutto insieme al bordo della tela, senza deformarsi
+    const dxMin=Math.max(...group.map(g=>-NG_OX-g.x)), dxMax=Math.min(...group.map(g=>NG_CW-230-g.x));
+    const dyMin=Math.max(...group.map(g=>-NG_OY-g.y)), dyMax=Math.min(...group.map(g=>NG_CH-200-g.y));
+    const start=ngWorldAt(e.clientX,e.clientY);
+    let ptr={x:e.clientX,y:e.clientY}, moved=false, stopScroll=null;
+    const apply=()=>{
+      const w=ngWorldAt(ptr.x,ptr.y);
+      const dx=Math.max(dxMin,Math.min(dxMax,Math.round(w.x-start.x)));
+      const dy=Math.max(dyMin,Math.min(dyMax,Math.round(w.y-start.y)));
+      for(const g of group){
+        g.pos.x=g.x+dx; g.pos.y=g.y+dy;
+        g.el.style.left=(g.pos.x+NG_OX)+'px'; g.el.style.top=(g.pos.y+NG_OY)+'px';
+      }
+      drawWires();
     };
-    hd.onpointerup=hd.onpointercancel=()=>{hd.onpointermove=null;ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate'};
+    const move=ev=>{
+      ptr={x:ev.clientX,y:ev.clientY};
+      if(!moved){
+        if(Math.abs(ev.clientX-e.clientX)+Math.abs(ev.clientY-e.clientY)<3) return;
+        moved=true; stopScroll=ngAutoScroll(()=>ptr, apply);
+      }
+      apply();
+    };
+    const up=()=>{
+      document.removeEventListener('pointermove',move);
+      document.removeEventListener('pointerup',up);
+      document.removeEventListener('pointercancel',up);
+      if(stopScroll) stopScroll();
+      if(moved) ngDirtyOnly();
+      else if(wasSelected && ngSel.size>1) setSelection([id]);   // clic semplice su un nodo del gruppo: resta solo lui
+    };
+    document.addEventListener('pointermove',move);
+    document.addEventListener('pointerup',up);
+    document.addEventListener('pointercancel',up);
   };
+}
+// Maiusc/Ctrl + trascinamento sullo sfondo: rettangolo di selezione (si aggiunge alla selezione esistente).
+function startMarquee(e){
+  e.preventDefault();
+  const wrap=$('ngWrap'), base=new Set(ngSel);
+  const box=document.createElement('div'); box.className='ng-marquee'; wrap.appendChild(box);
+  const a=ngWorldAt(e.clientX,e.clientY);
+  let ptr={x:e.clientX,y:e.clientY};
+  const update=()=>{
+    const b=ngWorldAt(ptr.x,ptr.y);
+    const x1=Math.min(a.x,b.x), x2=Math.max(a.x,b.x), y1=Math.min(a.y,b.y), y2=Math.max(a.y,b.y);
+    box.style.left=(x1*ngScale+ngTx)+'px'; box.style.top=(y1*ngScale+ngTy)+'px';
+    box.style.width=((x2-x1)*ngScale)+'px'; box.style.height=((y2-y1)*ngScale)+'px';
+    const sel=new Set(base);
+    document.querySelectorAll('#ngInner .node[data-id]').forEach(el=>{
+      const nx=el.offsetLeft-NG_OX, ny=el.offsetTop-NG_OY;
+      if(nx<x2 && nx+el.offsetWidth>x1 && ny<y2 && ny+el.offsetHeight>y1) sel.add(el.dataset.id);
+    });
+    setSelection(sel);
+  };
+  const stopScroll=ngAutoScroll(()=>ptr, update);
+  const move=ev=>{ ptr={x:ev.clientX,y:ev.clientY}; update(); };
+  const up=()=>{
+    document.removeEventListener('pointermove',move);
+    document.removeEventListener('pointerup',up);
+    document.removeEventListener('pointercancel',up);
+    stopScroll(); box.remove();
+  };
+  document.addEventListener('pointermove',move);
+  document.addEventListener('pointerup',up);
+  document.addEventListener('pointercancel',up);
+}
+function deleteSelected(){
+  const ids=[...ngSel].filter(i=>i!=='out');
+  if(!ids.length) return;
+  if(ids.length>1 && !confirm(t('Eliminare {n} nodi selezionati?',{n:ids.length}))) return;
+  const del=new Set(ids);
+  ng.graph.nodes=ng.graph.nodes.filter(n=>!del.has(n.id));
+  ng.graph.links=ng.graph.links.filter(l=>!del.has(l.from)&&!del.has(l.to));
+  ngSel.clear();
+  relinked();
+}
+// Duplica i nodi selezionati mantenendo i collegamenti fra loro; gli ingressi da nodi esterni al gruppo restano collegati.
+function duplicateSelected(){
+  const ids=[...ngSel].filter(i=>i!=='out');
+  if(!ids.length) return;
+  const map={};
+  for(const id of ids){
+    const n=ng.graph.nodes.find(x=>x.id===id); if(!n) continue;
+    const newId=nextNodeId();
+    const clone={id:newId,type:n.type,x:Math.min(NG_CW-230,n.x+30),y:Math.min(NG_CH-200,n.y+30),params:JSON.parse(JSON.stringify(n.params))};
+    if(n.name) clone.name=n.name;
+    if(n.collapsed) clone.collapsed=true;
+    ng.graph.nodes.push(clone); map[id]=newId;
+  }
+  for(const l of [...ng.graph.links]){
+    if(!map[l.to]) continue;
+    ng.graph.links.push({...l, from:map[l.from]||l.from, to:map[l.to]});
+  }
+  ngSel=new Set(Object.values(map));
+  relinked();
 }
 function drawPath(p,a,b){const dx=Math.max(40,Math.abs(b.x-a.x)/2);p.setAttribute('d',`M${a.x},${a.y} C${a.x+dx},${a.y} ${b.x-dx},${b.y} ${b.x},${b.y}`)}
 function drawWires(){
@@ -1687,9 +2108,8 @@ function startLink(e,fromId,fromPort=null){
     if(portEl){
       const toId=portEl.dataset.for,port=portEl.dataset.port;
       if(linkMakesCycle(fromId,toId)){ ngStatus('Collegamento non valido: creerebbe un anello.'); return; }
-      if(['in','a','b'].includes(port)){
+      if(['in','a','b','m'].includes(port)){
         const dst=ng.graph.nodes.find(x=>x.id===toId);
-        if(dst?.type==='viewport' && !['subgraph','animation','bitmap'].includes(src.type)){ ngStatus('Il Viewport accetta come sorgente un nodo Bitmap, Grafo o Animazione.'); return; }
         if(!NG_DRAW_TYPES.includes(src.type) && !NG_MOD_TYPES.includes(src.type)){
           ngStatus('Questa porta accetta solo nodi di disegno o modificatori.'); return;
         }
@@ -1754,10 +2174,36 @@ function duplicateNode(id){
   if(el) bringToFront(el);
 }
 function addNode(type, x=null, y=null){
+  if(!ng.graph || !NG_TYPES[type])return;
+  if(['tr_from','tr_to','progress','mix'].includes(type)){
+    applyKindUI();
+    const group=document.querySelector('#ngPalette .ng-palette-tr');
+    if(group)group.open=true;
+  }
   const i=ng.graph.nodes.length;
   const id=nextNodeId();
   const n={id,type,x:x===null?30+(i%3)*240:x,y:y===null?30+Math.floor(i/3)*250:y,params:{...NG_TYPES[type].def}};
-  ng.graph.nodes.push(n); relinked();
+  ng.graph.nodes.push(n);
+
+  // Nelle transizioni, ripristina automaticamente i collegamenti strutturali
+  // quando si reinserisce una sorgente o il nodo Mix dopo averli cancellati.
+  if(ng.graph.kind==='transition'){
+    const firstMix=()=>ng.graph.nodes.find(x=>x.type==='mix');
+    if(type==='tr_from'||type==='tr_to'){
+      const mix=firstMix(),port=type==='tr_from'?'a':'b';
+      if(mix&&!ng.graph.links.some(l=>l.to===mix.id&&l.to_port===port))
+        ng.graph.links.push({from:id,to:mix.id,to_port:port});
+    }else if(type==='mix'){
+      for(const [source,port] of [['tr_from','a'],['tr_to','b']]){
+        const src=ng.graph.nodes.find(x=>x.type===source);
+        if(src&&!ng.graph.links.some(l=>l.to===id&&l.to_port===port))
+          ng.graph.links.push({from:src.id,to:id,to_port:port});
+      }
+      if(!ng.graph.links.some(l=>l.from===id&&l.to==='out'))
+        ng.graph.links.push({from:id,to:'out'});
+    }
+  }
+  relinked();
   const el=document.querySelector(`#ngInner .node[data-id="${id}"]`);
   if(el) bringToFront(el);
 }
@@ -1877,6 +2323,106 @@ function graphHasSeconds(){
   }
   return false;
 }
+
+/* ── Palette del grafo ─────────────────────────────────────────────────────
+   Automatica: il server sceglie i 15 colori migliori (+ nero) tra quelli usati dagli elementi.
+   Bloccata: palette fissa del grafo (modificabile a mano); i colori degli elementi si
+   agganciano alla casella più vicina. */
+function usedPaletteIdx(){
+  const s=new Set();
+  for(const f of ngFrames){for(const ch of f){if(ch!=='0')s.add(parseInt(ch,16))}}
+  return s;
+}
+function renderGraphPalette(){
+  const grid=$('ngPalGrid'),lock=$('ngPalLock'),info=$('ngPalInfo');
+  if(!grid||!lock||!ng.graph)return;
+  const locked=graphPaletteLocked();
+  lock.checked=locked;
+  const pal=locked?ng.graph.palette:ngPal;
+  const used=usedPaletteIdx();
+  const mode=locked?'locked':'auto';
+  if(grid.dataset.mode!==mode||grid.children.length!==15){
+    grid.replaceChildren();grid.dataset.mode=mode;
+    for(let i=1;i<16;i++){
+      let el;
+      if(locked){
+        el=document.createElement('input');el.type='color';
+        el.oninput=()=>{ng.graph.palette[i]=el.value.toLowerCase();ngChanged()};
+      }else{el=document.createElement('span')}
+      grid.appendChild(el);
+    }
+  }
+  [...grid.children].forEach((el,j)=>{
+    const i=j+1,c=(pal&&pal[i])||'#000000';
+    if(locked){if(document.activeElement!==el)el.value=c}else el.style.background=c;
+    el.title=`${i} · ${c}`;
+    el.classList.toggle('unused',!used.has(i));
+  });
+  info.textContent=locked
+    ?`Palette bloccata · ${used.size} caselle su 15 in uso. Gli elementi si agganciano al colore più vicino.`
+    :(ngFrames.length?`Automatica · ${used.size} colori scelti tra quelli degli elementi.`:'Automatica');
+}
+if($('ngPalLock'))$('ngPalLock').onchange=e=>{
+  if(!ng.graph)return;
+  if(e.target.checked){
+    const base=(Array.isArray(ngPal)&&ngPal.length===16)?ngPal:palette;
+    ng.graph.palette_mode='manual';
+    ng.graph.palette=base.map((c,i)=>i===0?'#000000':String(c).toLowerCase());
+  }else{delete ng.graph.palette_mode;delete ng.graph.palette}
+  renderNodes();renderGraphPalette();ngChanged();
+};
+/* ── Transizioni ────────────────────────────────────────────────────────────
+   Un grafo con kind:'transition' usa lo stesso editor e lo stesso motore dei grafi, con in più i nodi
+   Da (frame uscente), A (frame entrante), Progresso e Mix. L'anteprima li alimenta con due sorgenti di prova. */
+let ngTrSrc={from:'p:checker',to:'p:circle'}, ngTrPaused=false;
+const trMode=()=>!!(ng.graph&&ng.graph.kind==='transition');
+function trSrcBody(v){return String(v).startsWith('g:')?{kind:'graph',id:Number(String(v).slice(2))}:{kind:'pattern',name:String(v).slice(2)}}
+function fillTrSources(){
+  for(const [id,key] of [['ngTrFrom','from'],['ngTrTo','to']]){
+    const s=$(id);if(!s)continue;s.replaceChildren();
+    const og1=document.createElement('optgroup');og1.label='Immagini di prova';
+    NG_TR_PATTERNS.forEach(([v,t])=>{const o=document.createElement('option');o.value='p:'+v;o.textContent=t;og1.appendChild(o)});
+    s.appendChild(og1);
+    if(graphs.length){
+      const og2=document.createElement('optgroup');og2.label='Grafi salvati';
+      graphs.forEach(g=>{const o=document.createElement('option');o.value='g:'+g.id;o.textContent=g.name;o.dataset.noTranslate='1';og2.appendChild(o)});
+      s.appendChild(og2);
+    }
+    if(![...s.options].some(o=>o.value===ngTrSrc[key]))ngTrSrc[key]=key==='from'?'p:checker':'p:circle';
+    s.value=ngTrSrc[key];
+  }
+}
+function applyKindUI(){
+  const on=trMode();
+  $('ngPalette').classList.toggle('tr',on);
+  const box=$('ngTrBox');if(!box)return;
+  box.classList.toggle('hidden',!on);
+  if(on){fillTrSources();$('ngTrDur').value=ng.graph.duration??1.5}
+}
+function ngTrLoopStart(fps){
+  clearInterval(ngLoop);
+  const len=ngFrames.length,hold=Math.max(2,Math.round(fps*0.6)),sc=$('ngTrScrub');
+  if(sc)sc.max=String(Math.max(0,len-1));
+  const show=()=>{const keep=ngK;ngK=Math.min(keep,len-1);drawFrame();if(sc)sc.value=String(ngK);ngK=keep};
+  ngTrPaused=false;ngK=0;show();
+  if(len>1)ngLoop=setInterval(()=>{if(ngTrPaused)return;ngK=(ngK+1)%(len+hold);show()},1000/fps);
+}
+if($('ngTrFrom')){
+  $('ngTrFrom').onchange=()=>{ngTrSrc.from=$('ngTrFrom').value;schedulePreview()};
+  $('ngTrTo').onchange=()=>{ngTrSrc.to=$('ngTrTo').value;schedulePreview()};
+  $('ngTrDur').onchange=()=>{if(!trMode())return;const v=Math.max(0.2,Math.min(10,parseFloat($('ngTrDur').value)||1.5));$('ngTrDur').value=v;ng.graph.duration=v;ngChanged()};
+  $('ngTrScrub').oninput=()=>{ngTrPaused=true;ngK=Number($('ngTrScrub').value)||0;drawFrame()};
+  $('ngTrPlay').onclick=()=>{ngTrPaused=false};
+}
+if($('ngNewTr')){
+  Object.entries(NG_TR_PRESETS).forEach(([k,p])=>{const o=document.createElement('option');o.value=k;o.textContent=p.name;$('ngNewTr').appendChild(o)});
+  $('ngNewTr').onchange=()=>{
+    const k=$('ngNewTr').value;$('ngNewTr').value='';
+    const p=NG_TR_PRESETS[k];if(!p)return;
+    if(ng.dirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?'))return;
+    setGraph(null,p.name,JSON.parse(JSON.stringify(p.graph)));fitView();
+  };
+}
 function schedulePreview(){clearTimeout(ngPrevT);ngPrevT=setTimeout(loadGraphPreview,250)}
 async function loadGraphPreview(){
   if(!ng.graph||$('nodesView').classList.contains('hidden'))return;
@@ -1884,8 +2430,11 @@ async function loadGraphPreview(){
   const fps=Math.min(30,Math.max(1,Number($('ngFps').value)||8));
   
   try{
-    const d=await api('/api/graphs/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps})});
-    ngFrames=d.frames;ngW=d.width;ngH=d.height;ngPal=d.palette;ngK=0;ngVals=d.values||{};
+    const isTr=trMode();
+    const d=isTr
+      ? await api('/api/transitions/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps,duration:Number(ng.graph.duration)||1.5,from_src:trSrcBody(ngTrSrc.from),to_src:trSrcBody(ngTrSrc.to)})})
+      : await api('/api/graphs/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps})});
+    ngFrames=d.frames;ngW=d.width;ngH=d.height;ngPal=d.palette;ngK=0;ngVals=d.values||{};renderGraphPalette();
     ngExternalRevision=d.external_revision??ngExternalRevision;
     ngExternalSpecs=d.external_specs||[];
     const externalSignature=(inputs)=>JSON.stringify(ngExternalSpecs.map(spec=>{
@@ -1908,10 +2457,11 @@ async function loadGraphPreview(){
     }else if(!ngExternalSpecs.length && ngExternalPoll){clearInterval(ngExternalPoll);ngExternalPoll=null;ngExternalRevision=-1;ngExternalSignature=null;ngExternalSpecs=[];}
     ngAlgoErr=d.algo_errors||{};refreshAlgoStatus();
     ngCycleSec=d.cycle_sec||0;
-    $('ngInfo').textContent=`${d.total} frame per ciclo`+(d.total>400?' (anteprima dei primi 400)':'')+' · anteprima a colori'
+    $('ngInfo').textContent=(isTr?`${d.total} frame · ${(Number(ng.graph.duration)||1.5)} s`:`${d.total} frame per ciclo`+(d.total>400?' (anteprima dei primi 400)':''))+' · anteprima a colori'
       +(d.warnings&&d.warnings.length?' · ⚠ '+d.warnings.join('; '):'');
     clearInterval(ngLoop); drawFrame();
-    if(ngFrames.length>1)ngLoop=setInterval(()=>{ngK=(ngK+1)%ngFrames.length;drawFrame()},1000/fps);
+    if(isTr)ngTrLoopStart(fps);
+    else if(ngFrames.length>1)ngLoop=setInterval(()=>{ngK=(ngK+1)%ngFrames.length;drawFrame()},1000/fps);
     if(graphHasSeconds()){
       if(!ngSecLoop)ngSecLoop=setInterval(loadGraphPreview,1000);
     }else if(ngSecLoop){ clearInterval(ngSecLoop);ngSecLoop=null; }
@@ -2031,11 +2581,14 @@ function closeAlgoEditor(){
 async function playOnBoard(){
   const dev=$('ngBoard').value;if(!dev){ngStatus('Scegli una board.');return}
   try{
-    await api('/api/graph/play',{method:'POST',headers:JSONH,body:JSON.stringify({
-      device_id:Number(dev),graph:ng.graph,
-      fps:Math.min(30,Math.max(1,Number($('ngFps').value)||8)),
-      color:$('ngColor').value,use_palette:true})});
-    ngStatus('In onda sulla board (prova).');
+    const base={device_id:Number(dev),graph:ng.graph,fps:Math.min(30,Math.max(1,Number($('ngFps').value)||8)),color:$('ngColor').value,use_palette:true};
+    if(trMode()){      // transizione: gira in loop con le stesse sorgenti di prova dell'anteprima
+      await api('/api/transitions/play',{method:'POST',headers:JSONH,body:JSON.stringify({...base,duration:Number(ng.graph.duration)||1.5,from_src:trSrcBody(ngTrSrc.from),to_src:trSrcBody(ngTrSrc.to)})});
+      ngStatus('Transizione in loop sulla board (prova).');
+    }else{
+      await api('/api/graph/play',{method:'POST',headers:JSONH,body:JSON.stringify(base)});
+      ngStatus('In onda sulla board (prova).');
+    }
     setTimeout(async()=>{try{const st=(await api('/api/playlists/status'))[dev];if(st&&st.error)ngStatus('⚠ '+st.error)}catch{}},1800);
   }catch(e){ngStatus('Errore: '+e.message)}
 }
@@ -2058,7 +2611,98 @@ async function openNodesView(){
 
 /* PALINSESTO */
 let plItems=[],plDirty=false,plPollTimer=null;
+// "Solo": una sola riga attiva alla volta. Non c'è un campo dedicato: si usano i flag "attivo" delle righe e si ricorda lo stato di prima per ripristinarlo.
+let plSoloItem=null,plSoloBackup=null;
+function plSoloEnd(restore){
+  if(restore)plItems.forEach(x=>{x.enabled=(plSoloBackup&&plSoloBackup.has(x))?plSoloBackup.get(x):true});
+  plSoloItem=null;plSoloBackup=null;
+}
+function plSolo(it){
+  if(plSoloItem===it){plSoloEnd(true)}                       // secondo clic: ripristina com'era
+  else{
+    if(!plSoloItem)plSoloBackup=new Map(plItems.map(x=>[x,x.enabled!==false]));   // spostando il solo si tiene lo stato originale
+    plItems.forEach(x=>{x.enabled=(x===it)});
+    plSoloItem=it;
+  }
+  plDirty=true;renderPlaylist();
+}
+// dopo il salvataggio il server restituisce oggetti nuovi: si rimappa lo stato del solo per posizione
+const plSoloCapture=()=>plSoloItem?{idx:plItems.indexOf(plSoloItem),bk:plItems.map(x=>plSoloBackup&&plSoloBackup.has(x)?plSoloBackup.get(x):true)}:null;
+function plSoloReapply(c){
+  if(!c||c.idx<0||c.bk.length!==plItems.length){plSoloItem=null;plSoloBackup=null;return}
+  plSoloItem=plItems[c.idx];plSoloBackup=new Map(plItems.map((x,k)=>[x,c.bk[k]]));
+}
 const plDid=()=>$('plDevice').value;
+/* FASCE ORARIE: plSlotId 0 = palinsesto base, >0 = id della fascia selezionata */
+let plSlotId=0,plSlots=[],plActiveSlot=0;
+const PL_DAYS=['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
+const plSlotQ=()=>plSlotId?`?slot_id=${plSlotId}`:'';
+function slotDaysText(mask){
+  if(mask===127)return 'ogni giorno';
+  if(mask===31)return 'lun–ven';
+  if(mask===96)return 'sab–dom';
+  return PL_DAYS.filter((_,i)=>mask&(1<<i)).join(' ');
+}
+function slotLabel(s){return `${s.active?'● ':''}${s.enabled?'':'(off) '}${s.name} · ${s.start}–${s.end} · ${slotDaysText(s.days)}${s.items?'':' · vuota'}`}
+async function loadSlots(keep){
+  if(!plDid())return;
+  try{
+    const r=await api(`/api/devices/${plDid()}/slots`);
+    plSlots=r.slots;plActiveSlot=r.active_slot_id;
+    if(keep!==undefined)plSlotId=keep;
+    if(plSlotId&&!plSlots.some(s=>s.id===plSlotId))plSlotId=0;
+    const sel=$('plSlot');sel.replaceChildren();
+    const base=document.createElement('option');base.value='0';
+    base.textContent=`${plActiveSlot===0?'● ':''}Palinsesto base (quando nessuna fascia è attiva)`;sel.appendChild(base);
+    plSlots.forEach(s=>{const o=document.createElement('option');o.value=String(s.id);o.textContent=slotLabel(s);sel.appendChild(o)});
+    sel.value=String(plSlotId);
+    renderSlotForm();
+  }catch(e){$('plStatus').textContent='Errore caricamento fasce: '+e.message}
+}
+function renderSlotForm(){
+  const s=plSlots.find(x=>x.id===plSlotId);
+  $('plSlotForm').classList.toggle('hidden',!s);
+  ['plSlotDel','plSlotUp','plSlotDown'].forEach(id=>$(id).disabled=!s);
+  if(!s)return;
+  $('plSlotName').value=s.name;$('plSlotStart').value=s.start;$('plSlotEnd').value=s.end;$('plSlotEnabled').checked=s.enabled;
+  const box=$('plSlotDays');
+  if(!box.children.length){PL_DAYS.forEach((d,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.dataset.bit=i;l.append(c,document.createTextNode(d));box.appendChild(l)})}
+  box.querySelectorAll('input').forEach(c=>{c.checked=!!(s.days&(1<<Number(c.dataset.bit)))});
+}
+async function selectSlot(id){
+  plSlotId=id;renderSlotForm();await loadPlaylist();
+}
+async function newSlot(){
+  if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?'))return;
+  try{
+    const s=await api(`/api/devices/${plDid()}/slots`,{method:'POST',headers:JSONH,body:JSON.stringify({name:'Nuova fascia',start:'08:00',end:'18:00',days:127,enabled:true})});
+    await loadSlots(s.id);await loadPlaylist();$('plStatus').textContent='Fascia creata: imposta orari e aggiungi gli elementi.';
+  }catch(e){$('plStatus').textContent='Errore: '+e.message}
+}
+async function saveSlot(){
+  const s=plSlots.find(x=>x.id===plSlotId);if(!s)return;
+  let days=0;$('plSlotDays').querySelectorAll('input').forEach(c=>{if(c.checked)days|=1<<Number(c.dataset.bit)});
+  if(!days){$('plStatus').textContent='Scegli almeno un giorno.';return}
+  const body={name:$('plSlotName').value.trim(),start:$('plSlotStart').value||'00:00',end:$('plSlotEnd').value||'00:00',days,enabled:$('plSlotEnabled').checked};
+  try{
+    await api(`/api/devices/${plDid()}/slots/${plSlotId}`,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
+    await loadSlots();$('plStatus').textContent='Fascia salvata.';pollStatus();
+  }catch(e){$('plStatus').textContent='Errore salvataggio fascia: '+e.message}
+}
+async function deleteSlot(){
+  const s=plSlots.find(x=>x.id===plSlotId);if(!s)return;
+  if(!confirm(`Eliminare la fascia "${s.name}" e i suoi elementi?`))return;
+  try{
+    await api(`/api/devices/${plDid()}/slots/${plSlotId}`,{method:'DELETE'});
+    plDirty=false;await loadSlots(0);await loadPlaylist();$('plStatus').textContent='Fascia eliminata.';pollStatus();
+  }catch(e){$('plStatus').textContent='Errore: '+e.message}
+}
+async function moveSlot(dir){
+  const i=plSlots.findIndex(x=>x.id===plSlotId),j=i+dir;if(i<0||j<0||j>=plSlots.length)return;
+  const ids=plSlots.map(x=>x.id);[ids[i],ids[j]]=[ids[j],ids[i]];
+  try{await api(`/api/devices/${plDid()}/slots/order`,{method:'PUT',headers:JSONH,body:JSON.stringify({ids})});await loadSlots();pollStatus()}
+  catch(e){$('plStatus').textContent='Errore: '+e.message}
+}
 function fillSelect(sel,list,keep,empty){
   sel.replaceChildren();
   if(empty){const o=document.createElement('option');o.value='';o.textContent=empty;sel.appendChild(o)}
@@ -2066,19 +2710,35 @@ function fillSelect(sel,list,keep,empty){
   if(keep&&list.some(d=>String(d.id)===String(keep)))sel.value=keep;
 }
 function fillSources(){ fillSelect($('plSource'),devices.filter(d=>String(d.id)!==plDid()),$('plSource').value,'Scegli una board…'); }
+function makePlaylistTransitionSelect(it,onChange){
+  const sel=document.createElement('select');
+  const none=document.createElement('option');none.value='0';none.textContent='Nessuna';sel.appendChild(none);
+  transitions.forEach(t=>{
+    const o=document.createElement('option');o.value=String(t.id);o.textContent=t.name;sel.appendChild(o);
+  });
+  const current=Number(it.transition_id)||0;
+  if(current&&!transitions.some(t=>Number(t.id)===current)){
+    const o=document.createElement('option');o.value=String(current);o.textContent=`#${current} (transizione non trovata)`;sel.appendChild(o);
+  }
+  sel.value=String(current);
+  sel.onchange=()=>{it.transition_id=Number(sel.value)||0;onChange()};
+  return sel;
+}
 async function openPlaylistView(){
   $('plStatus').textContent='';
   const keep=plDid()||$('device').value;
   fillSelect($('plDevice'),devices,keep);
   if(!devices.length){plItems=[];renderPlaylist();$('plRun').textContent='';$('plStatus').textContent='Nessuna board: aggiungila da ⚙ Impostazioni.';return}
   fillSources();
+  await loadGraphs();
+  await loadSlots(plSlotId);
   await loadPlaylist();
   pollStatus();
   if(!plPollTimer)plPollTimer=setInterval(pollStatus,3000);
 }
 async function loadPlaylist(){
   if(!plDid())return;
-  try{plItems=await api(`/api/devices/${plDid()}/playlist`);plDirty=false;renderPlaylist()}
+  try{plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`);plSoloItem=null;plSoloBackup=null;plDirty=false;renderPlaylist();loadPlPause()}
   catch(e){$('plStatus').textContent='Errore caricamento: '+e.message}
 }
 function field(cls,label,el){
@@ -2093,6 +2753,7 @@ function numInput(it,key,min,max){
 function iconBtn(text,fn,title){ const b=document.createElement('button');b.type='button';b.textContent=text;b.title=title;b.onclick=fn;return b; }
 const plIsColor=()=>!!devices.find(d=>String(d.id)===plDid())?.color;
 const plWidth=()=>devices.find(d=>String(d.id)===plDid())?.width||8;
+const plHeight=()=>devices.find(d=>String(d.id)===plDid())?.height||8;
 const itemType=it=>it.type||'animation';
 function autoDuration(it){ const px=(it.text||'').length*6,W=plWidth(); return px<=W?5:Math.min(86400,Math.ceil((px+W)/Math.max(1,it.fps||8))+1); }
 let plFlash=-1;
@@ -2149,9 +2810,22 @@ function renderPlaylist(){
     }
     col.disabled=(t==='animation'||t==='graph')&&plIsColor()&&it.use_palette!==false;
     const en=document.createElement('input');en.type='checkbox';en.checked=it.enabled!==false;
-    en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked)};
+    en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked);if(plSoloItem){plSoloEnd(false);renderPlaylist()}};
     const parts=[field('pos','N°',pos),field('chk en','ATTIVO',en),first,field('num','DURATA (s)',dur)];
-    if(t==='animation'){
+    if(t!=='pause')parts.push(field('wide','TRANSIZIONE IN INGRESSO',makePlaylistTransitionSelect(it,()=>{plDirty=true})));
+    if(t!=='pause'){
+      const a=t==='animation'?animations.find(x=>Number(x.id)===it.animation_id):null;
+      const aw=a?Number(a.width)||8:0, ah=a?Number(a.height)||8:0;
+      const ok2=t==='animation'?(aw*2<=plWidth()&&ah*2<=plHeight()):(plWidth()>=16&&plHeight()>=16); // 2× solo se ci sta nella board
+      if(!ok2&&Number(it.scale)>1)it.scale=1;
+      const zsel=document.createElement('select');
+      [[1,'1×'],[2,'2×']].forEach(([v,x])=>{const o=document.createElement('option');o.value=v;o.textContent=x;if(v===2&&!ok2)o.disabled=true;zsel.appendChild(o)});
+      zsel.value=String(Number(it.scale)>1?2:1);
+      zsel.title=ok2?'Ingrandisce ogni pixel (es. 8×8 → 16×16).':'Lo zoom 2× non sta nella board.';
+      zsel.onchange=()=>{it.scale=Number(zsel.value);plDirty=true;renderPlaylist()};
+      parts.push(field('num','ZOOM',zsel));
+    }
+    if(t==='animation'&&!(Number(it.scale)>1)){
       const a=animations.find(x=>Number(x.id)===it.animation_id);
       const aw=a?Number(a.width):8, bw=plWidth();
       if(aw>0 && aw<bw){
@@ -2185,7 +2859,8 @@ function renderPlaylist(){
     }
     const acts=document.createElement('div');acts.className='f';
     const bx=document.createElement('div');bx.className='board-actions';
-    bx.append(iconBtn('↑',()=>moveItem(i,-1),'Su'),iconBtn('↓',()=>moveItem(i,1),'Giù'),iconBtn('✕',()=>{plItems.splice(i,1);plDirty=true;renderPlaylist()},'Rimuovi'));
+    const soloBtn=iconBtn('Solo',()=>plSolo(it),plSoloItem===it?'Solo attivo: clicca per ripristinare le altre righe':'Riproduci solo questa riga');soloBtn.className='solo'+(plSoloItem===it?' active':'');
+    bx.append(soloBtn,iconBtn('↑',()=>moveItem(i,-1),'Su'),iconBtn('↓',()=>moveItem(i,1),'Giù'),iconBtn('✕',()=>{const gone=plItems.splice(i,1)[0];if(gone===plSoloItem)plSoloEnd(true);plDirty=true;renderPlaylist()},'Rimuovi'));
     acts.appendChild(bx); parts.push(acts);
     row.append(...parts); box.appendChild(row);
   });
@@ -2202,9 +2877,9 @@ function addItem(type='animation'){
   if(type==='animation'&&!animations.length){$('plStatus').textContent='Non ci sono animazioni disponibili.';return}
   if(type==='graph'&&!graphs.length){$('plStatus').textContent='Non ci sono grafi: creane uno in ◈ Nodi.';return}
   const last=plItems[plItems.length-1];
-  const it={type,enabled:true,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?graphs[0].id:0,text:'',duration:10,fps: (type === 'graph')
+  const it={type,enabled:true,transition_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?graphs[0].id:0,text:'',duration:10,fps: (type === 'graph')
   ? Math.min(30, Math.max(1, Number($('ngFps').value) || 8))
-  : (last?.type === 'clock' ? 8 : (last?.fps ?? 8)),color:last?.color??'#00ff66',brightness:last?.brightness??100,rotate:last?.rotate??(devices.find(d=>String(d.id)===plDid())?.rotate??false),use_palette:last?.use_palette??true,auto_duration:false,repeat_x:0};
+  : (last?.type === 'clock' ? 8 : (last?.fps ?? 8)),color:last?.color??'#00ff66',brightness:last?.brightness??100,rotate:last?.rotate??(devices.find(d=>String(d.id)===plDid())?.rotate??false),use_palette:last?.use_palette??true,auto_duration:false,repeat_x:0,scale:1};
   if(type==='animation'){
     const a=animations.find(x=>Number(x.id)===it.animation_id);
     const aw=a?Number(a.width):8, bw=plWidth();
@@ -2213,18 +2888,19 @@ function addItem(type='animation'){
   if(type==='text'){it.text='';it.auto_duration=true;it.duration=5}
   if(type==='clock'){it.fps=1;it.duration=15}
   it.pause_mode='hold';
+  if(plSoloItem)it.enabled=false;      // con un solo attivo la nuova riga non deve riprodursi
   plItems.push(it);plDirty=true;renderPlaylist();
 }
 async function savePlaylist(){
   plItems.forEach(it=>{if(!it.pause_mode)it.pause_mode='hold'});
   if(plItems.some(it=>itemType(it)==='text'&&!(it.text||'').trim())){$('plStatus').textContent='Un elemento di testo è vuoto.';return false}
-  try{plItems=await api(`/api/devices/${plDid()}/playlist`,{method:'PUT',headers:JSONH,body:JSON.stringify({items:plItems})});plDirty=false;renderPlaylist();$('plStatus').textContent='Palinsesto salvato.';return true}
+  try{const soloKeep=plSoloCapture();plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`,{method:'PUT',headers:JSONH,body:JSON.stringify({items:plItems})});plSoloReapply(soloKeep);plDirty=false;renderPlaylist();$('plStatus').textContent=plSlotId?'Palinsesto della fascia salvato.':'Palinsesto salvato.';loadSlots();return true}
   catch(e){$('plStatus').textContent='Errore salvataggio: '+e.message;return false}
 }
 async function startPlaylist(){
   if(!plDid())return;
   if(plDirty&&!await savePlaylist())return;
-  try{await api(`/api/devices/${plDid()}/playlist/start`,{method:'POST'});$('plStatus').textContent='Palinsesto avviato.';pollStatus()}
+  try{await api(`/api/devices/${plDid()}/playlist/start`,{method:'POST'});await loadSlots();const act=plSlots.find(x=>x.id===plActiveSlot);$('plStatus').textContent=(plSlotId===plActiveSlot)?'Palinsesto avviato.':`Avviato: in onda adesso ${act?`la fascia "${act.name}"`:'il palinsesto base'} (non quello che stai modificando).`;pollStatus()}
   catch(e){$('plStatus').textContent='Errore avvio: '+e.message}
 }
 async function stopPlaylist(){
@@ -2238,7 +2914,7 @@ async function importPlaylist(mode){
   const name=devices.find(d=>String(d.id)===src)?.name||'';
   if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?'))return;
   if(mode==='replace'&&plItems.length&&!confirm(`Sostituire il palinsesto con quello di "${name}"?`))return;
-  try{plItems=await api(`/api/devices/${plDid()}/playlist/import`,{method:'POST',headers:JSONH,body:JSON.stringify({source_id:Number(src),mode})});plDirty=false;renderPlaylist();$('plStatus').textContent=mode==='replace'?`Copiato da "${name}".`:`Elementi aggiunti in coda.`}
+  try{plSoloItem=null;plSoloBackup=null;plItems=await api(`/api/devices/${plDid()}/playlist/import`,{method:'POST',headers:JSONH,body:JSON.stringify({source_id:Number(src),mode,slot_id:plSlotId})});plDirty=false;renderPlaylist();loadSlots();$('plStatus').textContent=mode==='replace'?`Copiato da "${name}".`:`Elementi aggiunti in coda.`}
   catch(e){$('plStatus').textContent='Errore: '+e.message}
 }
 async function pollStatus(){
@@ -2247,9 +2923,127 @@ async function pollStatus(){
     const st=(await api('/api/playlists/status'))[plDid()],el=$('plRun');
     const m=st&&st.message,showing=m&&m.showing,queued=m&&m.pending?` (+${m.pending} in coda)`:'';
     const msg=showing?` · ✉ messaggio in onda: "${showing}"${queued}`:'';
-    if(st&&st.running){el.className='muted on';el.textContent=`● In onda: elemento ${(st.index??-1)+1}/${st.total}`+msg+(st.error?` · ⚠ ${st.error}`:'')}
+    if(st&&st.api_playlist){el.className='muted on';el.textContent=`● Palinsesto API: ${st.api_playlist.name||st.api_playlist.playlist_id} · priorità ${st.api_playlist.priority}`+(st.api_playlist.state==='resuming'?' · ripresa':'')}
+    else if(st&&st.running){el.className='muted on';el.textContent=`● In onda${st.slot?` (fascia "${st.slot}")`:''}: elemento ${(st.index??-1)+1}/${st.total}`+msg+(st.error?` · ⚠ ${st.error}`:'');if((st.slot_id||0)!==plActiveSlot)loadSlots()}
     else if(showing){el.className='muted on';el.textContent=`● Messaggio in onda: "${showing}"${queued}`}
     else{el.className='muted';el.textContent='Fermo'+(st&&st.error?` · ⚠ ${st.error}`:'')}
+  }catch{}
+}
+
+/* PALINSESTI API */
+let apiPlaylists=[],apiPlItems=[],apiPlBoards=[],apiPlDirty=false,apiPlCurrentId=null,apiPlPollTimer=null;
+async function openApiPlaylistsView(){
+  $('apiPlStatus').textContent='';
+  await Promise.all([loadAnimations(),loadGraphs(),loadDevices($('device').value)]);
+  await loadApiPlaylists();
+  await pollApiPlaylistStatus();
+  if(!apiPlPollTimer)apiPlPollTimer=setInterval(pollApiPlaylistStatus,3000);
+}
+async function loadApiPlaylists(keep=null){
+  try{
+    apiPlaylists=await api('/api/api-playlists');
+    const sel=$('apiPlSelect');sel.replaceChildren();
+    const blank=document.createElement('option');blank.value='';blank.textContent='Seleziona un palinsesto…';sel.appendChild(blank);
+    apiPlaylists.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=`${p.name} · priorità ${p.priority}`;o.dataset.noTranslate='1';sel.appendChild(o)});
+    if(keep&&apiPlaylists.some(p=>p.id===keep))sel.value=keep;
+    if(sel.value)selectApiPlaylist();else if(apiPlaylists.length) {sel.value=apiPlaylists[0].id;selectApiPlaylist()} else newApiPlaylist();
+  }catch(e){$('apiPlStatus').textContent='Errore caricamento: '+e.message}
+}
+function selectApiPlaylist(){
+  const p=apiPlaylists.find(x=>x.id===$('apiPlSelect').value);if(!p)return;
+  apiPlCurrentId=p.id;$('apiPlId').value=p.id;$('apiPlId').disabled=true;
+  $('apiPlName').value=p.name;$('apiPlPriority').value=p.priority;
+  apiPlBoards=p.boards.slice();apiPlItems=p.items.map(x=>({...x}));apiPlDirty=false;
+  renderApiPlBoards();renderApiPlItems();$('apiPlStatus').textContent='';
+}
+function newApiPlaylist(){
+  apiPlCurrentId=null;$('apiPlSelect').value='';$('apiPlId').disabled=false;$('apiPlId').value='';$('apiPlName').value='';$('apiPlPriority').value=50;
+  apiPlBoards=[];apiPlItems=[];apiPlDirty=false;renderApiPlBoards();renderApiPlItems();$('apiPlStatus').textContent='Nuovo palinsesto: scegli un ID stabile, le board e gli oggetti.';
+}
+function renderApiPlBoards(){
+  const box=$('apiPlBoards');box.replaceChildren();
+  if(!devices.length){box.textContent='Nessuna board configurata.';return}
+  devices.forEach(d=>{
+    const lab=document.createElement('label');lab.className='check';lab.style.cssText='display:flex;align-items:center;gap:8px;padding:8px;background:#101720;border-radius:5px';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=apiPlBoards.includes(Number(d.id));
+    cb.onchange=()=>{apiPlBoards=cb.checked?[...apiPlBoards,Number(d.id)]:apiPlBoards.filter(x=>x!==Number(d.id));apiPlDirty=true};
+    const txt=document.createElement('span');txt.textContent=`${d.name} · ${d.width}×${d.height}${d.has_key?'':' · chiave mancante'}`;txt.dataset.noTranslate='1';
+    lab.append(cb,txt);box.appendChild(lab);
+  });
+}
+function apiPlField(label,el,cls=''){
+  const w=document.createElement('div');w.className='f '+cls;const l=document.createElement('label');l.textContent=label;w.append(l,el);return w;
+}
+function renderApiPlItems(){
+  const box=$('apiPlItems');box.replaceChildren();
+  if(!apiPlItems.length){const p=document.createElement('p');p.className='muted';p.textContent='Nessun oggetto. Aggiungi animazioni, grafi o altri elementi.';box.append(p);return}
+  apiPlItems.forEach((it,i)=>{
+    const row=document.createElement('div');row.className='plrow'+(it.enabled===false?' off':'');
+    const type=document.createElement('select');[['animation','Animazione'],['graph','Grafo'],['text','Testo'],['clock','Orologio'],['pause','Pausa']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)});type.value=it.type||'animation';
+    type.onchange=()=>{it.type=type.value;apiPlDirty=true;renderApiPlItems()};
+    row.append(apiPlField('TIPO',type,'num'));
+    if(it.type!=='pause')row.append(apiPlField('TRANSIZIONE IN INGRESSO',makePlaylistTransitionSelect(it,()=>{apiPlDirty=true}),'wide'));
+    if(it.type==='animation'||!it.type){
+      const sel=document.createElement('select');animations.forEach(a=>{const o=document.createElement('option');o.value=a.id;o.textContent=a.name;sel.append(o)});
+      if(!animations.some(a=>Number(a.id)===Number(it.animation_id))){const o=document.createElement('option');o.value=it.animation_id;o.textContent=`#${it.animation_id} (non trovata)`;sel.append(o)}
+      sel.value=it.animation_id;sel.onchange=()=>{it.animation_id=Number(sel.value);apiPlDirty=true};row.append(apiPlField('ANIMAZIONE',sel,'anim'));
+    }else if(it.type==='graph'){
+      const sel=document.createElement('select');graphs.forEach(g=>{const o=document.createElement('option');o.value=g.id;o.textContent=g.name;sel.append(o)});
+      if(!graphs.some(g=>Number(g.id)===Number(it.graph_id))){const o=document.createElement('option');o.value=it.graph_id;o.textContent=`#${it.graph_id} (non trovato)`;sel.append(o)}
+      sel.value=it.graph_id;sel.onchange=()=>{it.graph_id=Number(sel.value);apiPlDirty=true};row.append(apiPlField('GRAFO',sel,'anim'));
+    }else if(it.type==='text'){
+      const tx=document.createElement('input');tx.maxLength=120;tx.value=it.text||'';tx.placeholder='Testo da mostrare';tx.oninput=()=>{it.text=tx.value;apiPlDirty=true};row.append(apiPlField('TESTO',tx,'anim'));
+    }else if(it.type==='pause'){
+      const pm=document.createElement('select');[['hold','Mantieni'],['blank','Spegni'],['release','Libera']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;pm.append(o)});pm.value=it.pause_mode||'hold';pm.onchange=()=>{it.pause_mode=pm.value;apiPlDirty=true};row.append(apiPlField('MODALITÀ',pm,'anim'));
+    }
+    const duration=document.createElement('input');duration.type='number';duration.min=1;duration.max=86400;duration.value=it.duration??10;duration.onchange=()=>{it.duration=Math.max(1,Math.min(86400,Number(duration.value)||1));apiPlDirty=true};row.append(apiPlField('DURATA (s)',duration,'num'));
+    if(['animation','graph','text'].includes(it.type)){
+      const fps=document.createElement('input');fps.type='number';fps.min=1;fps.max=30;fps.value=it.fps||8;fps.onchange=()=>{it.fps=Math.max(1,Math.min(30,Number(fps.value)||8));apiPlDirty=true};row.append(apiPlField('FPS',fps,'num'));
+    }
+    if(it.type!=='pause'){
+      const zoom=document.createElement('select');[[1,'1×'],[2,'2×']].forEach(([v,x])=>{const o=document.createElement('option');o.value=v;o.textContent=x;zoom.append(o)});zoom.value=String(Number(it.scale)>1?2:1);zoom.title='Ingrandisce ogni pixel (es. 8×8 → 16×16).';zoom.onchange=()=>{it.scale=Number(zoom.value);apiPlDirty=true};row.append(apiPlField('ZOOM',zoom,'num'));
+      const color=document.createElement('input');color.type='color';color.value=it.color||'#00ff66';color.oninput=()=>{it.color=color.value;apiPlDirty=true};row.append(apiPlField('COLORE',color,'num'));
+      const bri=document.createElement('input');bri.type='number';bri.min=1;bri.max=100;bri.value=it.brightness||100;bri.onchange=()=>{it.brightness=Math.max(1,Math.min(100,Number(bri.value)||100));apiPlDirty=true};row.append(apiPlField('LUMIN. %',bri,'num'));
+      const pal=document.createElement('input');pal.type='checkbox';pal.checked=it.use_palette!==false;pal.onchange=()=>{it.use_palette=pal.checked;apiPlDirty=true};row.append(apiPlField('PALETTE',pal,'chk'));
+    }
+    const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=it.enabled!==false;enabled.onchange=()=>{it.enabled=enabled.checked;apiPlDirty=true;row.classList.toggle('off',!enabled.checked)};row.append(apiPlField('ATTIVO',enabled,'chk'));
+    const actions=document.createElement('div');actions.className='board-actions';
+    const up=document.createElement('button');up.type='button';up.textContent='↑';up.disabled=i===0;up.onclick=()=>{[apiPlItems[i-1],apiPlItems[i]]=[apiPlItems[i],apiPlItems[i-1]];apiPlDirty=true;renderApiPlItems()};
+    const down=document.createElement('button');down.type='button';down.textContent='↓';down.disabled=i===apiPlItems.length-1;down.onclick=()=>{[apiPlItems[i+1],apiPlItems[i]]=[apiPlItems[i],apiPlItems[i+1]];apiPlDirty=true;renderApiPlItems()};
+    const del=document.createElement('button');del.type='button';del.textContent='✕';del.onclick=()=>{apiPlItems.splice(i,1);apiPlDirty=true;renderApiPlItems()};actions.append(up,down,del);row.append(actions);box.append(row);
+  });
+}
+function addApiPlItem(type){
+  if(type==='animation'&&!animations.length){$('apiPlStatus').textContent='Non ci sono animazioni disponibili.';return}
+  if(type==='graph'&&!graphs.length){$('apiPlStatus').textContent='Non ci sono grafi salvati.';return}
+  apiPlItems.push({type,enabled:true,transition_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?Number(graphs[0].id):0,text:'',duration:10,fps:8,color:'#00ff66',brightness:100,rotate:false,use_palette:true,pause_mode:'hold',auto_duration:false,repeat_x:0,scale:1});
+  apiPlDirty=true;renderApiPlItems();
+}
+async function saveApiPlaylist(){
+  const id=$('apiPlId').value.trim(),name=$('apiPlName').value.trim(),boards=apiPlBoards.slice();
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/.test(id)){$('apiPlStatus').textContent='ID non valido: usa 2–64 caratteri alfanumerici, - o _.';return}
+  if(!name){$('apiPlStatus').textContent='Inserisci un nome.';return}
+  if(!boards.length){$('apiPlStatus').textContent='Seleziona almeno una board.';return}
+  if(!apiPlItems.length||!apiPlItems.some(x=>x.enabled!==false)){$('apiPlStatus').textContent='Aggiungi almeno un oggetto attivo.';return}
+  const payload={id,name,priority:Math.max(0,Math.min(1000000,Number($('apiPlPriority').value)||0)),boards,items:apiPlItems};
+  try{
+    const url=apiPlCurrentId?`/api/api-playlists/${encodeURIComponent(apiPlCurrentId)}`:'/api/api-playlists';
+    const saved=await api(url,{method:apiPlCurrentId?'PUT':'POST',headers:JSONH,body:JSON.stringify(payload)});
+    apiPlCurrentId=saved.id;apiPlDirty=false;$('apiPlStatus').textContent='Palinsesto API salvato.';await loadApiPlaylists(saved.id);
+  }catch(e){$('apiPlStatus').textContent='Errore salvataggio: '+e.message}
+}
+async function deleteApiPlaylist(){
+  if(!apiPlCurrentId)return;
+  if(!confirm(`Eliminare il palinsesto API "${apiPlCurrentId}"?`))return;
+  try{await api(`/api/api-playlists/${encodeURIComponent(apiPlCurrentId)}`,{method:'DELETE'});apiPlCurrentId=null;await loadApiPlaylists();$('apiPlStatus').textContent='Palinsesto eliminato.'}
+  catch(e){$('apiPlStatus').textContent='Errore eliminazione: '+e.message}
+}
+async function pollApiPlaylistStatus(){
+  if($('apiPlaylistView').classList.contains('hidden'))return;
+  try{
+    const status=await api('/api/api-playlists/status');
+    const lines=Object.entries(status).map(([id,s])=>`${devices.find(d=>String(d.id)===id)?.name||'Board '+id}: ${s.name} · priorità ${s.priority} · ${s.queued?.length||0} palinsesti in coda`);
+    $('apiPlStatus').textContent=lines.length?'In esecuzione: '+lines.join(' | '):'Nessun palinsesto API in esecuzione.';
   }catch{}
 }
 
@@ -2258,11 +3052,13 @@ let statsPollTimer = null;
 function updateNav(name){
   $('nav').classList.remove('hidden');
   $('openPlaylist').disabled = name==='playlist';
+  $('openApiPlaylists').disabled = name==='api-playlists';
   $('openNodes').disabled    = name==='nodes';
   $('openSettings').disabled = name==='settings';
   $('openMonitor').disabled  = name==='monitor';
   $('openStats').disabled    = name==='stats';
   $('openPlaylist').classList.toggle('active', name==='playlist');
+  $('openApiPlaylists').classList.toggle('active', name==='api-playlists');
   $('openNodes').classList.toggle('active', name==='nodes');
   $('openSettings').classList.toggle('active', name==='settings');
   $('openMonitor').classList.toggle('active', name==='monitor');
@@ -2273,6 +3069,7 @@ function showView(name){
   $('mainView').classList.toggle('hidden',name!=='main');
   $('settingsView').classList.toggle('hidden',name!=='settings');
   $('playlistView').classList.toggle('hidden',name!=='playlist');
+  $('apiPlaylistView').classList.toggle('hidden',name!=='api-playlists');
   $('nodesView').classList.toggle('hidden',name!=='nodes');
   $('monitorView').classList.toggle('hidden',name!=='monitor');
   $('statsView').classList.toggle('hidden',name!=='stats');
@@ -2281,6 +3078,7 @@ function showView(name){
   updateNav(name);
   if(name==='settings'){closeForm();$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
   if(name==='playlist')openPlaylistView();
+  if(name==='api-playlists')openApiPlaylistsView();
   if(name==='nodes')openNodesView();
   if(name==='monitor')openMonitorView();
   if(name!=='monitor') stopMonitorPolling();
@@ -2441,6 +3239,20 @@ let plPrev='';
 /* WIRING */
 $('device').addEventListener('change',syncMainBoardRotation);
 $('openPlaylist').onclick=()=>navigateTo('playlist');
+$('openApiPlaylists').onclick=()=>navigateTo('api-playlists');
+$('backFromApiPlaylists').onclick=()=>navigateTo('main');
+$('apiPlSelect').onchange=()=>{if(apiPlDirty&&!confirm('Hai modifiche non salvate: perderle?')){$('apiPlSelect').value=apiPlCurrentId||'';return}selectApiPlaylist()};
+$('apiPlNew').onclick=()=>{if(apiPlDirty&&!confirm('Hai modifiche non salvate: perderle?'))return;newApiPlaylist()};
+$('apiPlDelete').onclick=deleteApiPlaylist;
+$('apiPlSave').onclick=saveApiPlaylist;
+$('apiPlAddAnimation').onclick=()=>addApiPlItem('animation');
+$('apiPlAddGraph').onclick=()=>addApiPlItem('graph');
+$('apiPlAddText').onclick=()=>addApiPlItem('text');
+$('apiPlAddClock').onclick=()=>addApiPlItem('clock');
+$('apiPlAddPause').onclick=()=>addApiPlItem('pause');
+$('apiPlName').oninput=()=>apiPlDirty=true;
+$('apiPlPriority').oninput=()=>apiPlDirty=true;
+$('apiPlId').oninput=()=>apiPlDirty=true;
 $('backFromPlaylist').onclick=()=>navigateTo('main');
 $('openNodes').onclick=()=>navigateTo('nodes');
 $('backFromNodes').onclick=()=>navigateTo('main');
@@ -2450,6 +3262,18 @@ $('openSettings').onclick=()=>navigateTo('settings');
 $('backMain').onclick=()=>navigateTo('main');
 
 $('ngSelect').onchange=selectGraph;
+document.addEventListener('keydown',e=>{
+  if($('nodesView').classList.contains('hidden')||!ng.graph||algoEditId)return;
+  if(document.querySelector('.bm-focus-mode,.bm-import-modal'))return;
+  const mod=e.ctrlKey||e.metaKey, key=e.key.toLowerCase();
+  if(mod&&key==='s'){ e.preventDefault(); saveGraph(); return; }        // Ctrl+S salva anche mentre si scrive in un campo
+  const tg=e.target;
+  if(tg instanceof Element && (tg.closest('input,textarea,select,[contenteditable="true"],.bm-editor,.ng-pick-pop')))return;
+  if(mod&&key==='a'){ e.preventDefault(); setSelection([...ng.graph.nodes.map(n=>n.id),'out']); }
+  else if(mod&&key==='d'&&ngSel.size){ e.preventDefault(); duplicateSelected(); }
+  else if((e.key==='Delete'||e.key==='Backspace')&&ngSel.size){ e.preventDefault(); deleteSelected(); }
+  else if(e.key==='Escape'&&ngSel.size){ setSelection([]); }
+});
 $('ngName').oninput=()=>{ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate'};
 $('ngSave').onclick=()=>saveGraph(false);
 $('ngDup').onclick=()=>{$('ngName').value=($('ngName').value.trim()||'Grafo')+' (copia)';saveGraph(true)};
@@ -2459,8 +3283,6 @@ $('ngExport').onclick=exportGraph;
 $('ngExportAll').onclick=exportAllGraphs;
 $('ngImport').onclick=()=>$('ngImportFile').click();
 $('ngImportFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';await importFile(f)};
-$('ngCollapseAll').onclick=()=>setAllCollapsed(true);
-$('ngExpandAll').onclick=()=>setAllCollapsed(false);
 document.querySelectorAll('.ngadd').forEach(b=>{
   const label=document.createElement('span');
   label.className='ng-node-label';
@@ -2468,7 +3290,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['rect','circle','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';
@@ -2504,8 +3326,8 @@ $('ngWrap').addEventListener('drop',e=>{
   const type=e.dataTransfer.getData('application/x-pixelanim-node')||e.dataTransfer.getData('text/plain');
   if(!NG_TYPES[type])return;
   const r=$('ngWrap').getBoundingClientRect();
-  const x=Math.max(0,Math.min(NG_CW-240,Math.round((e.clientX-r.left-ngTx)/ngScale)));
-  const y=Math.max(0,Math.min(NG_CH-220,Math.round((e.clientY-r.top-ngTy)/ngScale)));
+  const x=Math.max(-NG_OX,Math.min(NG_CW-240,Math.round((e.clientX-r.left-ngTx)/ngScale)));
+  const y=Math.max(-NG_OY,Math.min(NG_CH-220,Math.round((e.clientY-r.top-ngTy)/ngScale)));
   addNode(type,x,y);
 });
 document.querySelectorAll('.ngitem').forEach(b=>b.addEventListener('click',()=>{const d=b.closest('details');if(d)d.open=false}));
@@ -2522,14 +3344,45 @@ $('ngStop').onclick=stopOnBoard;
 $('plDevice').onfocus=()=>{plPrev=plDid()};
 $('plDevice').onchange=async()=>{
   if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?')){$('plDevice').value=plPrev;return}
-  plPrev=plDid();fillSources();await loadPlaylist();$('plStatus').textContent='';pollStatus();
+  plPrev=plDid();fillSources();await loadSlots(0);await loadPlaylist();$('plStatus').textContent='';pollStatus();
 };
+$('plSlot').onchange=async()=>{
+  if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?')){$('plSlot').value=String(plSlotId);return}
+  await selectSlot(Number($('plSlot').value));
+};
+$('plSlotNew').onclick=newSlot;$('plSlotSave').onclick=saveSlot;$('plSlotDel').onclick=deleteSlot;
+$('plSlotUp').onclick=()=>moveSlot(-1);$('plSlotDown').onclick=()=>moveSlot(1);
 $('plAutostart').onchange=async()=>{
   const d=devices.find(x=>String(x.id)===plDid());if(!d)return;
   const on=$('plAutostart').checked;
   try{await api(`/api/devices/${d.id}/autostart`,{method:'PUT',headers:JSONH,body:JSON.stringify({enabled:on})});d.autostart=on;$('plStatus').textContent=on?'Autostart attivato.':'Autostart disattivato.'}
   catch(e){$('plAutostart').checked=!on;$('plStatus').textContent='Errore: '+e.message}
 };
+// ── Pausa periodica ──
+let plPauseTimer=null;
+async function loadPlPause(){
+  const box=$('plPauseBox');if(!box)return;
+  const did=plDid();
+  const set=c=>{$('plPauseOn').checked=!!c.enabled;$('plPauseEvery').value=c.every;$('plPauseDur').value=c.duration;$('plPauseTol').value=c.tolerance;$('plPauseMode').value=c.mode;plPauseEnable(!!did)};
+  if(!did){set({enabled:false,every:600,duration:30,tolerance:30,mode:'blank'});plPauseEnable(false);return}
+  try{set(await api(`/api/devices/${did}/playlist/pause`))}catch(e){$('plStatus').textContent='Errore pausa periodica: '+e.message}
+}
+function plPauseEnable(on){['plPauseOn','plPauseEvery','plPauseDur','plPauseTol','plPauseMode'].forEach(id=>{$(id).disabled=!on});}
+function plPauseSave(){
+  clearTimeout(plPauseTimer);
+  plPauseTimer=setTimeout(async()=>{
+    const did=plDid();if(!did)return;
+    const num=(id,lo,hi,def)=>{const v=parseInt($(id).value,10);return Number.isFinite(v)?Math.max(lo,Math.min(hi,v)):def};
+    const every=num('plPauseEvery',5,86400,600);
+    const body={enabled:$('plPauseOn').checked,every,duration:num('plPauseDur',1,3600,30),tolerance:Math.min(num('plPauseTol',0,86400,30),every),mode:$('plPauseMode').value};
+    try{
+      const c=await api(`/api/devices/${did}/playlist/pause`,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
+      $('plPauseEvery').value=c.every;$('plPauseDur').value=c.duration;$('plPauseTol').value=c.tolerance;
+      $('plStatus').textContent=c.enabled?`Pausa periodica: ${c.duration}s ogni ${c.every}s (±${c.tolerance}s).`:'Pausa periodica disattivata.';
+    }catch(e){$('plStatus').textContent='Errore pausa periodica: '+e.message}
+  },400);
+}
+['plPauseOn','plPauseEvery','plPauseDur','plPauseTol','plPauseMode'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',plPauseSave)});
 $('plShuffle').onchange=async()=>{
   const d=devices.find(x=>String(x.id)===plDid());if(!d)return;
   const on=$('plShuffle').checked;
