@@ -814,5 +814,17 @@
   "Versione installata": "Installed version",
   "riceve in ingresso un qualsiasi nodo di disegno o modificatore (anche Grafo, Animazione o Bitmap), più grande del display, e ne mostra una finestra delle dimensioni dell'anteprima/board; con": "takes any drawing or modifier node (including Graph, Animation or Bitmap) larger than the display and shows a window the size of the preview/board; with",
   "la finestra può uscire dai bordi. Le coordinate": "the window can go past the edges. The",
-  "Libero": "Free"
+  "Libero": "Free",
+  "Poligono": "Polygon",
+  "Lati": "Sides",
+  "Rotazione (°)": "Rotation (°)",
+  "Poligono regolare da 3 a 10 lati": "Regular polygon with 3 to 10 sides",
+  "Poligono / Stella": "Polygon / Star",
+  "Forma": "Shape",
+  "Stella": "Star",
+  "Lati / punte": "Sides / points",
+  "Rientro stella (%)": "Star inner radius (%)",
+  "Poligono regolare o stella, da 3 a 10 lati o punte": "Regular polygon or star, 3 to 10 sides or points",
+  "Trascina per cambiare la larghezza · doppio clic: larghezza normale": "Drag to change the width · double-click: default width",
+  "Riduci o espandi il pannello": "Collapse or expand the panel"
 }

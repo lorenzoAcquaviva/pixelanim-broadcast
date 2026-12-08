@@ -295,6 +295,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo.
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
 - **⌖ Inquadra** mostra tutti i nodi.
+- Il pannello dell'**anteprima** a destra si allarga o si stringe trascinandone il bordo sinistro (doppio clic: larghezza normale); con **»** si riduce a una striscia per dare più spazio al grafo, con **«** si riapre.
 - Ogni nodo si può **comprimere** (▾/▸), **rinominare** (doppio clic sull'intestazione o ✎), **duplicare** (⧉) ed **eliminare** (✕). **Comprimi/Espandi** agisce su tutti i nodi.
 
 ### Collegamenti
@@ -316,6 +317,7 @@ Doppio clic su una porta per scollegarla. I collegamenti che creano **anelli** s
 | **Rettangolo** | X, Y, Largh., Alt., pieno, ripetizioni, colore |
 | **Gradiente** | X, Y, Largh., Alt., direzione, due colori, ripetizioni |
 | **Bitmap 8×8** | X, Y, scala (1–16), disegno 8×8, colore |
+| **Poligono / Stella** | Forma (poligono regolare o stella), X, Y (centro), raggio, lati o punte (3–10), rotazione in gradi, rientro della stella (raggio interno in % del raggio), pieno, colore; tutti tranne forma e colore sono collegabili (es. Tempo sulla rotazione per farlo girare) |
 | **Cerchio / Ellisse** | X, Y, raggio X, raggio Y (0 = cerchio), pieno, colore; i raggi sono collegabili |
 | **Testo** | testo (statico o collegato a un valore numerico), fisso/scorrevole, allineamento, X, Y, colore |
 | **Ora** | HH:MM, ore, minuti, secondi, HH:MM:SS o ore/minuti alternati; font 5×7 o 3×5; due punti lampeggianti; X, Y, colore |

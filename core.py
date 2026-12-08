@@ -669,7 +669,7 @@ GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TY
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_ALGO_BIND_PORTS = {"in1", "in2"}
 GRAPH_MATH_OPS = {"add", "sub", "mul", "div"}
-GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "subgraph", "animation", "algo", "viewport",
+GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "subgraph", "animation", "algo", "viewport",
                     "tr_from", "tr_to"}
 GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix"}
 # Nodi disponibili solo nei grafi di tipo "transition" (effetti tra un elemento del palinsesto e il successivo):
@@ -682,7 +682,7 @@ TRANSITION_MAX_FRAMES = 300
 GRAPH_OUT_TYPES = GRAPH_DRAW_TYPES.union(GRAPH_MOD_TYPES)
 GRAPH_NODE_TYPES = GRAPH_OUT_TYPES.union(GRAPH_VALUE_TYPES)
 GRAPH_TIME_MODES = {"linear", "pingpong", "sine", "once"}
-GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2"}
+GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2", "lati", "rot", "ri"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
 GRAPH_TEXT_BIND_PORTS = {"text"}
@@ -1569,6 +1569,62 @@ def _plot_line(canvas, x0, y0, x1, y1, color, width, height, thick=1):
             y0 += sy
 
 
+def _draw_polygon(canvas, cx, cy, r, sides, rot_deg, color, fill, width, height, inner_pct=0):
+    """Poligono regolare: `sides` vertici a distanza r dal centro; con rotazione 0 il primo vertice è in alto.
+    Con inner_pct > 0 è una stella a `sides` punte: tra una punta e l'altra c'è un vertice a r * inner_pct / 100.
+    Bordo con le linee di Bresenham (continuo); pieno = pixel con il centro dentro la figura, più il bordo."""
+    if r <= 0:
+        if 0 <= cx < width and 0 <= cy < height:
+            canvas[cy][cx] = color
+        return
+    base = math.radians(rot_deg) - math.pi / 2
+    if inner_pct > 0:
+        radii = [r if i % 2 == 0 else r * inner_pct / 100 for i in range(2 * sides)]
+    else:
+        radii = [r] * sides
+    n = len(radii)
+    pts = [(cx + radii[i] * math.cos(base + 2 * math.pi * i / n), cy + radii[i] * math.sin(base + 2 * math.pi * i / n))
+           for i in range(n)]
+    sides = n
+    if fill:
+        y0, y1 = max(0, int(math.floor(min(p[1] for p in pts)))), min(height - 1, int(math.ceil(max(p[1] for p in pts))))
+        for yy in range(y0, y1 + 1):
+            # intersezioni della riga con i lati (regola pari/dispari sui centri dei pixel)
+            xs = []
+            for i in range(sides):
+                (ax, ay), (bx, by) = pts[i], pts[(i + 1) % sides]
+                if (ay <= yy < by) or (by <= yy < ay):
+                    xs.append(ax + (yy - ay) * (bx - ax) / (by - ay))
+            xs.sort()
+            for a, b in zip(xs[0::2], xs[1::2]):
+                for xx in range(max(0, math.ceil(a)), min(width - 1, math.floor(b)) + 1):
+                    canvas[yy][xx] = color
+    for i in range(sides):
+        _plot_segment(canvas, pts[i], pts[(i + 1) % sides], color, width, height)
+
+
+def _plot_segment(canvas, a, b, color, width, height):
+    """Segmento tra due punti con coordinate non intere, un pixel per colonna (o riga) lungo l'asse principale.
+    Il risultato non dipende dal verso del segmento: le figure simmetriche restano simmetriche."""
+    (ax, ay), (bx, by) = a, b
+    if abs(bx - ax) >= abs(by - ay):
+        if ax > bx:
+            (ax, ay), (bx, by) = (bx, by), (ax, ay)
+        slope = (by - ay) / (bx - ax) if bx != ax else 0.0
+        for xx in range(int(round(ax)), int(round(bx)) + 1):
+            yy = int(round(ay + (xx - ax) * slope + 1e-9))
+            if 0 <= xx < width and 0 <= yy < height:
+                canvas[yy][xx] = color
+    else:
+        if ay > by:
+            (ax, ay), (bx, by) = (bx, by), (ax, ay)
+        slope = (bx - ax) / (by - ay)
+        for yy in range(int(round(ay)), int(round(by)) + 1):
+            xx = int(round(ax + (yy - ay) * slope + 1e-9))
+            if 0 <= xx < width and 0 <= yy < height:
+                canvas[yy][xx] = color
+
+
 def _draw_ellipse(canvas, cx, cy, rx, ry, color, fill, width, height):
     """Ellisse con raggi rx (orizzontale) e ry (verticale). Vuota: i pixel interni che hanno almeno un vicino
     esterno, così il bordo resta continuo anche con ellissi molto schiacciate."""
@@ -1669,6 +1725,12 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
                         px, py = x + xx * sc + dx, y + yy * sc + dy
                         if 0 <= px < width and 0 <= py < height:
                             canvas[py][px] = pixel_color
+    elif t == "polygon":
+        r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 4)
+        sides = _resolve(p, "lati", time_values, binds_for_node, 3, 10, 5)
+        rot = _resolve(p, "rot", time_values, binds_for_node, -3600, 3600, 0)
+        inner = _resolve(p, "ri", time_values, binds_for_node, 5, 95, 50) if p.get("forma") == "star" else 0
+        _draw_polygon(canvas, x, y, r, sides, rot, color, p.get("fill", False), width, height, inner)
     elif t == "circle":
         r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 4)
         ry = _resolve(p, "ry", time_values, binds_for_node, 0, 256, 0) if (p.get("ry") or binds_for_node.get("ry")) else 0

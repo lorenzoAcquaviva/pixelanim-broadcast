@@ -661,7 +661,7 @@ async function clearMessageQueue(){
 /* NODI */
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
-const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
+const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
 const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix'];
 const NG_VALUE_TYPES=['time','random','width','math','algo','external','progress'];
 const NG_CALC_TYPES=['width','math','algo'];   // valori calcolati dal backend, non in JS
@@ -672,6 +672,7 @@ const NG_TYPES={
   gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:true,def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
   bitmap:{title:'Bitmap 128x128',sel:[['modo','Colori',[['color','Colori della bitmap'],['mono','Monocromatico (colore del nodo)']]]],num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1,modo:'color'}},
   circle:{title:'Cerchio / Ellisse',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio X',0,256],['ry','Raggio Y (0 = uguale a X)',0,256]],bind:['x','y','r','ry'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,ry:0,fill:true,color:1}},
+  polygon:{title:'Poligono / Stella',sel:[['forma','Forma',[['poly','Poligono'],['star','Stella']]]],num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['lati','Lati / punte',3,10],['rot','Rotazione (°)',-3600,3600],['ri','Rientro stella (%)',5,95]],bind:['x','y','r','lati','rot','ri'],chk:[['fill','Pieno']],color:true,def:{forma:'poly',x:4,y:4,r:3,lati:5,rot:0,ri:50,fill:false,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
   time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0}},
@@ -1153,6 +1154,7 @@ function nodeSummaryBase(n){
   if (n.type === 'pixel')     return `Pixel (${p.x ?? 0},${p.y ?? 0})` + rng;
   if (n.type === 'line')      return `${L('Linea','Line')} (${p.x ?? 0},${p.y ?? 0})→(${p.x2 ?? 7},${p.y2 ?? 7})${Number(p.th) > 1 ? L(' sp.',' th.') + p.th : ''}` + rng;
   if (n.type === 'rect')      return `${L('Rettangolo','Rectangle')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
+  if (n.type === 'polygon')   return (p.forma === 'star' ? `${L('Stella','Star')} ${p.lati ?? 5} ${L('punte','points')} r=${p.r ?? 3}/${p.ri ?? 50}%` : `${L('Poligono','Polygon')} ${p.lati ?? 5} ${L('lati','sides')} r=${p.r ?? 3}`) + `${Number(p.rot) ? ` ${p.rot}°` : ''}${p.fill ? L(' pieno',' filled') : ''}` + rng;
   if (n.type === 'circle')    return ((Number(p.ry) > 0 && Number(p.ry) !== Number(p.r ?? 4)) ? `${L('Ellisse','Ellipse')} ${p.r ?? 4}×${p.ry}` : `${L('Cerchio','Circle')} r=${p.r ?? 4}`) + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
@@ -2475,7 +2477,8 @@ async function loadGraphPreview(){
     }else if(ngSecLoop){ clearInterval(ngSecLoop);ngSecLoop=null; }
   }catch(e){$('ngInfo').textContent='Anteprima non disponibile: '+e.message;if(algoEditId)setAlgoMsg('Anteprima non disponibile: '+e.message,true)}
 }
-function drawFrame(){ paintFrame($('ngPreview'),240); if(algoEditId) paintFrame($('algoPrev'),270); }
+function drawFrame(){ paintFrame($('ngPreview'),Math.max(160,($('ngPreviewPanel').clientWidth||268)-30));   // segue la larghezza del pannello
+  if(algoEditId) paintFrame($('algoPrev'),270); }
 function paintFrame(cv,maxPx){
   if(!ngFrames.length||!cv||!cv.getContext)return;
   const ctx=cv.getContext('2d');if(!ctx)return;
@@ -3272,6 +3275,41 @@ $('openSettings').onclick=()=>navigateTo('settings');
 $('backMain').onclick=()=>navigateTo('main');
 
 $('ngSelect').onchange=selectGraph;
+/* Pannello anteprima ridimensionabile (bordo sinistro) e riducibile a striscia; larghezza e stato restano tra le visite. */
+const NG_PV_W_KEY='pixelanim.ngPreviewWidth', NG_PV_COLLAPSED_KEY='pixelanim.ngPreviewCollapsed', NG_PV_DEFAULT=280;
+function setPreviewWidth(w,save=true){
+  w=Math.round(Math.max(200,Math.min(800,window.innerWidth*0.6,w)));
+  document.documentElement.style.setProperty('--ng-pv-w',w+'px');
+  if(save) localStorage.setItem(NG_PV_W_KEY,String(w));
+}
+function setPreviewCollapsed(on){
+  document.body.classList.toggle('ng-pv-collapsed',on);
+  $('ngPvToggle').textContent=on?'«':'»';
+  localStorage.setItem(NG_PV_COLLAPSED_KEY,on?'1':'0');
+}
+setPreviewWidth(Number(localStorage.getItem(NG_PV_W_KEY))||NG_PV_DEFAULT,false);
+setPreviewCollapsed(localStorage.getItem(NG_PV_COLLAPSED_KEY)==='1');
+$('ngPvToggle').onclick=()=>setPreviewCollapsed(!document.body.classList.contains('ng-pv-collapsed'));
+{
+  const handle=document.querySelector('#ngPreviewPanel .ng-pv-resize');
+  handle.addEventListener('dblclick',()=>setPreviewWidth(NG_PV_DEFAULT));
+  handle.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return;
+    e.preventDefault();
+    const sx=e.clientX, sw=$('ngPreviewPanel').getBoundingClientRect().width;
+    handle.classList.add('dragging');
+    const move=ev=>setPreviewWidth(sw+(sx-ev.clientX));   // il pannello sta a destra: trascinando a sinistra si allarga
+    const up=()=>{
+      handle.classList.remove('dragging');
+      document.removeEventListener('pointermove',move);
+      document.removeEventListener('pointerup',up);
+      document.removeEventListener('pointercancel',up);
+    };
+    document.addEventListener('pointermove',move);
+    document.addEventListener('pointerup',up);
+    document.addEventListener('pointercancel',up);
+  });
+}
 document.addEventListener('keydown',e=>{
   if($('nodesView').classList.contains('hidden')||!ng.graph||algoEditId)return;
   if(document.querySelector('.bm-focus-mode,.bm-import-modal'))return;
@@ -3300,7 +3338,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['line','rect','circle','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','polygon','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';

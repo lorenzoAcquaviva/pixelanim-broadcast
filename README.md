@@ -279,6 +279,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph.
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
 - **⌖ Frame all** displays all nodes.
+- The **preview** panel on the right can be widened or narrowed by dragging its left edge (double-click: default width); **»** collapses it to a thin strip to give the graph more room, **«** opens it again.
 - Each node can be **collapsed** (▾/▸), **renamed** (double-click its header or use ✎), **duplicated** (⧉) and **deleted** (✕). **Collapse/Expand** applies to all nodes.
 
 ### Connections
@@ -300,6 +301,7 @@ Double-click a port to disconnect it. Connections that create **loops** are reje
 | **Rectangle** | X, Y, width, height, filled, repetitions, colour |
 | **Gradient** | X, Y, width, height, direction, two colours, repetitions |
 | **8×8 Bitmap** | X, Y, scale (1–16), 8×8 drawing, colour |
+| **Polygon / Star** | Shape (regular polygon or star), X, Y (centre), radius, sides or points (3–10), rotation in degrees, star inner radius (% of the radius), filled, colour; all but shape and colour can be bound (e.g. Time on rotation to spin it) |
 | **Circle / Ellipse** | X, Y, radius X, radius Y (0 = circle), filled, colour; both radii can be bound |
 | **Text** | text (static or bound to a numeric value), static/scrolling, alignment, X, Y, colour |
 | **Time** | HH:MM, hours, minutes, seconds, HH:MM:SS or alternating hours/minutes; 5×7 or 3×5 font; blinking colon; X, Y, colour |

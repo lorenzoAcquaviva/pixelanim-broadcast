@@ -108,7 +108,7 @@ button:disabled{opacity:.5}
 .layer span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .layer button{padding:1px 6px;background:#394657;color:#fff;font-size:11px}
 
-#ngPreviewPanel{position:fixed;top:90px;right:16px;z-index:50;width:280px;max-height:calc(100vh - 106px);overflow:auto;background:#1a2330;border:1px solid #2d3a4b;border-radius:10px;padding:14px;box-shadow:0 6px 24px #000a;display:flex;flex-direction:column;gap:6px}
+#ngPreviewPanel{position:fixed;top:90px;right:16px;z-index:50;width:var(--ng-pv-w,280px);max-height:calc(100vh - 106px);overflow:auto;background:#1a2330;border:1px solid #2d3a4b;border-radius:10px;padding:14px;box-shadow:0 6px 24px #000a;display:flex;flex-direction:column;gap:6px}
 #ngPreviewPanel h3{font-size:11px;color:#91a0b4;margin:6px 0 2px;letter-spacing:1px;font-weight:700}
 #ngPreviewPanel label{margin:0 0 3px;font-size:11px}
 #ngPreviewPanel input,#ngPreviewPanel select{padding:6px 8px;font-size:12px}
@@ -120,7 +120,17 @@ button:disabled{opacity:.5}
 .pvRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media(max-width:1150px){#ngPreviewPanel{position:static;width:auto;max-height:none;margin:16px 0 0;box-shadow:none}}
 body.nodes-active main#nodesView{max-width:none}
-@media(min-width:1150px){body.nodes-active main#nodesView{padding-right:calc(280px + 38px)}}
+@media(min-width:1150px){body.nodes-active main#nodesView{padding-right:calc(var(--ng-pv-w,280px) + 38px)}}
+/* Pannello anteprima: bordo sinistro trascinabile e riduzione a striscia */
+.ng-pv-resize{position:absolute;left:0;top:0;bottom:0;width:7px;cursor:ew-resize;border-radius:10px 0 0 10px;z-index:2}
+.ng-pv-resize:hover,.ng-pv-resize.dragging{background:#39c98a55}
+.ng-pv-toggle{position:absolute;top:8px;right:8px;z-index:3;padding:2px 8px;font-size:13px;line-height:1.2;background:#222f40;color:#c9d4e3;border:1px solid #2d3a4b;border-radius:5px;cursor:pointer}
+.ng-pv-toggle:hover{background:#2a3a50}
+body.ng-pv-collapsed{--ng-pv-w:44px}
+body.ng-pv-collapsed #ngPreviewPanel{padding:8px 0;overflow:hidden;min-height:44px}
+body.ng-pv-collapsed #ngPreviewPanel>*:not(.ng-pv-toggle){display:none}
+body.ng-pv-collapsed .ng-pv-toggle{right:auto;left:50%;transform:translateX(-50%)}
+@media(max-width:1150px){.ng-pv-resize,.ng-pv-toggle{display:none}}
 
 .monitor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
 .monitor-card {
@@ -245,7 +255,7 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPalette .ngadd.ng-has-input .ng-node-label::before{content:'';position:absolute;left:-6px;top:8px;width:9px;height:12px;border:1px solid #999;border-radius:4px;background:#ddd}
 .ng-node-label{position:relative;display:flex;align-items:center;justify-content:center;flex:1;padding:0 7px;white-space:nowrap}
 #ngPalette .ng-node-pixel,#ngPalette .ng-node-line{--node-bg:#a9c0d2;--node-icon:#8da9c0}
-#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
+#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-polygon,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
 #ngPalette .ng-node-text,#ngPalette .ng-node-clock{--node-bg:#c6e7c8;--node-icon:#a4d2aa}
 #ngPalette .ng-node-subgraph,#ngPalette .ng-node-animation{--node-bg:#d7d7d7;--node-icon:#b9b9b9}
 #ngPalette .ng-node-algo,#ngPalette .ng-node-math{--node-bg:#d9c9e8;--node-icon:#b29bc9}

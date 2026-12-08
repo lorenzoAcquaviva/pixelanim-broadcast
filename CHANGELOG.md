@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.4.0] - 2026-12-08
+
+- Editor dei nodi: il pannello dell'anteprima si ridimensiona trascinandone il bordo e si può ridurre a una striscia; larghezza e stato vengono ricordati.
+- Nodi: nuovo generatore **Poligono / Stella**: poligono regolare o stella da 3 a 10 lati/punte, pieno o vuoto; raggio, lati, rotazione e rientro della stella sono collegabili.
+
 ## [0.3.0] - 2026-12-08
 
 - Versioni: ogni pubblicazione ha un numero di versione (versionamento semantico) e un tag `vX.Y.Z` su GitHub; la versione installata è mostrata accanto al titolo ed è disponibile in `GET /api/version`.

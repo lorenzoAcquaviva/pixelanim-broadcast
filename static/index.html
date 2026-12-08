@@ -214,6 +214,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
           <button type="button" class="ngadd ng-node-line" data-type="line" data-icon="╱" draggable="true">Linea</button>
           <button type="button" class="ngadd ng-node-rect" data-type="rect" data-icon="▰" draggable="true">Rettangolo</button>
           <button type="button" class="ngadd ng-node-circle" data-type="circle" data-icon="●" draggable="true" title="Cerchio o ellisse">Cerchio</button>
+          <button type="button" class="ngadd ng-node-polygon" data-type="polygon" data-icon="⬟" draggable="true" title="Poligono regolare o stella, da 3 a 10 lati o punte">Poligono</button>
           <button type="button" class="ngadd ng-node-gradient" data-type="gradient" data-icon="◒" draggable="true">Gradiente</button>
           <button type="button" class="ngadd ng-node-bitmap" data-type="bitmap" data-icon="▦" draggable="true">Bitmap</button>
           <button type="button" class="ngadd ng-node-text" data-type="text" data-icon="T" draggable="true">Testo</button>
@@ -272,6 +273,8 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 </p>
 </section>
 <aside id="ngPreviewPanel" class="hidden">
+<div class="ng-pv-resize" title="Trascina per cambiare la larghezza · doppio clic: larghezza normale"></div>
+<button id="ngPvToggle" type="button" class="ng-pv-toggle" title="Riduci o espandi il pannello">»</button>
 <h3>ANTEPRIMA</h3>
 <canvas id="ngPreview" width="192" height="192"></canvas>
 <div id="ngInfo" class="muted"></div>
