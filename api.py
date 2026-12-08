@@ -115,10 +115,23 @@ async def export_bitmap_gif(request: Request):
     return Response(gif, media_type="image/gif", headers={"Content-Disposition": 'attachment; filename="bitmap.gif"'})
 
 
+def app_version():
+    """Versione dell'installazione, dal file VERSION (aggiornato da publish-public.sh --version)."""
+    try:
+        return (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip() or "dev"
+    except OSError:
+        return "dev"
+
+
 @router.get("/", response_class=HTMLResponse)
 async def home():
     with open(BASE_DIR / "static" / "index.html", encoding="utf-8") as f:
-        return f.read()
+        return f.read().replace("__APP_VERSION__", app_version())
+
+
+@router.get("/api/version")
+async def version():
+    return {"version": app_version()}
 
 
 @router.get("/favicon.ico", include_in_schema=False)

@@ -21,7 +21,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Backend suddiviso in moduli
-COPY main.py api.py core.py database.py ./
+COPY main.py api.py core.py database.py VERSION ./
 
 # Frontend
 COPY static ./static

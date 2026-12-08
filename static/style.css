@@ -423,3 +423,5 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPickList .ng-pick-item.active{background:#2a3a50;border-color:#39c98a}
 #ngPickList .ng-pick-item.current .nm::before{content:'✓ ';color:#39c98a}
 #ngPickList .ng-pick-empty{color:#7f8ea3;font-size:12px;padding:6px 8px}
+/* Versione installata accanto al titolo */
+header .app-version{font-size:11px;letter-spacing:1px;color:#7f8ea3;font-weight:normal;margin-left:6px}

@@ -671,7 +671,7 @@ const NG_TYPES={
   rect:{title:'Rettangolo',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',0,256],['h','Alt.',0,256]],bind:['x','y','w','h'],rep:true,chk:[['fill','Pieno']],color:true,def:{x:0,y:0,w:4,h:4,fill:false,color:1,nx:1,ny:1,dx:4,dy:4}},
   gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:true,def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
   bitmap:{title:'Bitmap 128x128',sel:[['modo','Colori',[['color','Colori della bitmap'],['mono','Monocromatico (colore del nodo)']]]],num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1,modo:'color'}},
-  circle:{title:'Cerchio',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256]],bind:['x','y','r'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,fill:true,color:1}},
+  circle:{title:'Cerchio / Ellisse',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio X',0,256],['ry','Raggio Y (0 = uguale a X)',0,256]],bind:['x','y','r','ry'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,ry:0,fill:true,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
   time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0}},
@@ -1153,7 +1153,7 @@ function nodeSummaryBase(n){
   if (n.type === 'pixel')     return `Pixel (${p.x ?? 0},${p.y ?? 0})` + rng;
   if (n.type === 'line')      return `${L('Linea','Line')} (${p.x ?? 0},${p.y ?? 0})→(${p.x2 ?? 7},${p.y2 ?? 7})${Number(p.th) > 1 ? L(' sp.',' th.') + p.th : ''}` + rng;
   if (n.type === 'rect')      return `${L('Rettangolo','Rectangle')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
-  if (n.type === 'circle')    return `${L('Cerchio','Circle')} r=${p.r ?? 4}` + rng;
+  if (n.type === 'circle')    return ((Number(p.ry) > 0 && Number(p.ry) !== Number(p.r ?? 4)) ? `${L('Ellisse','Ellipse')} ${p.r ?? 4}×${p.ry}` : `${L('Cerchio','Circle')} r=${p.r ?? 4}`) + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
   if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
@@ -3314,7 +3314,7 @@ if(paletteFilter) paletteFilter.addEventListener('input',()=>{
   document.querySelectorAll('#ngPalette .ng-palette-group').forEach(group=>{
     let visible=0;
     group.querySelectorAll('.ngadd').forEach(btn=>{
-      const match=!q||btn.textContent.toLocaleLowerCase().includes(q)||btn.dataset.type.toLocaleLowerCase().includes(q);
+      const match=!q||btn.textContent.toLocaleLowerCase().includes(q)||btn.dataset.type.toLocaleLowerCase().includes(q)||(btn.title||'').toLocaleLowerCase().includes(q);
       btn.classList.toggle('filtered-out',!match);
       if(match)visible++;
     });

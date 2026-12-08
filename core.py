@@ -682,7 +682,7 @@ TRANSITION_MAX_FRAMES = 300
 GRAPH_OUT_TYPES = GRAPH_DRAW_TYPES.union(GRAPH_MOD_TYPES)
 GRAPH_NODE_TYPES = GRAPH_OUT_TYPES.union(GRAPH_VALUE_TYPES)
 GRAPH_TIME_MODES = {"linear", "pingpong", "sine", "once"}
-GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "x2", "y2"}
+GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
 GRAPH_TEXT_BIND_PORTS = {"text"}
@@ -1569,6 +1569,25 @@ def _plot_line(canvas, x0, y0, x1, y1, color, width, height, thick=1):
             y0 += sy
 
 
+def _draw_ellipse(canvas, cx, cy, rx, ry, color, fill, width, height):
+    """Ellisse con raggi rx (orizzontale) e ry (verticale). Vuota: i pixel interni che hanno almeno un vicino
+    esterno, così il bordo resta continuo anche con ellissi molto schiacciate."""
+    a2, b2 = (rx + 0.5) ** 2, (ry + 0.5) ** 2
+
+    def inside(xx, yy):
+        dx, dy = xx - cx, yy - cy
+        return dx * dx / a2 + dy * dy / b2 <= 1.0
+
+    y0, y1 = max(0, int(cy - ry) - 1), min(height, int(cy + ry) + 2)
+    x0, x1 = max(0, int(cx - rx) - 1), min(width, int(cx + rx) + 2)
+    for yy in range(y0, y1):
+        for xx in range(x0, x1):
+            if not inside(xx, yy):
+                continue
+            if fill or not (inside(xx - 1, yy) and inside(xx + 1, yy) and inside(xx, yy - 1) and inside(xx, yy + 1)):
+                canvas[yy][xx] = color
+
+
 def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_node):
     p = node.get("params") or {}
     t = node["type"]
@@ -1652,8 +1671,11 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
                             canvas[py][px] = pixel_color
     elif t == "circle":
         r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 4)
+        ry = _resolve(p, "ry", time_values, binds_for_node, 0, 256, 0) if (p.get("ry") or binds_for_node.get("ry")) else 0
         fill = p.get("fill", True)
-        if r <= 0:
+        if ry and ry != r:
+            _draw_ellipse(canvas, x, y, r, ry, color, fill, width, height)
+        elif r <= 0:
             if 0 <= x < width and 0 <= y < height:
                 canvas[y][x] = color
         else:

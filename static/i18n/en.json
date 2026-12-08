@@ -806,5 +806,13 @@
   "destra": "right",
   "alto": "top",
   "basso": "bottom",
-  "centro": "center"
+  "centro": "center",
+  "Cerchio / Ellisse": "Circle / Ellipse",
+  "Raggio X": "Radius X",
+  "Raggio Y (0 = uguale a X)": "Radius Y (0 = same as X)",
+  "Cerchio o ellisse": "Circle or ellipse",
+  "Versione installata": "Installed version",
+  "riceve in ingresso un qualsiasi nodo di disegno o modificatore (anche Grafo, Animazione o Bitmap), più grande del display, e ne mostra una finestra delle dimensioni dell'anteprima/board; con": "takes any drawing or modifier node (including Graph, Animation or Bitmap) larger than the display and shows a window the size of the preview/board; with",
+  "la finestra può uscire dai bordi. Le coordinate": "the window can go past the edges. The",
+  "Libero": "Free"
 }

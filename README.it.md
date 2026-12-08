@@ -54,6 +54,7 @@ Dipendenze Python: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `tzd
 ├── api.py               # endpoint REST
 ├── core.py              # renderer, grafi e gestione palinsesti
 ├── database.py          # accesso al database SQLite
+├── VERSION              # versione installata (vedi CHANGELOG.md)
 ├── static/
 │   ├── index.html       # interfaccia web
 │   ├── app.js           # logica frontend
@@ -315,7 +316,7 @@ Doppio clic su una porta per scollegarla. I collegamenti che creano **anelli** s
 | **Rettangolo** | X, Y, Largh., Alt., pieno, ripetizioni, colore |
 | **Gradiente** | X, Y, Largh., Alt., direzione, due colori, ripetizioni |
 | **Bitmap 8×8** | X, Y, scala (1–16), disegno 8×8, colore |
-| **Cerchio** | X, Y, raggio, pieno, colore |
+| **Cerchio / Ellisse** | X, Y, raggio X, raggio Y (0 = cerchio), pieno, colore; i raggi sono collegabili |
 | **Testo** | testo (statico o collegato a un valore numerico), fisso/scorrevole, allineamento, X, Y, colore |
 | **Ora** | HH:MM, ore, minuti, secondi, HH:MM:SS o ore/minuti alternati; font 5×7 o 3×5; due punti lampeggianti; X, Y, colore |
 | **Grafo** | Incorpora un **altro grafo salvato** (vedi sotto): grafo, dimensione, X, Y, colori o monocromatico |
@@ -455,6 +456,7 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 | Metodo | Percorso | Descrizione |
 |---|---|---|
+| GET | `/api/version` | Versione installata (la stessa mostrata accanto al titolo) |
 | GET | `/api/animations` | Elenco animazioni (da PixelAnim) |
 | GET | `/api/animations/{id}/frames` | Frame di un'animazione |
 | GET / PUT | `/api/settings` | Palette a 16 colori |

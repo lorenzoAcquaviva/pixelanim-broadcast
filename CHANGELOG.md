@@ -1,14 +1,20 @@
 # Changelog
 
 Modifiche rilevanti delle versioni pubblicate su GitHub.
-Le voci in **[Unreleased]** verranno pubblicate con il prossimo aggiornamento: `scripts/publish-public.sh --push` rinomina la sezione con la data di pubblicazione.
+Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
-## [2026-12-08]
+## [0.3.0] - 2026-12-08
+
+- Versioni: ogni pubblicazione ha un numero di versione (versionamento semantico) e un tag `vX.Y.Z` su GitHub; la versione installata è mostrata accanto al titolo ed è disponibile in `GET /api/version`.
+- Editor dei nodi: il testo di aiuto descrive il Viewport attuale (qualunque sorgente, opzione Libero).
+- Nodo Cerchio: ora disegna anche **ellissi**, con un secondo raggio verticale (Raggio Y, collegabile; 0 = cerchio come prima).
+
+## [0.2.1] - 2026-12-08
 
 - Interfaccia in inglese: tradotti anche i segnaposto e i suggerimenti dei campi di testo (es. «Filtra nodi»); screenshot inglesi del README aggiornati.
 - Interfaccia in inglese: tradotti i testi rimasti in italiano: parametri e titoli dei nodi, nodi e modelli delle transizioni, fasce orarie, pausa periodica, editor bitmap, statistiche, messaggi di stato e finestre di conferma.
 
-## [2026-12-07]
+## [0.2.0] - 2026-12-07
 
 - Nodo Tempo: nuova modalità **Una volta** con **ritardo**: il valore va da min a max in un periodo e poi resta fermo, per costruire movimenti in sequenza (es. prima su Y, poi su X). Il ciclo del grafo si allunga di conseguenza, anche quando il nodo è collegato attraverso Matematica.
 - README: aggiunti gli screenshot dell'editor a nodi e del palinsesto (in italiano e in inglese).
@@ -29,7 +35,7 @@ Le voci in **[Unreleased]** verranno pubblicate con il prossimo aggiornamento: `
 - Interfaccia in inglese: i riepiloghi dei nodi nel nodo Uscita sono tradotti.
 - Export pubblico: `compose.yml` e `.env.example` includono `PLAYLIST_API_TOKEN`; aggiunto `compose.local.example.yml`.
 
-## [2026-11-26]
+## [0.1.0] - 2026-11-26
 
 - Bitmap: zoom (rotella sul punto, pulsanti −/+, tasti +/−/0, fino a 32×) e spostamento della vista (strumento ✋, tasto centrale/destro o Spazio+trascina); l'area di disegno a schermo intero ora occupa tutto lo spazio disponibile e viene ridisegnata nitida alla risoluzione dello schermo.
 - Bitmap: esportazione GIF animata (pulsante «⇩ GIF») con tutti i frame, durate per frame, loop infinito e ingrandimento a scelta; i punti spenti sono neri.

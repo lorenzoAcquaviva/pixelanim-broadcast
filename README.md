@@ -55,6 +55,7 @@ Python dependencies: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `t
 ├── api.py               # REST endpoints
 ├── core.py              # renderer, graphs and playlist management
 ├── database.py          # SQLite database access
+├── VERSION              # installed version (see CHANGELOG.md)
 ├── static/
 │   ├── index.html       # web interface
 │   ├── app.js           # frontend logic
@@ -299,7 +300,7 @@ Double-click a port to disconnect it. Connections that create **loops** are reje
 | **Rectangle** | X, Y, width, height, filled, repetitions, colour |
 | **Gradient** | X, Y, width, height, direction, two colours, repetitions |
 | **8×8 Bitmap** | X, Y, scale (1–16), 8×8 drawing, colour |
-| **Circle** | X, Y, radius, filled, colour |
+| **Circle / Ellipse** | X, Y, radius X, radius Y (0 = circle), filled, colour; both radii can be bound |
 | **Text** | text (static or bound to a numeric value), static/scrolling, alignment, X, Y, colour |
 | **Time** | HH:MM, hours, minutes, seconds, HH:MM:SS or alternating hours/minutes; 5×7 or 3×5 font; blinking colon; X, Y, colour |
 | **Graph** | Embeds **another saved graph** (see below): graph, size, X, Y, colours or monochrome |
@@ -440,6 +441,7 @@ FastAPI's interactive documentation is available at `/docs`.
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/api/version` | Installed version (the same shown next to the title) |
 | GET | `/api/animations` | Animation list (from PixelAnim) |
 | GET | `/api/animations/{id}/frames` | Frames for an animation |
 | GET / PUT | `/api/settings` | 16-colour palette |
