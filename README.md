@@ -205,12 +205,13 @@ From the main page you can also play a PixelAnim animation directly on a board (
 - Address: an IP address **or** hostname (e.g. `ledboard.local`).
 - Colour: colour boards use the **16-colour palette** (editable in Settings); monochrome boards use a single colour plus brightness.
 - 180° rotation: for boards mounted upside down.
+- Icon: one of 12 built-in icons (matrix, home, living room, bedroom, kitchen, office, shop window, garden, kids' room, heart, music, clock) or your own PNG, scaled down to 64×64. Changing only the name or icon does not interrupt streaming.
 
 Default palette: `#000000 #ff6b2b #ff2d2d #ffd21f #39ff14 #00e5c8 #2f8bff #3a3aff #a855f7 #ff3aa8 #ffffff #ff9d2e #9dff2e #8a5a2b #7a7a7a #1d4d2b`.
 
 ### Playlist
 
-Each board has its own playlist (up to **100 items**), played in a loop.
+Each board has its own playlist (up to **100 items**), played in a loop. Pick the board with the **buttons** at the top (icon, name, size); a green dot marks boards that are on air, and the **▶ Start / ■ Stop** control under each button starts or stops that board's playlist without selecting it (for the selected board, unsaved changes are saved first).
 
 <img src="docs/screenshots/en/palinsesto.png" width="720" alt="Playlist of the NEON board">
 
@@ -225,6 +226,8 @@ Available item types:
 | **Graph** | A saved node graph |
 
 Common parameters: duration (1 s – 24 h), FPS (1–30), colour, brightness (1–100), rotation, palette usage, automatic duration based on content, and the **Enabled** flag to temporarily skip an item without deleting it.
+
+The **Solo** button is for a quick test: the rows in Solo (more than one is fine, unsaved changes included) go on air right away, looping on the board with their transitions, in place of the playlist. Nothing is saved: removing every Solo, switching board or section, or reloading the page ends the test and the board goes back to how it was (if the playlist was on air it restarts, otherwise the board stays stopped). If the page closes without notice, the test expires by itself after 15 seconds. **▶ Start** and **■ Stop** end the test.
 
 **Pause modes:**
 
@@ -337,7 +340,7 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 
 | Node | Effect |
 |---|---|
-| **Repeats** | Replicates the input on a grid, with starting colour and colour step |
+| **Repeats** | Replicates the input on a grid, with starting colour and colour step. Copies also include the parts of the input beyond the display edge (for drawing nodes, Graph, Animation and Algorithmic; a modifier input arrives already cropped) |
 | **Combine** | Union, subtraction, intersection or XOR of two inputs (A and B) |
 | **Colourize** | Changes colour |
 | **Move** | Continuous or bouncing movement, with speed and period per axis |

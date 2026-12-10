@@ -1644,12 +1644,17 @@ def _draw_ellipse(canvas, cx, cy, rx, ry, color, fill, width, height):
                 canvas[yy][xx] = color
 
 
-def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_node):
+def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_node, ox=0, oy=0):
+    """Disegna il nodo su `canvas`. Con ox/oy il canvas è più grande del display: il punto (0,0) del display
+    sta in (ox, oy) e i limiti sono le dimensioni del canvas. L'impaginazione (allineamento, scorrimento del testo,
+    Y predefinita) resta calcolata sul display width × height."""
     p = node.get("params") or {}
     t = node["type"]
     color = _cid(p.get("color"), 1)
-    x = _resolve(p, "x", time_values, binds_for_node, -256, 256, 0)
-    y = _resolve(p, "y", time_values, binds_for_node, -256, 256, _default_y0(height))
+    lw, lh = width, height                                   # display: per l'impaginazione
+    width, height = len(canvas[0]) if canvas else 0, len(canvas)   # canvas: per i limiti
+    x = _resolve(p, "x", time_values, binds_for_node, -256, 256, 0) + ox
+    y = _resolve(p, "y", time_values, binds_for_node, -256, 256, _default_y0(lh)) + oy
 
     if t == "pixel":
         nx, ny = _pi(p, "nx", 1, 32, 1), _pi(p, "ny", 1, 32, 1)
@@ -1660,8 +1665,8 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
                 if 0 <= px < width and 0 <= py < height:
                     canvas[py][px] = color
     elif t == "line":
-        x2 = _resolve(p, "x2", time_values, binds_for_node, -256, 256, 7)
-        y2 = _resolve(p, "y2", time_values, binds_for_node, -256, 256, 7)
+        x2 = _resolve(p, "x2", time_values, binds_for_node, -256, 256, 7) + ox
+        y2 = _resolve(p, "y2", time_values, binds_for_node, -256, 256, 7) + oy
         thick = _pi(p, "th", 1, 16, 1)
         nx, ny = _pi(p, "nx", 1, 32, 1), _pi(p, "ny", 1, 32, 1)
         ddx, ddy = _pi(p, "dx", -256, 256, 4), _pi(p, "dy", -256, 256, 4)
@@ -1761,13 +1766,13 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
             text_value = str(int(text_value)) if text_value.is_integer() else str(round(text_value, 2))
         cols = text_columns(str(text_value)[:120])
         if p.get("mode") == "scroll":
-            x0 = width - (k % (len(cols) + width))
+            x0 = lw - (k % (len(cols) + lw)) + ox
         else:
-            x0 = _anchor_x(len(cols), width, x, p.get("align", "left"))
+            x0 = _anchor_x(len(cols), lw, x - ox, p.get("align", "left")) + ox
         _draw_cols(canvas, cols, x0, y, color, width, height)
     elif t == "clock":
-        cols = _clock_cols(p, k, fps, now, width)
-        _draw_cols(canvas, cols, _anchor_x(len(cols), width, x, p.get("align", "center")), y, color, width, height)
+        cols = _clock_cols(p, k, fps, now, lw)
+        _draw_cols(canvas, cols, _anchor_x(len(cols), lw, x - ox, p.get("align", "center")) + ox, y, color, width, height)
 
 
 def _tri(x, period):
@@ -1903,12 +1908,12 @@ def eval_node_matrix(node_id, k, ctx):
         ctx["busy"].discard(node_id)
 
 
-def _blit(matrix, frame, n, ctx, src="sub"):
+def _blit(matrix, frame, n, ctx, src="sub", ox=0, oy=0):
     p, rb = n.get("params") or {}, ctx["binds"].get(n["id"], {})
-    x = _resolve(p, "x", ctx["time_values"], rb, -256, 256, 0)
-    y = _resolve(p, "y", ctx["time_values"], rb, -256, 256, 0)
+    x = _resolve(p, "x", ctx["time_values"], rb, -256, 256, 0) + ox
+    y = _resolve(p, "y", ctx["time_values"], rb, -256, 256, 0) + oy
     mono, col = p.get("modo") == "mono", _cid(p.get("color"), 1)
-    width, height = ctx["width"], ctx["height"]
+    width, height = (len(matrix[0]) if matrix else 0), len(matrix)
     for sy, row in enumerate(frame):
         py = y + sy
         if not 0 <= py < height:
@@ -1970,6 +1975,43 @@ def _draw_animation(matrix, n, k, ctx):
     frame = _anim_frame(n, k, ctx)
     if frame:
         _blit(matrix, frame, n, ctx, "anim")
+
+
+_PADDABLE_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon"}
+
+
+def _eval_padded(node_id, k, ctx, ox, oy, cw, ch):
+    """Disegna il nodo su una tela cw × ch con l'origine del display in (ox, oy), così restano anche i pixel
+    fuori dal bordo (serve al nodo Ripetizioni). Vale per i nodi di disegno e per Grafo/Animazione/Algoritmo;
+    per gli altri (modificatori, Viewport...) restituisce None e si usa la matrice normale, ritagliata al display."""
+    n = ctx["nodes"].get(node_id) if node_id else None
+    if not n or (cw, ch) == (ctx["width"], ctx["height"]) or node_id in ctx["busy"]:
+        return None
+    t = n.get("type")
+    if t not in _PADDABLE_DRAW_TYPES and t not in ("subgraph", "animation", "algo"):
+        return None
+    cache_key = (node_id, k, "pad", ox, oy, cw, ch)
+    if cache_key in ctx["cache"]:
+        return ctx["cache"][cache_key]
+    matrix = [[0] * cw for _ in range(ch)]
+    if _node_active_at(n, k / max(1, ctx["fps"])):
+        if t == "subgraph":
+            frames = ctx["sub_frames"].get(node_id)
+            if frames:
+                _blit(matrix, frames[k % len(frames)], n, ctx, "sub", ox, oy)
+        elif t == "animation":
+            frame = _anim_frame(n, k, ctx)
+            if frame:
+                _blit(matrix, frame, n, ctx, "anim", ox, oy)
+        elif t == "algo":
+            frame = ctx["algo_mat"].get(node_id)
+            if frame:
+                _blit(matrix, frame, n, ctx, "algo", ox, oy)
+        else:
+            _draw_node(matrix, n, k, ctx["width"], ctx["height"], ctx["fps"], ctx["now"],
+                       ctx["time_values"], ctx["binds"].get(node_id, {}), ox, oy)
+    ctx["cache"][cache_key] = matrix
+    return matrix
 
 
 # ─── Nodo algoritmico: script Python eseguito in sandbox ─────────────────────
@@ -2387,7 +2429,6 @@ def _eval_node_matrix(node_id, k, ctx):
         return ctx["inputs"].get(key, {}).get(node_id)
 
     if t == "repeat":
-        inner_mat = eval_node_matrix(get_in("repeat"), k, ctx)
         rb = ctx["binds"].get(n["id"], {})
         x = _resolve(p, "x", ctx["time_values"], rb, -256, 256, 0)
         y = _resolve(p, "y", ctx["time_values"], rb, -256, 256, 0)
@@ -2397,13 +2438,23 @@ def _eval_node_matrix(node_id, k, ctx):
         dy = _resolve(p, "dy", ctx["time_values"], rb, -256, 256, 8)
         mode = p.get("color_mode", "override")
         cstart, cstep = _pi(p, "color_start", 0, 15, 1), _pi(p, "color_step", -15, 15, 1)
+        # Le copie spostate portano sul display anche parti della sorgente fuori dal bordo:
+        # la sorgente si disegna su una tela allargata (ml/mt a sinistra/in alto, mr/mb a destra/in basso).
+        txs = [x + i * dx for i in range(nx)]
+        tys = [y + j * dy for j in range(ny)]
+        ml, mr = min(256, max(0, max(txs))), min(256, max(0, -min(txs)))
+        mt, mb = min(256, max(0, max(tys))), min(256, max(0, -min(tys)))
+        inner_mat = _eval_padded(get_in("repeat"), k, ctx, ml, mt, width + ml + mr, height + mt + mb)
+        if inner_mat is None:                                    # sorgente non allargabile: ritagliata al display
+            inner_mat, ml, mt = eval_node_matrix(get_in("repeat"), k, ctx), 0, 0
+        ih, iw = len(inner_mat), (len(inner_mat[0]) if inner_mat else 0)
         for j in range(ny):
             for i in range(nx):
                 idx = j * nx + i
                 target = _gid((cstart + cstep * idx) % 16) if mode == "override" else None
-                tx, ty = x + i * dx, y + j * dy
-                for yy in range(height):
-                    for xx in range(width):
+                tx, ty = x + i * dx - ml, y + j * dy - mt
+                for yy in range(max(0, -ty), min(ih, height - ty)):
+                    for xx in range(max(0, -tx), min(iw, width - tx)):
                         v = inner_mat[yy][xx]
                         if not v:
                             continue
@@ -3849,6 +3900,7 @@ async def activate_api_playlist(data):
         if not row["api_key"]:
             raise PlayError(f"La board {did} non ha una chiave API configurata", 400)
     for did in data["boards"]:
+        await end_test_run(did)              # un palinsesto API chiude il test Solo (e ripristina il ciclico)
         queue = api_board_queues.setdefault(did, [])
         if any(x["id"] == data["id"] for x in queue):
             already.append(did)
@@ -3868,6 +3920,9 @@ async def activate_api_playlist(data):
 
 
 async def stop_device(key):
+    tr = test_runs.pop(key, None)            # un avvio/arresto normale chiude anche il test Solo, senza ripristino
+    if tr is not None and tr.get("watch") is not None and tr["watch"] is not asyncio.current_task():
+        tr["watch"].cancel()
     api_worker = api_board_workers.pop(key, None)
     if api_worker is not None:
         api_worker.cancel()
@@ -3888,11 +3943,82 @@ async def stop_device(key):
     _mark_running(key, False)
 
 
+# ─── Test "Solo" del palinsesto ──────────────────────────────────────────────
+# Prova momentanea dall'editor: manda in onda in ciclo solo gli elementi scelti (anche non salvati),
+# senza scrivere niente nel database. La pagina lo conferma di continuo (PUT .../playlist/test):
+# se smette (pagina chiusa o ricaricata) il test scade dopo TEST_RUN_TTL secondi.
+# Alla fine la board torna com'era: se il palinsesto era in onda riparte, altrimenti resta ferma.
+TEST_RUN_TTL = 15.0
+test_runs = {}   # device_id -> {"items_key", "expires", "restore": (era_in_onda, override, once), "watch"}
+
+
+async def _cancel_runner(device_id):
+    task = runners.pop(device_id, None)
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    link = links.pop(device_id, None)
+    if link is not None:
+        await link.close()
+    runner_progress.pop(device_id, None)
+
+
+async def start_or_ping_test_run(device_id, items):
+    """Avvia il test Solo, oppure lo tiene vivo; se gli elementi sono cambiati riparte con quelli nuovi."""
+    key = json.dumps(items, sort_keys=True)
+    tr = test_runs.get(device_id)
+    if tr is None:
+        worker = api_board_workers.get(device_id)
+        if worker is not None and not worker.done():
+            raise PlayError("La board sta trasmettendo un palinsesto API: riprova quando è finito", 409)
+        ctx = runner_context.get(device_id, {})
+        tr = {"items_key": None,
+              "restore": (runner_alive(device_id), ctx.get("override"), bool(ctx.get("once", False)))}
+        await _cancel_runner(device_id)
+        test_runs[device_id] = tr
+        tr["watch"] = asyncio.create_task(_test_run_watchdog(device_id))
+        log.info(f"[solo] device={device_id} test avviato ({len(items)} elementi)")
+    tr["expires"] = time.monotonic() + TEST_RUN_TTL
+    if tr["items_key"] != key or not runner_alive(device_id):
+        await _cancel_runner(device_id)
+        runners[device_id] = asyncio.create_task(playlist_runner(device_id, override=items))
+        tr["items_key"] = key
+
+
+async def end_test_run(device_id, restore=True):
+    tr = test_runs.pop(device_id, None)
+    if tr is None:
+        return False
+    watch = tr.get("watch")
+    if watch is not None and watch is not asyncio.current_task():
+        watch.cancel()
+    await _cancel_runner(device_id)
+    runner_status.pop(device_id, None)
+    runner_context.pop(device_id, None)
+    was_running, override, once = tr["restore"]
+    log.info(f"[solo] device={device_id} test finito" + (" (ripristino palinsesto)" if was_running and restore else ""))
+    if restore and was_running and get_device(device_id) is not None:
+        runners[device_id] = asyncio.create_task(playlist_runner(device_id, override=override, once=once))
+    return True
+
+
+async def _test_run_watchdog(device_id):
+    while True:
+        await asyncio.sleep(1.0)
+        tr = test_runs.get(device_id)
+        if tr is None:
+            return
+        if time.monotonic() > tr["expires"]:
+            log.info(f"[solo] device={device_id} test scaduto (pagina chiusa?)")
+            await end_test_run(device_id)
+            return
+
+
 async def stop_all():
     for task in list(message_tasks.values()):
         task.cancel()
     await asyncio.gather(*message_tasks.values(), return_exceptions=True)
-    for key in set(runners) | set(links) | set(api_board_workers):
+    for key in set(runners) | set(links) | set(api_board_workers) | set(test_runs):
         await stop_device(key)
 
 

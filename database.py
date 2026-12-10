@@ -41,7 +41,8 @@ def init_devices_db():
                           ("rotate", "INTEGER NOT NULL DEFAULT 0"),
                           ("autostart", "INTEGER NOT NULL DEFAULT 0"),
                           ("shuffle", "INTEGER NOT NULL DEFAULT 0"),
-                          ("text_fps", "INTEGER NOT NULL DEFAULT 10")):
+                          ("text_fps", "INTEGER NOT NULL DEFAULT 10"),
+                          ("icon", "TEXT NOT NULL DEFAULT ''")):
             if name not in cols:
                 db.execute(f"ALTER TABLE devices ADD COLUMN {name} {ddl}")
 
@@ -111,7 +112,8 @@ def public_device(row):
             "color": bool(row["color"]), "rotate": bool(row["rotate"]),
             "autostart": bool(row["autostart"]),
             "shuffle": bool(row["shuffle"]) if "shuffle" in row.keys() else False,
-            "text_fps": row["text_fps"]}
+            "text_fps": row["text_fps"],
+            "icon": (row["icon"] if "icon" in row.keys() else "") or ""}
 
 
 def autostart_devices():

@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.5.0] - 2026-12-10
+
+- Palinsesto: la board si sceglie con pulsanti grandi (icona, nome, dimensione, pallino verde se in onda) al posto del menu a tendina; ogni pulsante ha un comando **▶ Avvia / ■ Ferma** per accendere o spegnere il palinsesto di quella board senza selezionarla.
+- Board: nelle impostazioni si sceglie un'icona tra 12 predefinite oppure si carica un PNG proprio (ridotto a 64×64). Migrazione DB automatica. Cambiare solo nome o icona non ferma più la trasmissione.
+- Palinsesto: **Solo** è ora un test momentaneo che non salva niente nel database. Si può mettere in Solo più di una riga: vanno in onda in ciclo solo quelle, con le transizioni, anche con modifiche non salvate. Il test finisce togliendo i Solo, cambiando board o sezione o ricaricando la pagina, e la board torna com'era. Prima il Solo modificava il flag Attivo delle righe e a volte, dopo un salvataggio, restava attiva solo una riga.
+- Nodo Ripetizioni: le copie non vengono più troncate quando l'ingresso esce dal bordo del display (per esempio una figura che passa oltre il bordo sinistro).
+
 ## [0.4.0] - 2026-12-08
 
 - Editor dei nodi: il pannello dell'anteprima si ridimensiona trascinandone il bordo e si può ridurre a una striscia; larghezza e stato vengono ricordati.

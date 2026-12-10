@@ -273,6 +273,18 @@ class DeviceRequest(BaseModel):
     color: bool = False
     rotate: bool = False
     text_fps: int = Field(default=10, ge=1, le=30)
+    # Icona mostrata nel palinsesto: nome di un'icona predefinita oppure PNG come data URL.
+    icon: str = Field(default="", max_length=200_000)
+
+
+DEVICE_ICON_RE = re.compile(r"^(|[a-z][a-z0-9_-]{0,30}|data:image/png;base64,[A-Za-z0-9+/=]+)$")
+
+
+def checked_icon(icon: str) -> str:
+    icon = (icon or "").strip()
+    if not DEVICE_ICON_RE.match(icon):
+        raise HTTPException(400, "Icona non valida: scegli un'icona predefinita o un file PNG")
+    return icon
 
 
 @router.get("/api/devices")
@@ -288,13 +300,14 @@ async def create_device(req: DeviceRequest):
     if not name:
         raise HTTPException(400, "Inserisci un nome")
     host = checked_host(req.host)
+    icon = checked_icon(req.icon)
     if not req.api_key.strip():
         raise HTTPException(400, "Inserisci la chiave noise_psk")
     with device_db() as db:
-        cur = db.execute("INSERT INTO devices(name,host,port,api_key,width,height,color,rotate,text_fps) "
-                         "VALUES(?,?,?,?,?,?,?,?,?)",
+        cur = db.execute("INSERT INTO devices(name,host,port,api_key,width,height,color,rotate,text_fps,icon) "
+                         "VALUES(?,?,?,?,?,?,?,?,?,?)",
                          (name, host, req.port, req.api_key.strip(), req.width, req.height,
-                          int(req.color), int(req.rotate), req.text_fps))
+                          int(req.color), int(req.rotate), req.text_fps, icon))
         db.commit()
         row = db.execute("SELECT * FROM devices WHERE id=?", (cur.lastrowid,)).fetchone()
     return public_device(row)
@@ -306,6 +319,7 @@ async def update_device(device_id: int, req: DeviceRequest):
     if not name:
         raise HTTPException(400, "Inserisci un nome")
     host = checked_host(req.host)
+    icon = checked_icon(req.icon)
     with device_db() as db:
         old = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
         if old is None:
@@ -313,13 +327,15 @@ async def update_device(device_id: int, req: DeviceRequest):
         key = req.api_key.strip() or old["api_key"]
         if not key:
             raise HTTPException(400, "Inserisci la chiave noise_psk")
-        db.execute("UPDATE devices SET name=?,host=?,port=?,api_key=?,width=?,height=?,color=?,rotate=?,text_fps=? "
+        db.execute("UPDATE devices SET name=?,host=?,port=?,api_key=?,width=?,height=?,color=?,rotate=?,text_fps=?,icon=? "
                    "WHERE id=?",
                    (name, host, req.port, key, req.width, req.height,
-                    int(req.color), int(req.rotate), req.text_fps, device_id))
+                    int(req.color), int(req.rotate), req.text_fps, icon, device_id))
         db.commit()
         row = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
-    await stop_device(device_id)
+    # Se cambiano solo nome o icona la board continua a trasmettere.
+    if any(old[k] != row[k] for k in ("host", "port", "api_key", "width", "height", "color", "rotate", "text_fps")):
+        await stop_device(device_id)
     return public_device(row)
 
 
@@ -566,6 +582,29 @@ async def stop_playlist(device_id: int):
     return {"ok": True}
 
 
+# Test "Solo": prova momentanea di alcuni elementi, non salvata. La pagina ripete il PUT ogni pochi
+# secondi finché il test è attivo; senza conferme il test scade e la board torna com'era.
+@router.put("/api/devices/{device_id}/playlist/test")
+async def put_playlist_test(device_id: int, req: PlaylistRequest):
+    device = require_device(device_id)
+    if not device["api_key"]:
+        raise HTTPException(400, "Manca la chiave noise_psk")
+    items = [{**i.model_dump(), "enabled": True} for i in req.items]
+    if not items:
+        raise HTTPException(400, "Nessun elemento in Solo")
+    try:
+        await core_runtime.start_or_ping_test_run(device_id, items)
+    except PlayError as exc:
+        raise HTTPException(exc.status, exc.msg)
+    return {"ok": True, "expires_in": TEST_RUN_TTL}
+
+
+# POST (non DELETE) perché lo usa anche navigator.sendBeacon alla chiusura della pagina.
+@router.post("/api/devices/{device_id}/playlist/test/stop")
+async def stop_playlist_test(device_id: int):
+    return {"ok": True, "stopped": await core_runtime.end_test_run(device_id)}
+
+
 @router.get("/api/playlists/status")
 async def playlists_status():
     out = {}
@@ -583,6 +622,9 @@ async def playlists_status():
                         "suspended": x.get("resume") is not None}
                        for x in api_board_queues.get(did, [])],
         }
+    for did in test_runs:
+        entry = out.setdefault(str(did), {"running": False, "index": None, "total": 0, "error": None})
+        entry["test"] = True
     return out
 
 

@@ -22,7 +22,7 @@ async function navigateTo(name){
   const onSettings = !$('settingsView').classList.contains('hidden');
   if(onPlaylist && name!=='playlist'){
     if(plDirty&&!confirm('Hai modifiche non salvate al palinsesto: verranno perse. Continuare?'))return false;
-    plDirty=false;
+    plDirty=false;plSoloClear();
     if(plPollTimer){clearInterval(plPollTimer);plPollTimer=null}
   }
   if(onApiPlaylists && name!=='api-playlists'){
@@ -59,6 +59,65 @@ function updateInfo(){
 }
 
 /* BOARD */
+// Icone predefinite delle board (SVG 24×24 a tratto). Una board può usare
+// invece un PNG caricato dalle impostazioni, salvato come data URL.
+const BOARD_ICONS=[
+  ['matrix','Matrice LED','<rect x="3" y="3" width="18" height="18" rx="2.5"/><g fill="currentColor" stroke="none"><circle cx="8" cy="8" r="1.4"/><circle cx="12" cy="8" r="1.4"/><circle cx="16" cy="8" r="1.4"/><circle cx="8" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="16" cy="12" r="1.4"/><circle cx="8" cy="16" r="1.4"/><circle cx="12" cy="16" r="1.4"/><circle cx="16" cy="16" r="1.4"/></g>'],
+  ['home','Casa','<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>'],
+  ['sofa','Soggiorno','<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3 18v-5a2 2 0 0 1 4 0v1.5h10V13a2 2 0 0 1 4 0v5z"/><path d="M5 18v2M19 18v2"/>'],
+  ['bed','Camera','<path d="M3 5v15M3 15h18v5M21 15v-2.5a3 3 0 0 0-3-3h-7V15"/><circle cx="7" cy="12" r="1.8"/>'],
+  ['kitchen','Cucina','<path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v3M12.5 3.5v3"/>'],
+  ['office','Ufficio','<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'],
+  ['shop','Vetrina','<path d="M3 9 5 4h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-4h4v4"/>'],
+  ['garden','Giardino','<path d="M12 3 6.5 10.5h3L5 17h14l-4.5-6.5h3z"/><path d="M12 17v4"/>'],
+  ['kids','Cameretta','<path d="m12 3 2.8 5.9 6.2.7-4.7 4.2 1.4 6.2L12 16.8 6.3 20l1.4-6.2L3 9.6l6.2-.7z"/>'],
+  ['heart','Cuore','<path d="M12 20s-7.5-4.6-9.2-9.4A4.6 4.6 0 0 1 12 7.5a4.6 4.6 0 0 1 9.2 3.1C19.5 15.4 12 20 12 20z"/>'],
+  ['music','Musica','<path d="M9 18V5.5l11-2.2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'],
+  ['clock','Orologio','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>']
+];
+const BOARD_ICON_DEFAULT='matrix';
+// Elemento <span class="bi"> con l'icona della board (predefinita o PNG).
+function boardIconEl(icon){
+  const span=document.createElement('span');span.className='bi';
+  if(typeof icon==='string'&&icon.startsWith('data:image/png;base64,')){
+    const img=document.createElement('img');img.src=icon;img.alt='';span.appendChild(img);return span;
+  }
+  const def=BOARD_ICONS.find(x=>x[0]===icon)||BOARD_ICONS.find(x=>x[0]===BOARD_ICON_DEFAULT);
+  span.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def[2]}</svg>`;
+  return span;
+}
+let formIcon='';
+function renderIconPicker(){
+  const box=$('deviceIconPicker');box.replaceChildren();
+  const isPng=formIcon.startsWith('data:');
+  if(isPng){
+    const b=document.createElement('button');b.type='button';b.className='active';b.title='Immagine caricata';
+    b.appendChild(boardIconEl(formIcon));box.appendChild(b);
+  }
+  BOARD_ICONS.forEach(([id,label])=>{
+    const b=document.createElement('button');b.type='button';b.title=label;
+    if(!isPng&&(formIcon||BOARD_ICON_DEFAULT)===id)b.classList.add('active');
+    b.appendChild(boardIconEl(id));
+    b.onclick=()=>{formIcon=id;renderIconPicker()};
+    box.appendChild(b);
+  });
+}
+// Riduce l'immagine scelta a un PNG di al massimo 64×64 (proporzioni mantenute).
+function loadIconFile(file){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      const k=Math.min(1,64/Math.max(img.width,img.height));
+      const w=Math.max(1,Math.round(img.width*k)),h=Math.max(1,Math.round(img.height*k));
+      const c=document.createElement('canvas');c.width=w;c.height=h;
+      const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=k<1;ctx.drawImage(img,0,0,w,h);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('immagine non leggibile'))};
+    img.src=url;
+  });
+}
 async function loadDevices(keep=null){
   try{
     devices=await api('/api/devices');
@@ -87,10 +146,11 @@ function renderBoards(){
   }
   devices.forEach(d=>{
     const row=document.createElement('div');row.className='board';
-    const info=document.createElement('div');
+    const info=document.createElement('div');info.className='board-info';
+    const txt=document.createElement('div');
     const n=document.createElement('b');n.textContent=d.name;n.dataset.noTranslate='1';
     const h=document.createElement('span');h.className='muted';h.textContent=`${d.host}:${d.port} · ${d.width}×${d.height} · ${d.color?'colore':'mono'}${d.rotate?' · ruotata 180°':''} · testo ${d.text_fps||10} fps${d.autostart?' · autostart':''}`+(d.has_key?'':' · chiave mancante');
-    info.append(n,h);
+    txt.append(n,h);info.append(boardIconEl(d.icon),txt);
     const act=document.createElement('div');act.className='board-actions';
     const ed=document.createElement('button');ed.type='button';ed.className='small';ed.textContent='Modifica';ed.onclick=()=>openForm(d);
     const del=document.createElement('button');del.type='button';del.className='small danger';del.textContent='Elimina';del.onclick=()=>deleteDevice(d);
@@ -108,6 +168,7 @@ function openForm(d=null){
   $('deviceColor').value=d?.color?'1':'0';
   $('deviceRotate').value=d?.rotate?'1':'0';
   $('deviceTextFps').value=d?.text_fps||10;
+  formIcon=d?.icon||'';renderIconPicker();
   $('deviceKey').value='';
   $('deviceKey').placeholder=d?'Vuoto = mantieni':'Inserisci noise_psk';
   $('deviceForm').classList.remove('hidden');
@@ -120,7 +181,8 @@ async function saveDevice(){
     port:Number($('devicePort').value)||6053, api_key:$('deviceKey').value,
     width:Number($('deviceWidth').value), height:Number($('deviceHeight').value),
     color:$('deviceColor').value==='1', rotate:$('deviceRotate').value==='1',
-    text_fps:Math.min(30,Math.max(1,Number($('deviceTextFps').value)||10))
+    text_fps:Math.min(30,Math.max(1,Number($('deviceTextFps').value)||10)),
+    icon:formIcon||''
   };
   try{
     const id=editingId;
@@ -1114,6 +1176,7 @@ function refreshNodeLabels(){
   });
 }
 document.addEventListener('pixelanim:languagechange',()=>refreshNodeLabels());
+document.addEventListener('pixelanim:languagechange',()=>renderPlBoardButtons());
 function startRename(n,ttl,t){
   if(ttl.querySelector('input')) return;
   const inp=document.createElement('input'); inp.type='text'; inp.maxLength=40; inp.className='rename-input';
@@ -2622,27 +2685,41 @@ async function openNodesView(){
 
 /* PALINSESTO */
 let plItems=[],plDirty=false,plPollTimer=null;
-// "Solo": una sola riga attiva alla volta. Non c'è un campo dedicato: si usano i flag "attivo" delle righe e si ricorda lo stato di prima per ripristinarlo.
-let plSoloItem=null,plSoloBackup=null;
-function plSoloEnd(restore){
-  if(restore)plItems.forEach(x=>{x.enabled=(plSoloBackup&&plSoloBackup.has(x))?plSoloBackup.get(x):true});
-  plSoloItem=null;plSoloBackup=null;
+// "Solo": test momentaneo. Le righe in Solo (anche più di una, anche non salvate) vanno in onda in ciclo sulla board,
+// con le loro transizioni, al posto del palinsesto. Non cambia niente nelle righe e non si salva nel database:
+// il server riceve gli elementi con PUT .../playlist/test, ripetuto ogni PL_SOLO_PING ms finché il test è attivo.
+// Il test finisce togliendo tutti i Solo, cambiando board o sezione, ricaricando la pagina (o se la pagina
+// smette di confermarlo): la board torna com'era prima del test.
+const PL_SOLO_PING=4000;
+let plSoloSet=new Set(),plSoloDid=null,plSoloTimer=null,plSoloSending=false;
+const plSoloOn=()=>plSoloSet.size>0;
+async function plSoloSend(){
+  if(!plSoloOn()||!plSoloDid||plSoloSending)return;
+  const items=plItems.filter(x=>plSoloSet.has(x));
+  if(!items.length){plSoloClear();return}
+  plSoloSending=true;
+  try{await api(`/api/devices/${plSoloDid}/playlist/test`,{method:'PUT',headers:JSONH,body:JSON.stringify({items})})}
+  catch(e){$('plStatus').textContent='Test Solo non avviato: '+e.message;plSoloClear(false);renderPlaylist()}
+  finally{plSoloSending=false}
 }
 function plSolo(it){
-  if(plSoloItem===it){plSoloEnd(true)}                       // secondo clic: ripristina com'era
-  else{
-    if(!plSoloItem)plSoloBackup=new Map(plItems.map(x=>[x,x.enabled!==false]));   // spostando il solo si tiene lo stato originale
-    plItems.forEach(x=>{x.enabled=(x===it)});
-    plSoloItem=it;
-  }
-  plDirty=true;renderPlaylist();
+  if(plSoloSet.has(it))plSoloSet.delete(it);else plSoloSet.add(it);
+  if(plSoloOn()){
+    plSoloDid=plDid();
+    if(!plSoloTimer)plSoloTimer=setInterval(plSoloSend,PL_SOLO_PING);
+    plSoloSend();$('plStatus').textContent='Test Solo: in onda solo le righe scelte (non viene salvato niente).';
+  }else{plSoloClear();$('plStatus').textContent='Test Solo finito: la board è tornata com\'era.'}
+  renderPlaylist();pollStatus();
 }
-// dopo il salvataggio il server restituisce oggetti nuovi: si rimappa lo stato del solo per posizione
-const plSoloCapture=()=>plSoloItem?{idx:plItems.indexOf(plSoloItem),bk:plItems.map(x=>plSoloBackup&&plSoloBackup.has(x)?plSoloBackup.get(x):true)}:null;
-function plSoloReapply(c){
-  if(!c||c.idx<0||c.bk.length!==plItems.length){plSoloItem=null;plSoloBackup=null;return}
-  plSoloItem=plItems[c.idx];plSoloBackup=new Map(plItems.map((x,k)=>[x,c.bk[k]]));
+// Chiude il test. notify=false quando il server lo ha già chiuso (Avvia/Ferma normali, errore).
+function plSoloClear(notify=true){
+  const did=plSoloDid;
+  plSoloSet=new Set();plSoloDid=null;
+  if(plSoloTimer){clearInterval(plSoloTimer);plSoloTimer=null}
+  if(notify&&did)api(`/api/devices/${did}/playlist/test/stop`,{method:'POST'}).catch(()=>{});
 }
+// Ricaricando o chiudendo la pagina il test si ferma subito (altrimenti scadrebbe da solo dopo qualche secondo).
+window.addEventListener('pagehide',()=>{if(plSoloDid&&plSoloOn())navigator.sendBeacon(`/api/devices/${plSoloDid}/playlist/test/stop`)});
 const plDid=()=>$('plDevice').value;
 /* FASCE ORARIE: plSlotId 0 = palinsesto base, >0 = id della fascia selezionata */
 let plSlotId=0,plSlots=[],plActiveSlot=0;
@@ -2720,6 +2797,49 @@ function fillSelect(sel,list,keep,empty){
   list.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name;o.dataset.noTranslate='1';sel.appendChild(o)});
   if(keep&&list.some(d=>String(d.id)===String(keep)))sel.value=keep;
 }
+// Pulsanti delle board nel palinsesto (il <select id="plDevice"> nascosto resta la fonte del valore).
+// Il riquadro della board è un <div> (non un <button>) perché contiene il pulsante Avvia/Ferma.
+let plBoardOnAir={},plBoardRunning={};
+function renderPlBoardButtons(){
+  const box=$('plBoardBtns');if(!box)return;box.replaceChildren();
+  devices.forEach(d=>{
+    const b=document.createElement('div');b.className='board-btn'+(String(d.id)===plDid()?' active':'');
+    b.tabIndex=0;b.setAttribute('role','button');
+    b.dataset.id=d.id;b.title=`${d.name} · ${d.host}:${d.port}`;
+    const dot=document.createElement('span');dot.className='bdot'+(plBoardOnAir[d.id]?' on':'');
+    dot.title=plBoardOnAir[d.id]?'In onda':'Fermo';
+    const n=document.createElement('span');n.className='bn';n.textContent=d.name;n.dataset.noTranslate='1';
+    const sub=document.createElement('span');sub.className='bs';const en=getAppLanguage()==='en';sub.textContent=`${d.width}×${d.height} · ${d.color?(en?'color':'colori'):'mono'}`;sub.dataset.noTranslate='1';
+    const run=!!plBoardRunning[d.id];
+    const tg=document.createElement('button');tg.type='button';tg.className='btog'+(run?' on':'');
+    tg.textContent=run?'■ Ferma':'▶ Avvia';
+    tg.title=run?'Ferma il palinsesto di questa board':'Avvia il palinsesto di questa board';
+    tg.onclick=e=>{e.stopPropagation();togglePlBoard(String(d.id),tg)};
+    b.append(dot,boardIconEl(d.icon),n,sub,tg);
+    b.onclick=()=>switchPlBoard(String(d.id));
+    b.onkeydown=e=>{if(e.target===b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();switchPlBoard(String(d.id))}};
+    box.appendChild(b);
+  });
+}
+// Avvia/ferma il palinsesto di una board direttamente dal suo riquadro.
+// Per la board in modifica si usano startPlaylist/stopPlaylist (che salvano prima le modifiche).
+async function togglePlBoard(id,btn){
+  const run=!!plBoardRunning[id];
+  btn.disabled=true;
+  if(id===plDid()){await(run?stopPlaylist():startPlaylist());btn.disabled=false;return}
+  const d=devices.find(x=>String(x.id)===id);
+  try{
+    await api(`/api/devices/${id}/playlist/${run?'stop':'start'}`,{method:'POST'});
+    $('plStatus').textContent=(run?'Palinsesto fermato: ':'Palinsesto avviato: ')+(d?d.name:id);
+  }catch(e){$('plStatus').textContent='Errore: '+e.message}
+  btn.disabled=false;pollStatus();
+}
+async function switchPlBoard(id){
+  if(id===plDid())return;
+  if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?'))return;
+  $('plDevice').value=id;plPrev=plDid();renderPlBoardButtons();
+  fillSources();await loadSlots(0);await loadPlaylist();$('plStatus').textContent='';pollStatus();
+}
 function fillSources(){ fillSelect($('plSource'),devices.filter(d=>String(d.id)!==plDid()),$('plSource').value,'Scegli una board…'); }
 function makePlaylistTransitionSelect(it,onChange){
   const sel=document.createElement('select');
@@ -2739,6 +2859,7 @@ async function openPlaylistView(){
   $('plStatus').textContent='';
   const keep=plDid()||$('device').value;
   fillSelect($('plDevice'),devices,keep);
+  renderPlBoardButtons();
   if(!devices.length){plItems=[];renderPlaylist();$('plRun').textContent='';$('plStatus').textContent='Nessuna board: aggiungila da ⚙ Impostazioni.';return}
   fillSources();
   await loadGraphs();
@@ -2749,7 +2870,7 @@ async function openPlaylistView(){
 }
 async function loadPlaylist(){
   if(!plDid())return;
-  try{plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`);plSoloItem=null;plSoloBackup=null;plDirty=false;renderPlaylist();loadPlPause()}
+  try{plSoloClear();plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`);plDirty=false;renderPlaylist();loadPlPause()}
   catch(e){$('plStatus').textContent='Errore caricamento: '+e.message}
 }
 function field(cls,label,el){
@@ -2778,7 +2899,7 @@ function renderPlaylist(){
   if(!plItems.length){const p=document.createElement('p');p.className='muted';p.textContent='Palinsesto vuoto.';box.appendChild(p);return}
   plItems.forEach((it,i)=>{
     const t=itemType(it);
-    const row=document.createElement('div');row.className='plrow'+(i===plFlash?' moved':'')+(it.enabled===false?' off':'');
+    const row=document.createElement('div');row.className='plrow'+(i===plFlash?' moved':'')+(it.enabled===false?' off':'')+(plSoloSet.has(it)?' solo':(plSoloOn()?' nosolo':''));
     const pos=document.createElement('input');pos.type='number';pos.min=1;pos.max=plItems.length;pos.value=i+1;pos.title='Posizione';
     pos.onchange=()=>{const n=parseInt(pos.value,10);if(isNaN(n)){pos.value=i+1;return}moveTo(i,n-1)};
     pos.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();pos.blur()}};
@@ -2821,7 +2942,7 @@ function renderPlaylist(){
     }
     col.disabled=(t==='animation'||t==='graph')&&plIsColor()&&it.use_palette!==false;
     const en=document.createElement('input');en.type='checkbox';en.checked=it.enabled!==false;
-    en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked);if(plSoloItem){plSoloEnd(false);renderPlaylist()}};
+    en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked)};
     const parts=[field('pos','N°',pos),field('chk en','ATTIVO',en),first,field('num','DURATA (s)',dur)];
     if(t!=='pause')parts.push(field('wide','TRANSIZIONE IN INGRESSO',makePlaylistTransitionSelect(it,()=>{plDirty=true})));
     if(t!=='pause'){
@@ -2870,8 +2991,9 @@ function renderPlaylist(){
     }
     const acts=document.createElement('div');acts.className='f';
     const bx=document.createElement('div');bx.className='board-actions';
-    const soloBtn=iconBtn('Solo',()=>plSolo(it),plSoloItem===it?'Solo attivo: clicca per ripristinare le altre righe':'Riproduci solo questa riga');soloBtn.className='solo'+(plSoloItem===it?' active':'');
-    bx.append(soloBtn,iconBtn('↑',()=>moveItem(i,-1),'Su'),iconBtn('↓',()=>moveItem(i,1),'Giù'),iconBtn('✕',()=>{const gone=plItems.splice(i,1)[0];if(gone===plSoloItem)plSoloEnd(true);plDirty=true;renderPlaylist()},'Rimuovi'));
+    const isSolo=plSoloSet.has(it);
+    const soloBtn=iconBtn('Solo',()=>plSolo(it),isSolo?'In Solo: clicca per toglierla dal test':'Test momentaneo: manda in onda solo le righe in Solo (non salva niente)');soloBtn.className='solo'+(isSolo?' active':'');
+    bx.append(soloBtn,iconBtn('↑',()=>moveItem(i,-1),'Su'),iconBtn('↓',()=>moveItem(i,1),'Giù'),iconBtn('✕',()=>{const gone=plItems.splice(i,1)[0];plDirty=true;if(plSoloSet.delete(gone)){if(plSoloOn())plSoloSend();else plSoloClear()}renderPlaylist()},'Rimuovi'));
     acts.appendChild(bx); parts.push(acts);
     row.append(...parts); box.appendChild(row);
   });
@@ -2899,23 +3021,27 @@ function addItem(type='animation'){
   if(type==='text'){it.text='';it.auto_duration=true;it.duration=5}
   if(type==='clock'){it.fps=1;it.duration=15}
   it.pause_mode='hold';
-  if(plSoloItem)it.enabled=false;      // con un solo attivo la nuova riga non deve riprodursi
   plItems.push(it);plDirty=true;renderPlaylist();
 }
 async function savePlaylist(){
   plItems.forEach(it=>{if(!it.pause_mode)it.pause_mode='hold'});
   if(plItems.some(it=>itemType(it)==='text'&&!(it.text||'').trim())){$('plStatus').textContent='Un elemento di testo è vuoto.';return false}
-  try{const soloKeep=plSoloCapture();plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`,{method:'PUT',headers:JSONH,body:JSON.stringify({items:plItems})});plSoloReapply(soloKeep);plDirty=false;renderPlaylist();$('plStatus').textContent=plSlotId?'Palinsesto della fascia salvato.':'Palinsesto salvato.';loadSlots();return true}
+  try{const soloKeep=plItems.map(x=>plSoloSet.has(x));plItems=await api(`/api/devices/${plDid()}/playlist${plSlotQ()}`,{method:'PUT',headers:JSONH,body:JSON.stringify({items:plItems})});
+    if(soloKeep.length===plItems.length)plSoloSet=new Set(plItems.filter((_,k)=>soloKeep[k]));   // il server restituisce oggetti nuovi: si rimappa il Solo per posizione
+    else plSoloClear();
+    plDirty=false;renderPlaylist();$('plStatus').textContent=plSlotId?'Palinsesto della fascia salvato.':'Palinsesto salvato.';loadSlots();return true}
   catch(e){$('plStatus').textContent='Errore salvataggio: '+e.message;return false}
 }
 async function startPlaylist(){
   if(!plDid())return;
   if(plDirty&&!await savePlaylist())return;
+  if(plSoloOn()){plSoloClear(false);renderPlaylist()}      // l'avvio normale chiude il test Solo (lato server)
   try{await api(`/api/devices/${plDid()}/playlist/start`,{method:'POST'});await loadSlots();const act=plSlots.find(x=>x.id===plActiveSlot);$('plStatus').textContent=(plSlotId===plActiveSlot)?'Palinsesto avviato.':`Avviato: in onda adesso ${act?`la fascia "${act.name}"`:'il palinsesto base'} (non quello che stai modificando).`;pollStatus()}
   catch(e){$('plStatus').textContent='Errore avvio: '+e.message}
 }
 async function stopPlaylist(){
   if(!plDid())return;
+  if(plSoloOn()){plSoloClear(false);renderPlaylist()}
   try{await api(`/api/devices/${plDid()}/playlist/stop`,{method:'POST'});$('plStatus').textContent='Palinsesto fermato.';pollStatus()}
   catch(e){$('plStatus').textContent='Errore stop: '+e.message}
 }
@@ -2925,16 +3051,21 @@ async function importPlaylist(mode){
   const name=devices.find(d=>String(d.id)===src)?.name||'';
   if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?'))return;
   if(mode==='replace'&&plItems.length&&!confirm(`Sostituire il palinsesto con quello di "${name}"?`))return;
-  try{plSoloItem=null;plSoloBackup=null;plItems=await api(`/api/devices/${plDid()}/playlist/import`,{method:'POST',headers:JSONH,body:JSON.stringify({source_id:Number(src),mode,slot_id:plSlotId})});plDirty=false;renderPlaylist();loadSlots();$('plStatus').textContent=mode==='replace'?`Copiato da "${name}".`:`Elementi aggiunti in coda.`}
+  try{plSoloClear();plItems=await api(`/api/devices/${plDid()}/playlist/import`,{method:'POST',headers:JSONH,body:JSON.stringify({source_id:Number(src),mode,slot_id:plSlotId})});plDirty=false;renderPlaylist();loadSlots();$('plStatus').textContent=mode==='replace'?`Copiato da "${name}".`:`Elementi aggiunti in coda.`}
   catch(e){$('plStatus').textContent='Errore: '+e.message}
 }
 async function pollStatus(){
   if($('playlistView').classList.contains('hidden')||!plDid())return;
   try{
-    const st=(await api('/api/playlists/status'))[plDid()],el=$('plRun');
+    const all=await api('/api/playlists/status');
+    const onAir={},running={};
+    for(const[k,v]of Object.entries(all||{})){onAir[k]=!!(v&&(v.running||v.api_playlist||v.message?.showing));running[k]=!!(v&&v.running)}
+    if(JSON.stringify(onAir)!==JSON.stringify(plBoardOnAir)||JSON.stringify(running)!==JSON.stringify(plBoardRunning)){plBoardOnAir=onAir;plBoardRunning=running;renderPlBoardButtons()}
+    const st=all[plDid()],el=$('plRun');
     const m=st&&st.message,showing=m&&m.showing,queued=m&&m.pending?` (+${m.pending} in coda)`:'';
     const msg=showing?` · ✉ messaggio in onda: "${showing}"${queued}`:'';
     if(st&&st.api_playlist){el.className='muted on';el.textContent=`● Palinsesto API: ${st.api_playlist.name||st.api_playlist.playlist_id} · priorità ${st.api_playlist.priority}`+(st.api_playlist.state==='resuming'?' · ripresa':'')}
+    else if(st&&st.test){el.className='muted on test';el.textContent=`● Test Solo (non salvato): elemento ${(st.index??-1)+1}/${st.total}`+(st.error?` · ⚠ ${st.error}`:'')}
     else if(st&&st.running){el.className='muted on';el.textContent=`● In onda${st.slot?` (fascia "${st.slot}")`:''}: elemento ${(st.index??-1)+1}/${st.total}`+msg+(st.error?` · ⚠ ${st.error}`:'');if((st.slot_id||0)!==plActiveSlot)loadSlots()}
     else if(showing){el.className='muted on';el.textContent=`● Messaggio in onda: "${showing}"${queued}`}
     else{el.className='muted';el.textContent='Fermo'+(st&&st.error?` · ⚠ ${st.error}`:'')}
@@ -3389,10 +3520,11 @@ $('ngBoard').onchange=()=>{
 $('ngPlay').onclick=playOnBoard;
 $('ngStop').onclick=stopOnBoard;
 
-$('plDevice').onfocus=()=>{plPrev=plDid()};
-$('plDevice').onchange=async()=>{
-  if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?')){$('plDevice').value=plPrev;return}
-  plPrev=plDid();fillSources();await loadSlots(0);await loadPlaylist();$('plStatus').textContent='';pollStatus();
+$('deviceIconUpload').onclick=()=>$('deviceIconFile').click();
+$('deviceIconFile').onchange=async()=>{
+  const f=$('deviceIconFile').files[0];$('deviceIconFile').value='';if(!f)return;
+  try{formIcon=await loadIconFile(f);renderIconPicker()}
+  catch(e){$('settingsStatus').textContent='Errore immagine: '+e.message}
 };
 $('plSlot').onchange=async()=>{
   if(plDirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?')){$('plSlot').value=String(plSlotId);return}

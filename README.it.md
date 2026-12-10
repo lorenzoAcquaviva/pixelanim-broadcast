@@ -207,12 +207,13 @@ Dalla pagina principale puoi anche riprodurre direttamente un'animazione di Pixe
 - Indirizzo: IP **oppure** nome host (es. `ledboard.local`).
 - Colore: le board a colori usano la **palette a 16 colori** (modificabile in Impostazioni); quelle monocromatiche un solo colore + luminosità.
 - Rotazione 180°: per board montate al contrario.
+- Icona: una delle 12 icone predefinite (matrice, casa, soggiorno, camera, cucina, ufficio, vetrina, giardino, cameretta, cuore, musica, orologio) oppure un PNG proprio, ridotto a 64×64. Cambiare solo nome o icona non interrompe la trasmissione.
 
 Palette predefinita: `#000000 #ff6b2b #ff2d2d #ffd21f #39ff14 #00e5c8 #2f8bff #3a3aff #a855f7 #ff3aa8 #ffffff #ff9d2e #9dff2e #8a5a2b #7a7a7a #1d4d2b`.
 
 ### Palinsesto
 
-Ogni board ha il suo palinsesto (fino a **100 elementi**), eseguito in loop.
+Ogni board ha il suo palinsesto (fino a **100 elementi**), eseguito in loop. La board si sceglie con i **pulsanti** in alto (icona, nome, dimensione); il pallino verde indica le board in onda e il comando **▶ Avvia / ■ Ferma** sotto ogni pulsante avvia o ferma il palinsesto di quella board senza doverla selezionare (per la board selezionata salva prima le modifiche).
 
 <img src="docs/screenshots/it/palinsesto.png" width="720" alt="Palinsesto della board NEON">
 
@@ -227,6 +228,8 @@ Tipi di elemento:
 | **Grafo** | Un grafo a nodi salvato |
 
 Parametri comuni: durata (1 s – 24 h), FPS (1–30), colore, luminosità (1–100), rotazione, uso della palette, durata automatica in base al contenuto e il flag **Attivo** per saltare temporaneamente un elemento senza cancellarlo.
+
+Il pulsante **Solo** serve per una prova veloce: le righe in Solo (anche più di una, anche con modifiche non salvate) vanno subito in onda in ciclo sulla board, con le loro transizioni, al posto del palinsesto. Non viene salvato niente: togliendo tutti i Solo, cambiando board o sezione o ricaricando la pagina il test finisce e la board torna com'era (se il palinsesto era in onda riparte, altrimenti resta ferma). Se la pagina viene chiusa senza avvisare, il test scade da solo dopo 15 secondi. **▶ Avvia** e **■ Ferma** chiudono il test.
 
 **Modalità di pausa:**
 
@@ -353,7 +356,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 
 | Nodo | Effetto |
 |---|---|
-| **Ripetizioni** | Replica l'ingresso su una griglia, con colore iniziale e passo colore |
+| **Ripetizioni** | Replica l'ingresso su una griglia, con colore iniziale e passo colore. Le copie includono anche le parti dell'ingresso fuori dal bordo del display (per i nodi di disegno, Grafo, Animazione e Algoritmico; un modificatore in ingresso arriva già ritagliato) |
 | **Combina** | Unione, sottrazione, intersezione o XOR di due ingressi (A e B) |
 | **Colora** | Cambia colore |
 | **Muovi** | Scorrimento continuo o a rimbalzo, con velocità e periodo per asse |

@@ -13,7 +13,7 @@ input[type=color]{height:42px}
 button{padding:12px 20px;border:0;border-radius:6px;font-weight:bold;cursor:pointer}
 button:disabled{cursor:default}
 #play{background:#39c98a}#stop{background:#394657;color:white}
-#openSettings,#openPlaylist,#openApiPlaylists,#openNodes,#openMonitor,#openStats,#backFromStats,#backFromNodes,#ngDup,#ngStop,#backMain,#backFromPlaylist,#newDevice,#cancelDevice,#plAdd,#plStop,.plrow button,#ngResetView,#ngCollapseAll,#ngExpandAll,#algoClose,#algoExamples{background:#394657;color:white}#saveDevice,#plSave,#plStart,#savePalette,#ngSave,#ngPlay{background:#39c98a}
+#deviceIconUpload,#openSettings,#openPlaylist,#openApiPlaylists,#openNodes,#openMonitor,#openStats,#backFromStats,#backFromNodes,#ngDup,#ngStop,#backMain,#backFromPlaylist,#newDevice,#cancelDevice,#plAdd,#plStop,.plrow button,#ngResetView,#ngCollapseAll,#ngExpandAll,#algoClose,#algoExamples{background:#394657;color:white}#saveDevice,#plSave,#plStart,#savePalette,#ngSave,#ngPlay{background:#39c98a}
 button.small{padding:7px 12px;font-size:13px}
 button.danger{background:#7a2e38;color:white}
 .actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
@@ -392,6 +392,9 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 /* palinsesto: pulsante Solo */
 .plrow button.solo{font-weight:700;font-size:12px}
 .plrow button.solo.active{background:#d97706;border-color:#d97706;color:#fff}
+.plrow.solo{box-shadow:inset 3px 0 0 #d97706}
+.plrow.nosolo{opacity:.45}
+#plRun.on.test{color:#f0a640}
 
 /* palinsesto: pausa periodica */
 .plpause{margin:10px 0 0;padding:10px;background:#101720;border:1px solid #2d3a4b;border-radius:6px}
@@ -412,6 +415,36 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 .ng-tr-scrub input[type=range]{flex:1;min-width:0}
 .ng-toolbar #ngNewTr{flex:0 0 auto;width:auto;min-width:0;padding:6px 8px;font-size:12px}
 
+/* Pulsanti delle board (palinsesto) e scelta dell'icona (impostazioni) */
+.board-btns{display:flex;flex-wrap:wrap;gap:10px}
+.board-btn{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:118px;padding:12px 8px 10px;background:#101720;color:#c9d4e2;border:2px solid #2d3a4b;border-radius:10px;font-weight:600;font-size:13px;transition:border-color .15s,background .15s,transform .1s}
+.board-btn:hover{border-color:#4b6178;background:#152030}
+.board-btn:active{transform:scale(.97)}
+.board-btn.active{border-color:#39c98a;background:#123026;color:#fff;box-shadow:0 0 0 3px rgba(57,201,138,.18)}
+.board-btn .bi{width:44px;height:44px;color:#39c98a}
+.board-btn:not(.active) .bi{color:#91a0b4}
+.board-btn .bn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board-btn .bs{font-size:11px;font-weight:400;color:#7f8ea3}
+.board-btn .bdot{position:absolute;top:7px;right:8px;width:9px;height:9px;border-radius:50%;background:#394657}
+.board-btn .bdot.on{background:#39c98a;box-shadow:0 0 6px #39c98a;animation:bdot 1.6s ease-in-out infinite}
+@keyframes bdot{50%{opacity:.45}}
+.board-btn{cursor:pointer;user-select:none}
+.board-btn:focus-visible{outline:2px solid #4b6178;outline-offset:2px}
+.board-btn .btog{margin-top:2px;padding:4px 10px;font-size:11px;background:#1d3a2c;color:#8fe3bd;border:1px solid #2f6a4f;border-radius:5px}
+.board-btn .btog:hover{background:#245038}
+.board-btn .btog.on{background:#3a1f25;color:#f0a3ad;border-color:#7a2e38}
+.board-btn .btog.on:hover{background:#4a262e}
+.bi{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.bi svg,.bi img{width:100%;height:100%}
+.bi img{object-fit:contain;image-rendering:pixelated;border-radius:4px}
+.board .bi{width:30px;height:30px;color:#39c98a;margin-right:4px}
+.board-info{display:flex;align-items:center;gap:10px;min-width:0}
+.dev-icon-field{grid-column:1/-1}
+.icon-picker{display:flex;flex-wrap:wrap;gap:6px}
+.icon-picker button{width:46px;height:46px;padding:7px;background:#101720;color:#91a0b4;border:2px solid #2d3a4b;border-radius:8px}
+.icon-picker button:hover{border-color:#4b6178}
+.icon-picker button.active{border-color:#39c98a;color:#39c98a;background:#123026}
+.icon-picker .bi{width:100%;height:100%}
 .plslots{margin:12px 0 0;padding:10px;background:#101720;border:1px solid #2d3a4b;border-radius:6px}
 #plSlotForm{margin-top:10px;padding-top:10px;border-top:1px solid #2d3a4b}
 .pldays{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}

@@ -66,8 +66,9 @@
 <section>
 <div class="actions" style="margin:0 0 14px"><button id="backFromPlaylist" type="button" class="small">← Indietro</button></div>
 <h2>PALINSESTO</h2>
-<label for="plDevice">BOARD</label>
-<select id="plDevice"></select>
+<label>BOARD</label>
+<select id="plDevice" class="hidden" aria-hidden="true"></select>
+<div id="plBoardBtns" class="board-btns"></div>
 <div id="plBoardInfo" class="muted" style="margin-top:8px"></div>
 <div id="plSlotBox" class="plslots">
   <label for="plSlot">PALINSESTO / FASCIA ORARIA</label>
@@ -328,6 +329,9 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <div><label for="deviceRotate">ORIENTAMENTO</label><select id="deviceRotate"><option value="0">Normale</option><option value="1">Ruotata di 180°</option></select></div>
 <div><label for="deviceScale">INGRANDIMENTO</label><select id="deviceScale"><option value="1">Nessuno (1×)</option><option value="2">2× (8×8 → 16×16)</option></select></div>
 <div><label for="deviceTextFps">FPS TESTO (1–30)</label><input id="deviceTextFps" type="number" min="1" max="30" value="10"></div>
+<div class="dev-icon-field"><label>ICONA NEL PALINSESTO</label>
+<div id="deviceIconPicker" class="icon-picker"></div>
+<div class="actions" style="margin-top:8px"><button id="deviceIconUpload" type="button" class="small">Carica PNG…</button><input id="deviceIconFile" type="file" accept="image/png,image/*" class="hidden"><span class="muted">Un'immagine propria (verrà ridotta a 64×64) sostituisce l'icona scelta.</span></div></div>
 </div>
 <div class="actions"><button id="saveDevice" type="button">Salva board</button><button id="cancelDevice" type="button">Annulla</button></div>
 </div>
