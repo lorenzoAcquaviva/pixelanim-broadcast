@@ -227,6 +227,8 @@ Available item types:
 
 Common parameters: duration (1 s – 24 h), FPS (1–30), colour, brightness (1–100), rotation, palette usage, automatic duration based on content, and the **Enabled** flag to temporarily skip an item without deleting it.
 
+**Transitions:** every row (except pauses) has an **incoming** and an **outgoing transition**, chosen from the transitions made in the node editor. The **→** button between the two menus copies the incoming one onto the outgoing one. When items change, if only one of the two is set (the outgoing transition of the item that ends or the incoming transition of the next one), the board goes straight from one item to the other with it; if both are set, the outgoing transition first takes the item to a blank board, then the incoming transition brings in the next one. Before a *Screen off* or *Release the board* pause, the outgoing transition fades to a blank board. The **Transitions for all rows** box above the list sets the same incoming or outgoing transition on every row at once (it shows *Mixed* when the rows differ); API playlists have it too.
+
 The **Solo** button is for a quick test: the rows in Solo (more than one is fine, unsaved changes included) go on air right away, looping on the board with their transitions, in place of the playlist. Nothing is saved: removing every Solo, switching board or section, or reloading the page ends the test and the board goes back to how it was (if the playlist was on air it restarts, otherwise the board stays stopped). If the page closes without notice, the test expires by itself after 15 seconds. **▶ Start** and **■ Stop** end the test.
 
 **Pause modes:**
@@ -278,6 +280,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - The left palette groups nodes into collapsible categories. Click a node to add it, or drag it onto the canvas to choose its position.
 - Drag the background to pan; use the **mouse wheel** to zoom (the dotted background helps indicate scale). The canvas also extends above and to the left of the origin (X from −3000 to 6000, Y from −2000 to 4000), so there is room for nodes in every direction.
 - When you drag a node (or a selection) near the edge, the view **scrolls automatically**.
+- On wide screens the editor fills the whole window height, with no page scrolling. The quick help (controls and port meanings) opens with the **? Help** button in the top bar and closes with **×** or **Esc**.
 - **Multiple selection**: Shift/Ctrl + click on a node header adds it to or removes it from the selection; Shift/Ctrl + drag on the background draws a selection rectangle. Dragging a selected node moves the whole group. Clicking the background clears the selection.
 - **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph.
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
@@ -306,6 +309,7 @@ Double-click a port to disconnect it. Connections that create **loops** are reje
 | **8×8 Bitmap** | X, Y, scale (1–16), 8×8 drawing, colour |
 | **Polygon / Star** | Shape (regular polygon or star), X, Y (centre), radius, sides or points (3–10), rotation in degrees, star inner radius (% of the radius), filled, colour; all but shape and colour can be bound (e.g. Time on rotation to spin it) |
 | **Circle / Ellipse** | X, Y, radius X, radius Y (0 = circle), filled, colour; both radii can be bound |
+| **Arc / Sector** | X, Y (centre), radius, start and sweep in degrees (0° at the top, clockwise; 360° = full ring), inward thickness, filled (sector, i.e. a pie slice), colour; all but filled and colour can be bound (e.g. Time on the sweep for a progress indicator, on the start for a spinner) |
 | **Text** | text (static or bound to a numeric value), static/scrolling, alignment, X, Y, colour |
 | **Time** | HH:MM, hours, minutes, seconds, HH:MM:SS or alternating hours/minutes; 5×7 or 3×5 font; blinking colon; X, Y, colour |
 | **Graph** | Embeds **another saved graph** (see below): graph, size, X, Y, colours or monochrome |
@@ -354,6 +358,7 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 
 | Node | Colour | Output |
 |---|---|---|
+| **Value** | pink | Fixed number (decimals allowed). Use it to share one value between several nodes and change it in a single place |
 | **Time** | purple | Value that changes over time: increasing, forward/backward, sine wave or **once** (goes from min to max over one period, after an optional **delay**, then holds until the end of the graph cycle); period, min, max, step |
 | **Random** | yellow | Random value between min and max, changes every N frames; with seed and step |
 | **Width** | light blue | Measures the pixel width of its input (text, bitmap or any node) |

@@ -3,6 +3,14 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.6.0] - 2026-12-12
+
+- Nodi: nuovo nodo **Arco / Settore** (inizio e ampiezza in gradi, spessore, pieno come fetta di torta). Tutti i parametri numerici sono collegabili, per esempio per indicatori di avanzamento o spinner.
+- Nodi: nuovo nodo valore **Valore**, un numero fisso (anche decimale) da collegare alle porte blu di più nodi, così lo si cambia in un solo punto.
+- Palinsesto: ogni riga ha ora anche una **transizione in uscita**, con un pulsante **→** che copia quella in ingresso. Se al cambio di elemento ci sono tutte e due, l'uscita porta allo schermo spento e poi l'ingresso fa apparire l'elemento successivo; prima di una pausa che spegne o libera la board l'uscita sfuma verso lo schermo spento. Un nuovo riquadro sopra le righe imposta la stessa transizione in ingresso e/o in uscita su tutte le righe (anche nei palinsesti API). Migrazione DB automatica.
+- Interfaccia: dopo un aggiornamento il browser scarica subito i file JavaScript e CSS nuovi, senza bisogno di svuotare la cache o forzare il ricaricamento.
+- Nodi: l'editor occupa tutta l'altezza della finestra senza far scorrere la pagina (intestazione e margini più compatti); la guida in fondo è ora un pannello che si apre col pulsante **? Guida**.
+
 ## [0.5.0] - 2026-12-10
 
 - Palinsesto: la board si sceglie con pulsanti grandi (icona, nome, dimensione, pallino verde se in onda) al posto del menu a tendina; ogni pulsante ha un comando **▶ Avvia / ■ Ferma** per accendere o spegnere il palinsesto di quella board senza selezionarla.

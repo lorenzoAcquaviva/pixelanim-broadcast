@@ -229,6 +229,8 @@ Tipi di elemento:
 
 Parametri comuni: durata (1 s – 24 h), FPS (1–30), colore, luminosità (1–100), rotazione, uso della palette, durata automatica in base al contenuto e il flag **Attivo** per saltare temporaneamente un elemento senza cancellarlo.
 
+**Transizioni:** ogni riga (tranne le pause) ha una **transizione in ingresso** e una **in uscita**, scelte tra le transizioni create nell'editor dei nodi. Il pulsante **→** tra i due menu copia l'ingresso sull'uscita. Al cambio di elemento, se c'è una sola delle due (l'uscita di quello che finisce o l'ingresso di quello che entra) si passa direttamente dall'uno all'altro con quella transizione; se ci sono tutte e due, prima l'uscita porta l'elemento allo schermo spento e poi l'ingresso fa apparire il successivo. Prima di una pausa *Schermo spento* o *Libera la board* l'uscita sfuma verso la board spenta. Il riquadro **Transizioni per tutte le righe**, sopra l'elenco, imposta in un colpo la stessa transizione in ingresso o in uscita su tutte le righe (mostra *Diverse* quando le righe non coincidono); c'è anche nei palinsesti API.
+
 Il pulsante **Solo** serve per una prova veloce: le righe in Solo (anche più di una, anche con modifiche non salvate) vanno subito in onda in ciclo sulla board, con le loro transizioni, al posto del palinsesto. Non viene salvato niente: togliendo tutti i Solo, cambiando board o sezione o ricaricando la pagina il test finisce e la board torna com'era (se il palinsesto era in onda riparte, altrimenti resta ferma). Se la pagina viene chiusa senza avvisare, il test scade da solo dopo 15 secondi. **▶ Avvia** e **■ Ferma** chiudono il test.
 
 **Modalità di pausa:**
@@ -294,6 +296,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - La palette a sinistra raggruppa i nodi in categorie comprimibili. Clicca un nodo per aggiungerlo oppure trascinalo sul canvas per posizionarlo.
 - Trascina lo sfondo per spostarti, **rotella** per lo zoom (sfondo a punti per capire la scala). La tela si estende anche sopra e a sinistra dell'origine (X da −3000 a 6000, Y da −2000 a 4000), quindi c'è spazio per i nodi in ogni direzione.
 - Trascinando un nodo (o una selezione) vicino al bordo, la vista **scorre da sola**.
+- Su schermi larghi l'editor occupa tutta l'altezza della finestra, senza scorrere la pagina. La guida rapida (comandi e significato delle porte) si apre col pulsante **? Guida** nella barra in alto e si chiude con **×** o **Esc**.
 - **Selezione multipla**: Maiusc/Ctrl + clic sull'intestazione di un nodo lo aggiunge o lo toglie dalla selezione; Maiusc/Ctrl + trascinamento sullo sfondo disegna un rettangolo di selezione. Trascinando un nodo selezionato si sposta tutto il gruppo. Un clic sullo sfondo deseleziona.
 - **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo.
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
@@ -322,6 +325,7 @@ Doppio clic su una porta per scollegarla. I collegamenti che creano **anelli** s
 | **Bitmap 8×8** | X, Y, scala (1–16), disegno 8×8, colore |
 | **Poligono / Stella** | Forma (poligono regolare o stella), X, Y (centro), raggio, lati o punte (3–10), rotazione in gradi, rientro della stella (raggio interno in % del raggio), pieno, colore; tutti tranne forma e colore sono collegabili (es. Tempo sulla rotazione per farlo girare) |
 | **Cerchio / Ellisse** | X, Y, raggio X, raggio Y (0 = cerchio), pieno, colore; i raggi sono collegabili |
+| **Arco / Settore** | X, Y (centro), raggio, inizio e ampiezza in gradi (0° in alto, senso orario; 360° = anello completo), spessore verso l'interno, pieno (settore, cioè fetta di torta), colore; tutti tranne pieno e colore sono collegabili (es. Tempo sull'ampiezza per un indicatore di avanzamento, sull'inizio per uno spinner) |
 | **Testo** | testo (statico o collegato a un valore numerico), fisso/scorrevole, allineamento, X, Y, colore |
 | **Ora** | HH:MM, ore, minuti, secondi, HH:MM:SS o ore/minuti alternati; font 5×7 o 3×5; due punti lampeggianti; X, Y, colore |
 | **Grafo** | Incorpora un **altro grafo salvato** (vedi sotto): grafo, dimensione, X, Y, colori o monocromatico |
@@ -370,6 +374,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 
 | Nodo | Colore | Cosa produce |
 |---|---|---|
+| **Valore** | rosa | Numero fisso (anche decimale). Serve a condividere lo stesso valore tra più nodi: si cambia in un solo punto |
 | **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro, sinusoide oppure **una volta** (va da min a max in un periodo, dopo un eventuale **ritardo**, poi resta fermo fino alla fine del ciclo del grafo); periodo, min, max, passo |
 | **Casuale** | giallo | Valore casuale tra min e max, cambia ogni N frame; con seed e passo |
 | **Larghezza** | azzurro | Misura in pixel ciò che gli arriva (testo, bitmap o qualsiasi nodo) |

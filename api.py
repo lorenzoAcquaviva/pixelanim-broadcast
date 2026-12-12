@@ -123,10 +123,22 @@ def app_version():
         return "dev"
 
 
+def _static_busted(match):
+    """Aggiunge ?v=<data di modifica> ai file JS/CSS di /static/: dopo un aggiornamento
+    il browser scarica la versione nuova invece di usare quella in cache."""
+    path = match.group(1)
+    try:
+        stamp = format((BASE_DIR / path.lstrip("/")).stat().st_mtime_ns // 1_000_000, "x")
+    except OSError:
+        return match.group(0)
+    return f'{path}?v={stamp}"'
+
+
 @router.get("/", response_class=HTMLResponse)
 async def home():
     with open(BASE_DIR / "static" / "index.html", encoding="utf-8") as f:
-        return f.read().replace("__APP_VERSION__", app_version())
+        html = f.read().replace("__APP_VERSION__", app_version())
+    return re.sub(r'(/static/[\w./-]+\.(?:js|css))"', _static_busted, html)
 
 
 @router.get("/api/version")
@@ -370,6 +382,7 @@ class PlaylistItem(BaseModel):
     repeat_x: int = Field(default=0, ge=0, le=64)
     scale: int = Field(default=1, ge=1, le=4)  # zoom pixel dell'elemento: 1 = nessuno, 2 = 8×8 → 16×16
     transition_id: int = Field(default=0, ge=0)  # transizione in ingresso, 0 = nessuna
+    transition_out_id: int = Field(default=0, ge=0)  # transizione in uscita, 0 = nessuna
 
     @model_validator(mode="after")
     def check_type(self):

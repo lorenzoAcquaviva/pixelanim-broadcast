@@ -67,6 +67,7 @@ def init_devices_db():
                           ("repeat_x", "INTEGER NOT NULL DEFAULT 0"),
                           ("scale", "INTEGER NOT NULL DEFAULT 1"),
                           ("transition_id", "INTEGER NOT NULL DEFAULT 0"),
+                          ("transition_out_id", "INTEGER NOT NULL DEFAULT 0"),
                           # 0 = palinsesto base (sempre valido); >0 = id di una fascia oraria (playlist_slots)
                           ("slot_id", "INTEGER NOT NULL DEFAULT 0")):
             if name not in pcols:
@@ -135,7 +136,8 @@ def item_dict(row):
             "graph_id": row["graph_id"], "enabled": bool(row["enabled"]),
             "auto_duration": bool(row["auto_duration"]), "repeat_x": row["repeat_x"],
             "scale": row["scale"] if "scale" in row.keys() else 1,
-            "transition_id": row["transition_id"] if "transition_id" in row.keys() else 0}
+            "transition_id": row["transition_id"] if "transition_id" in row.keys() else 0,
+            "transition_out_id": row["transition_out_id"] if "transition_out_id" in row.keys() else 0}
 
 
 def playlist_items(device_id, slot_id=0):
@@ -161,12 +163,13 @@ def save_playlist(device_id, items, slot_id=0):
         db.executemany(
             "INSERT INTO playlist_items(device_id,position,animation_id,duration,fps,color,"
             "brightness,rotate,use_palette,type,text,pause_mode,graph_id,enabled,"
-            "auto_duration,repeat_x,scale,transition_id,slot_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "auto_duration,repeat_x,scale,transition_id,transition_out_id,slot_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(device_id, pos, it["animation_id"], it["duration"], it["fps"], it["color"],
               it["brightness"], int(it["rotate"]), int(it["use_palette"]), it["type"],
               it["text"], it["pause_mode"], it["graph_id"], int(it["enabled"]),
               int(it["auto_duration"]), int(it.get("repeat_x", 0)), int(it.get("scale", 1) or 1),
-              int(it.get("transition_id", 0) or 0), slot_id)
+              int(it.get("transition_id", 0) or 0), int(it.get("transition_out_id", 0) or 0), slot_id)
              for pos, it in enumerate(items)])
         db.commit()
 

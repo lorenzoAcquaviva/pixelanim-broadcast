@@ -723,9 +723,9 @@ async function clearMessageQueue(){
 /* NODI */
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
-const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
+const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
 const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix'];
-const NG_VALUE_TYPES=['time','random','width','math','algo','external','progress'];
+const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress'];
 const NG_CALC_TYPES=['width','math','algo'];   // valori calcolati dal backend, non in JS
 const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
@@ -734,9 +734,11 @@ const NG_TYPES={
   gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:true,def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
   bitmap:{title:'Bitmap 128x128',sel:[['modo','Colori',[['color','Colori della bitmap'],['mono','Monocromatico (colore del nodo)']]]],num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1,modo:'color'}},
   circle:{title:'Cerchio / Ellisse',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio X',0,256],['ry','Raggio Y (0 = uguale a X)',0,256]],bind:['x','y','r','ry'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,ry:0,fill:true,color:1}},
+  arc:{title:'Arco / Settore',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['rot','Inizio (°)',-3600,3600],['ang','Ampiezza (°)',0,360],['th','Spessore',1,64]],bind:['x','y','r','rot','ang','th'],chk:[['fill','Pieno (settore)']],color:true,def:{x:4,y:4,r:3,rot:0,ang:270,th:1,fill:false,color:1}},
   polygon:{title:'Poligono / Stella',sel:[['forma','Forma',[['poly','Poligono'],['star','Stella']]]],num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['lati','Lati / punte',3,10],['rot','Rotazione (°)',-3600,3600],['ri','Rientro stella (%)',5,95]],bind:['x','y','r','lati','rot','ri'],chk:[['fill','Pieno']],color:true,def:{forma:'poly',x:4,y:4,r:3,lati:5,rot:0,ri:50,fill:false,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
+  value:{title:'Valore',num:[['v','Valore',-1000000,1000000]],float:true,def:{v:0}},
   time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0}},
   random:{title:'Casuale',num:[['min','Min',-256,256],['max','Max',-256,256],['step','Cambia ogni N frame',1,256],['quantize','Passo',0,256],['seed','Seed',0,99999]],def:{min:0,max:7,step:1,quantize:1,seed:1}},  
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
@@ -933,6 +935,10 @@ function evalValueJS(n, tSec, fps, width=8, height=8){
     if(isNaN(v)) v = def;
     return Math.max(lo, Math.min(hi, v));
   };
+  if(n.type === 'value'){
+    const v = parseFloat(p.v);
+    return Number.isFinite(v) ? Math.max(-1e6, Math.min(1e6, v)) : 0;
+  }
   if(n.type === 'random'){
     const f = Math.max(1, fps || 8);
     const step = Math.max(1, _pi('step', 1, 256, 1));
@@ -1217,10 +1223,12 @@ function nodeSummaryBase(n){
   if (n.type === 'pixel')     return `Pixel (${p.x ?? 0},${p.y ?? 0})` + rng;
   if (n.type === 'line')      return `${L('Linea','Line')} (${p.x ?? 0},${p.y ?? 0})→(${p.x2 ?? 7},${p.y2 ?? 7})${Number(p.th) > 1 ? L(' sp.',' th.') + p.th : ''}` + rng;
   if (n.type === 'rect')      return `${L('Rettangolo','Rectangle')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
+  if (n.type === 'arc')       return `${p.fill ? L('Settore','Sector') : L('Arco','Arc')} ${p.ang ?? 270}° r=${p.r ?? 3}${Number(p.rot) ? ` ${L('da','from')} ${p.rot}°` : ''}${!p.fill && Number(p.th) > 1 ? ` ${L('spess.','thick')} ${p.th}` : ''}` + rng;
   if (n.type === 'polygon')   return (p.forma === 'star' ? `${L('Stella','Star')} ${p.lati ?? 5} ${L('punte','points')} r=${p.r ?? 3}/${p.ri ?? 50}%` : `${L('Poligono','Polygon')} ${p.lati ?? 5} ${L('lati','sides')} r=${p.r ?? 3}`) + `${Number(p.rot) ? ` ${p.rot}°` : ''}${p.fill ? L(' pieno',' filled') : ''}` + rng;
   if (n.type === 'circle')    return ((Number(p.ry) > 0 && Number(p.ry) !== Number(p.r ?? 4)) ? `${L('Ellisse','Ellipse')} ${p.r ?? 4}×${p.ry}` : `${L('Cerchio','Circle')} r=${p.r ?? 4}`) + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
+  if (n.type === 'value')     return `${L('Valore','Value')} ${p.v ?? 0}` + rng;
   if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
   if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
   if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
@@ -1702,6 +1710,7 @@ function buildNode(n){
   let cls = 'node';
   if(n.type==='time') cls += ' time';
   else if(n.type==='random') cls += ' random';
+  else if(n.type==='value') cls += ' value';
   else if(n.type==='width') cls += ' width';
   else if(n.type==='math') cls += ' math';
   else if(n.type==='external') cls += ' external';
@@ -1746,6 +1755,7 @@ function buildNode(n){
   const port=document.createElement('div');
   if(n.type==='time'||n.type==='progress'){ port.className='port o time-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='random'){ port.className='port o random-out'; port.title='Trascina sulle porte blu'; }
+  else if(n.type==='value'){ port.className='port o value-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='width'){ port.className='port o width-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='math'){ port.className='port o math-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='external'){ port.className='port o external-out'; port.title='Valore globale · trascina sulle porte blu'; }
@@ -2465,12 +2475,14 @@ function fillTrSources(){
     s.value=ngTrSrc[key];
   }
 }
+// Durata della transizione in secondi, a passi di 0,1 (le frecce del campo numerico accumulano errori come 3.7000000000000024)
+function trDur(v){const n=parseFloat(v);return Number.isFinite(n)?Math.round(Math.max(0.2,Math.min(10,n))*10)/10:1.5}
 function applyKindUI(){
   const on=trMode();
   $('ngPalette').classList.toggle('tr',on);
   const box=$('ngTrBox');if(!box)return;
   box.classList.toggle('hidden',!on);
-  if(on){fillTrSources();$('ngTrDur').value=ng.graph.duration??1.5}
+  if(on){fillTrSources();$('ngTrDur').value=trDur(ng.graph.duration)}
 }
 function ngTrLoopStart(fps){
   clearInterval(ngLoop);
@@ -2483,7 +2495,7 @@ function ngTrLoopStart(fps){
 if($('ngTrFrom')){
   $('ngTrFrom').onchange=()=>{ngTrSrc.from=$('ngTrFrom').value;schedulePreview()};
   $('ngTrTo').onchange=()=>{ngTrSrc.to=$('ngTrTo').value;schedulePreview()};
-  $('ngTrDur').onchange=()=>{if(!trMode())return;const v=Math.max(0.2,Math.min(10,parseFloat($('ngTrDur').value)||1.5));$('ngTrDur').value=v;ng.graph.duration=v;ngChanged()};
+  $('ngTrDur').onchange=()=>{if(!trMode())return;const v=trDur($('ngTrDur').value);$('ngTrDur').value=v;ng.graph.duration=v;ngChanged()};
   $('ngTrScrub').oninput=()=>{ngTrPaused=true;ngK=Number($('ngTrScrub').value)||0;drawFrame()};
   $('ngTrPlay').onclick=()=>{ngTrPaused=false};
 }
@@ -2530,7 +2542,7 @@ async function loadGraphPreview(){
     }else if(!ngExternalSpecs.length && ngExternalPoll){clearInterval(ngExternalPoll);ngExternalPoll=null;ngExternalRevision=-1;ngExternalSignature=null;ngExternalSpecs=[];}
     ngAlgoErr=d.algo_errors||{};refreshAlgoStatus();
     ngCycleSec=d.cycle_sec||0;
-    $('ngInfo').textContent=(isTr?`${d.total} frame · ${(Number(ng.graph.duration)||1.5)} s`:`${d.total} frame per ciclo`+(d.total>400?' (anteprima dei primi 400)':''))+' · anteprima a colori'
+    $('ngInfo').textContent=(isTr?`${d.total} frame · ${trDur(ng.graph.duration)} s`:`${d.total} frame per ciclo`+(d.total>400?' (anteprima dei primi 400)':''))+' · anteprima a colori'
       +(d.warnings&&d.warnings.length?' · ⚠ '+d.warnings.join('; '):'');
     clearInterval(ngLoop); drawFrame();
     if(isTr)ngTrLoopStart(fps);
@@ -2841,19 +2853,63 @@ async function switchPlBoard(id){
   fillSources();await loadSlots(0);await loadPlaylist();$('plStatus').textContent='';pollStatus();
 }
 function fillSources(){ fillSelect($('plSource'),devices.filter(d=>String(d.id)!==plDid()),$('plSource').value,'Scegli una board…'); }
-function makePlaylistTransitionSelect(it,onChange){
-  const sel=document.createElement('select');
+function fillTransitionOptions(sel,current){
   const none=document.createElement('option');none.value='0';none.textContent='Nessuna';sel.appendChild(none);
   transitions.forEach(t=>{
-    const o=document.createElement('option');o.value=String(t.id);o.textContent=t.name;sel.appendChild(o);
+    const o=document.createElement('option');o.value=String(t.id);o.textContent=t.name;o.dataset.noTranslate='1';sel.appendChild(o);
   });
-  const current=Number(it.transition_id)||0;
   if(current&&!transitions.some(t=>Number(t.id)===current)){
     const o=document.createElement('option');o.value=String(current);o.textContent=`#${current} (transizione non trovata)`;sel.appendChild(o);
   }
+}
+// key: 'transition_id' (ingresso) oppure 'transition_out_id' (uscita)
+function makePlaylistTransitionSelect(it,onChange,key='transition_id'){
+  const sel=document.createElement('select');
+  const current=Number(it[key])||0;
+  fillTransitionOptions(sel,current);
   sel.value=String(current);
-  sel.onchange=()=>{it.transition_id=Number(sel.value)||0;onChange()};
+  sel.onchange=()=>{it[key]=Number(sel.value)||0;onChange()};
   return sel;
+}
+// Ingresso, bottone «copia l'ingresso sull'uscita», uscita: tre campi affiancati nella riga.
+function makePlaylistTransitionFields(it,onChange,fieldFn){
+  const tin=makePlaylistTransitionSelect(it,onChange,'transition_id');
+  const tout=makePlaylistTransitionSelect(it,onChange,'transition_out_id');
+  const copy=document.createElement('button');copy.type='button';copy.className='trcopy';copy.textContent='→';
+  copy.title="Copia la transizione in ingresso su quella in uscita";
+  copy.onclick=()=>{
+    it.transition_out_id=Number(it.transition_id)||0;
+    if(![...tout.options].some(o=>o.value===String(it.transition_out_id))){tout.replaceChildren();fillTransitionOptions(tout,it.transition_out_id)}
+    tout.value=String(it.transition_out_id);onChange();
+  };
+  return [fieldFn('TRANSIZIONE IN INGRESSO',tin,'tr'),fieldFn('',copy,'trbtn'),fieldFn('TRANSIZIONE IN USCITA',tout,'tr')];
+}
+// Barra sopra le righe: imposta la stessa transizione (ingresso e/o uscita) su tutte le righe che non sono pause.
+// Il menu mostra il valore comune, oppure «Diverse» se le righe non coincidono.
+function renderTransitionBulkBar(box,items,onApply){
+  box.replaceChildren();
+  const rows=items.filter(it=>itemType(it)!=='pause');
+  if(!rows.length){box.classList.add('hidden');return}
+  box.classList.remove('hidden');
+  const title=document.createElement('span');title.className='trall-title';title.textContent='Transizioni per tutte le righe';
+  box.appendChild(title);
+  [['transition_id','IN INGRESSO'],['transition_out_id','IN USCITA']].forEach(([key,label])=>{
+    const vals=new Set(rows.map(it=>Number(it[key])||0));
+    const sel=document.createElement('select');
+    const mixed=vals.size>1;
+    if(mixed){const o=document.createElement('option');o.value='';o.textContent='Diverse';sel.appendChild(o)}
+    fillTransitionOptions(sel,mixed?0:[...vals][0]);
+    sel.value=mixed?'':String([...vals][0]);
+    sel.onchange=()=>{
+      if(sel.value==='')return;
+      const v=Number(sel.value)||0;
+      rows.forEach(it=>{it[key]=v});
+      onApply();
+    };
+    const w=document.createElement('div');w.className='f';
+    const l=document.createElement('label');l.textContent=label;
+    w.append(l,sel);box.appendChild(w);
+  });
 }
 async function openPlaylistView(){
   $('plStatus').textContent='';
@@ -2889,8 +2945,11 @@ const plHeight=()=>devices.find(d=>String(d.id)===plDid())?.height||8;
 const itemType=it=>it.type||'animation';
 function autoDuration(it){ const px=(it.text||'').length*6,W=plWidth(); return px<=W?5:Math.min(86400,Math.ceil((px+W)/Math.max(1,it.fps||8))+1); }
 let plFlash=-1;
+function renderPlTransitionBar(){ renderTransitionBulkBar($('plTrAll'),plItems,()=>{plDirty=true;renderPlaylist()}); }
+function renderApiPlTransitionBar(){ renderTransitionBulkBar($('apiPlTrAll'),apiPlItems,()=>{apiPlDirty=true;renderApiPlItems()}); }
 function renderPlaylist(){
   const box=$('plItems');box.replaceChildren();
+  renderPlTransitionBar();
   const bd=devices.find(d=>String(d.id)===plDid());
   $('plBoardInfo').textContent=bd?`Board: ${bd.width}×${bd.height} · ${bd.color?'a colori':'monocromatica'}${bd.rotate?' · orientamento ruotato 180°':''}`:'';
   $('plNote').classList.toggle('hidden',!plIsColor());
@@ -2944,7 +3003,7 @@ function renderPlaylist(){
     const en=document.createElement('input');en.type='checkbox';en.checked=it.enabled!==false;
     en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked)};
     const parts=[field('pos','N°',pos),field('chk en','ATTIVO',en),first,field('num','DURATA (s)',dur)];
-    if(t!=='pause')parts.push(field('wide','TRANSIZIONE IN INGRESSO',makePlaylistTransitionSelect(it,()=>{plDirty=true})));
+    if(t!=='pause')parts.push(...makePlaylistTransitionFields(it,()=>{plDirty=true;renderPlTransitionBar()},(l,el,c)=>field(c,l,el)));
     if(t!=='pause'){
       const a=t==='animation'?animations.find(x=>Number(x.id)===it.animation_id):null;
       const aw=a?Number(a.width)||8:0, ah=a?Number(a.height)||8:0;
@@ -3010,7 +3069,7 @@ function addItem(type='animation'){
   if(type==='animation'&&!animations.length){$('plStatus').textContent='Non ci sono animazioni disponibili.';return}
   if(type==='graph'&&!graphs.length){$('plStatus').textContent='Non ci sono grafi: creane uno in ◈ Nodi.';return}
   const last=plItems[plItems.length-1];
-  const it={type,enabled:true,transition_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?graphs[0].id:0,text:'',duration:10,fps: (type === 'graph')
+  const it={type,enabled:true,transition_id:0,transition_out_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?graphs[0].id:0,text:'',duration:10,fps: (type === 'graph')
   ? Math.min(30, Math.max(1, Number($('ngFps').value) || 8))
   : (last?.type === 'clock' ? 8 : (last?.fps ?? 8)),color:last?.color??'#00ff66',brightness:last?.brightness??100,rotate:last?.rotate??(devices.find(d=>String(d.id)===plDid())?.rotate??false),use_palette:last?.use_palette??true,auto_duration:false,repeat_x:0,scale:1};
   if(type==='animation'){
@@ -3120,13 +3179,14 @@ function apiPlField(label,el,cls=''){
 }
 function renderApiPlItems(){
   const box=$('apiPlItems');box.replaceChildren();
+  renderApiPlTransitionBar();
   if(!apiPlItems.length){const p=document.createElement('p');p.className='muted';p.textContent='Nessun oggetto. Aggiungi animazioni, grafi o altri elementi.';box.append(p);return}
   apiPlItems.forEach((it,i)=>{
     const row=document.createElement('div');row.className='plrow'+(it.enabled===false?' off':'');
     const type=document.createElement('select');[['animation','Animazione'],['graph','Grafo'],['text','Testo'],['clock','Orologio'],['pause','Pausa']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)});type.value=it.type||'animation';
     type.onchange=()=>{it.type=type.value;apiPlDirty=true;renderApiPlItems()};
     row.append(apiPlField('TIPO',type,'num'));
-    if(it.type!=='pause')row.append(apiPlField('TRANSIZIONE IN INGRESSO',makePlaylistTransitionSelect(it,()=>{apiPlDirty=true}),'wide'));
+    if(it.type!=='pause')row.append(...makePlaylistTransitionFields(it,()=>{apiPlDirty=true;renderApiPlTransitionBar()},apiPlField));
     if(it.type==='animation'||!it.type){
       const sel=document.createElement('select');animations.forEach(a=>{const o=document.createElement('option');o.value=a.id;o.textContent=a.name;sel.append(o)});
       if(!animations.some(a=>Number(a.id)===Number(it.animation_id))){const o=document.createElement('option');o.value=it.animation_id;o.textContent=`#${it.animation_id} (non trovata)`;sel.append(o)}
@@ -3160,7 +3220,7 @@ function renderApiPlItems(){
 function addApiPlItem(type){
   if(type==='animation'&&!animations.length){$('apiPlStatus').textContent='Non ci sono animazioni disponibili.';return}
   if(type==='graph'&&!graphs.length){$('apiPlStatus').textContent='Non ci sono grafi salvati.';return}
-  apiPlItems.push({type,enabled:true,transition_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?Number(graphs[0].id):0,text:'',duration:10,fps:8,color:'#00ff66',brightness:100,rotate:false,use_palette:true,pause_mode:'hold',auto_duration:false,repeat_x:0,scale:1});
+  apiPlItems.push({type,enabled:true,transition_id:0,transition_out_id:0,animation_id:type==='animation'?Number(animations[0].id):0,graph_id:type==='graph'?Number(graphs[0].id):0,text:'',duration:10,fps:8,color:'#00ff66',brightness:100,rotate:false,use_palette:true,pause_mode:'hold',auto_duration:false,repeat_x:0,scale:1});
   apiPlDirty=true;renderApiPlItems();
 }
 async function saveApiPlaylist(){
@@ -3451,6 +3511,7 @@ document.addEventListener('keydown',e=>{
   if(mod&&key==='a'){ e.preventDefault(); setSelection([...ng.graph.nodes.map(n=>n.id),'out']); }
   else if(mod&&key==='d'&&ngSel.size){ e.preventDefault(); duplicateSelected(); }
   else if((e.key==='Delete'||e.key==='Backspace')&&ngSel.size){ e.preventDefault(); deleteSelected(); }
+  else if(e.key==='Escape'&&!$('ngHelp').classList.contains('hidden')){ setNgHelp(false); }
   else if(e.key==='Escape'&&ngSel.size){ setSelection([]); }
 });
 $('ngName').oninput=()=>{ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate'};
@@ -3458,6 +3519,14 @@ $('ngSave').onclick=()=>saveGraph(false);
 $('ngDup').onclick=()=>{$('ngName').value=($('ngName').value.trim()||'Grafo')+' (copia)';saveGraph(true)};
 $('ngDel').onclick=deleteGraph;
 $('ngResetView').onclick=fitView;
+// Guida dell'editor: pannello sopra l'area dei nodi, aperto solo su richiesta
+function setNgHelp(open){
+  $('ngHelp').classList.toggle('hidden',!open);
+  $('ngHelpBtn').classList.toggle('active',open);
+  $('ngHelpBtn').setAttribute('aria-expanded',open?'true':'false');
+}
+$('ngHelpBtn').onclick=()=>setNgHelp($('ngHelp').classList.contains('hidden'));
+$('ngHelpClose').onclick=()=>setNgHelp(false);
 $('ngExport').onclick=exportGraph;
 $('ngExportAll').onclick=exportAllGraphs;
 $('ngImport').onclick=()=>$('ngImportFile').click();
@@ -3469,7 +3538,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['line','rect','circle','polygon','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';

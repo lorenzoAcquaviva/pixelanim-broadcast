@@ -660,7 +660,7 @@ def clock_key_seconds():
 
 # ─── Grafi a nodi ────────────────────────────────────────────────────────────
 
-GRAPH_SOURCE_TYPES = {"time", "random", "progress"}
+GRAPH_SOURCE_TYPES = {"time", "random", "progress", "value"}
 GRAPH_EXTERNAL_TYPES = {"external"}
 GRAPH_MEASURE_TYPES = {"width"}
 GRAPH_DERIVED_TYPES = {"math"}
@@ -669,7 +669,7 @@ GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TY
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_ALGO_BIND_PORTS = {"in1", "in2"}
 GRAPH_MATH_OPS = {"add", "sub", "mul", "div"}
-GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "subgraph", "animation", "algo", "viewport",
+GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc", "subgraph", "animation", "algo", "viewport",
                     "tr_from", "tr_to"}
 GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix"}
 # Nodi disponibili solo nei grafi di tipo "transition" (effetti tra un elemento del palinsesto e il successivo):
@@ -682,7 +682,7 @@ TRANSITION_MAX_FRAMES = 300
 GRAPH_OUT_TYPES = GRAPH_DRAW_TYPES.union(GRAPH_MOD_TYPES)
 GRAPH_NODE_TYPES = GRAPH_OUT_TYPES.union(GRAPH_VALUE_TYPES)
 GRAPH_TIME_MODES = {"linear", "pingpong", "sine", "once"}
-GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2", "lati", "rot", "ri"}
+GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2", "lati", "rot", "ri", "ang", "th"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
 GRAPH_TEXT_BIND_PORTS = {"text"}
@@ -763,6 +763,8 @@ def _eval_random(p, k):
 
 def _eval_value(node, k, fps):
     p = node.get("params") or {}
+    if node.get("type") == "value":
+        return _algo_num(_pf(p, "v", 0.0))      # Valore: costante, uguale in ogni frame
     return _eval_random(p, k) if node.get("type") == "random" else _eval_time(p, k / max(1, fps))
 
 
@@ -1112,6 +1114,9 @@ def check_graph(graph):
             ep["key"] = key
             ep["default"] = _algo_num(_pf(ep, "default", 0.0))
             ep["timeout"] = _pi(ep, "timeout", 0, 86400, 30)
+        if n["type"] == "value":
+            vp = n.setdefault("params", {})
+            vp["v"] = _algo_num(_pf(vp, "v", 0.0))
         if n["type"] == "math":
             n.setdefault("params", {})["op"] = n["params"].get("op") if n["params"].get("op") in GRAPH_MATH_OPS else "add"
         if n["type"] == "progress":
@@ -1152,7 +1157,7 @@ def check_graph(graph):
                 raise HTTPException(400, f"Il nodo {to_node['type']} accetta solo la porta 'in'")
             continue
         if frm_node["type"] not in GRAPH_VALUE_TYPES:
-            raise HTTPException(400, "Solo un nodo Tempo, Casuale, Input esterno, Larghezza, Matematica o Algoritmico può essere sorgente di un binding")
+            raise HTTPException(400, "Solo un nodo Valore, Tempo, Casuale, Input esterno, Larghezza, Matematica o Algoritmico può essere sorgente di un binding")
         if frm_node["type"] == "algo" and str(l.get("from_port")) not in ("1", "2"):
             raise HTTPException(400, "Un nodo Algoritmico si collega a una porta blu solo tramite le sue uscite 1 e 2")
         if to_node["type"] == "repeat":
@@ -1522,7 +1527,9 @@ def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
         tnode = time_nodes.get(src)
         if tnode:
             tn_p = tnode.get("params") or {}
-            if tnode.get("type") == "random":
+            if tnode.get("type") == "value":
+                pass        # costante: non allunga il ciclo
+            elif tnode.get("type") == "random":
                 step = max(1, _pi(tn_p, "step", 1, 256, 1))
                 periods.append(max(16, step * fps * 4))
             elif tn_p.get("mode") == "once":
@@ -1567,6 +1574,33 @@ def _plot_line(canvas, x0, y0, x1, y1, color, width, height, thick=1):
         if e2 < dx:
             err += dx
             y0 += sy
+
+
+def _draw_arc(canvas, cx, cy, r, start_deg, sweep_deg, thick, color, fill, width, height):
+    """Arco di cerchio di raggio r: parte da start_deg e prosegue per sweep_deg gradi (0° = in alto, senso orario).
+    Contorno spesso `thick` pixel verso l'interno (con thick=1 è lo stesso bordo del nodo Cerchio);
+    con fill è un settore (fetta di torta). Un pixel è disegnato se il suo centro cade nell'arco."""
+    if sweep_deg <= 0:
+        return
+    if r <= 0:
+        if 0 <= cx < width and 0 <= cy < height:
+            canvas[cy][cx] = color
+        return
+    full = sweep_deg >= 360
+    outer = r + 0.5
+    inner = -1.0 if fill else r - max(1, thick) + 0.5
+    outer2, inner2 = outer * outer, (inner * inner if inner > 0 else -1.0)
+    for yy in range(max(0, int(cy - outer) - 1), min(height, int(cy + outer) + 2)):
+        for xx in range(max(0, int(cx - outer) - 1), min(width, int(cx + outer) + 2)):
+            dx, dy = xx - cx, yy - cy
+            d2 = dx * dx + dy * dy
+            if d2 > outer2 or d2 < inner2:
+                continue
+            if not full and d2 > 0:
+                a = math.degrees(math.atan2(dx, -dy))          # 0° in alto, cresce in senso orario (y verso il basso)
+                if (a - start_deg) % 360 > sweep_deg + 1e-9:
+                    continue
+            canvas[yy][xx] = color
 
 
 def _draw_polygon(canvas, cx, cy, r, sides, rot_deg, color, fill, width, height, inner_pct=0):
@@ -1736,6 +1770,12 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
         rot = _resolve(p, "rot", time_values, binds_for_node, -3600, 3600, 0)
         inner = _resolve(p, "ri", time_values, binds_for_node, 5, 95, 50) if p.get("forma") == "star" else 0
         _draw_polygon(canvas, x, y, r, sides, rot, color, p.get("fill", False), width, height, inner)
+    elif t == "arc":
+        r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 3)
+        start = _resolve(p, "rot", time_values, binds_for_node, -3600, 3600, 0)
+        sweep = _resolve(p, "ang", time_values, binds_for_node, 0, 360, 270)
+        thick = _resolve(p, "th", time_values, binds_for_node, 1, 64, 1)
+        _draw_arc(canvas, x, y, r, start, sweep, thick, color, p.get("fill", False), width, height)
     elif t == "circle":
         r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 4)
         ry = _resolve(p, "ry", time_values, binds_for_node, 0, 256, 0) if (p.get("ry") or binds_for_node.get("ry")) else 0
@@ -1977,7 +2017,7 @@ def _draw_animation(matrix, n, k, ctx):
         _blit(matrix, frame, n, ctx, "anim")
 
 
-_PADDABLE_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon"}
+_PADDABLE_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc"}
 
 
 def _eval_padded(node_id, k, ctx, ox, oy, cw, ch):
@@ -3687,22 +3727,46 @@ def _active_frames_rgb(device_id, total, fps_tr, lead=0.0):
 _tr_lead = {}
 
 
-async def play_playlist_transition(device, item, link):
-    """Esegue la transizione associata all'elemento in ingresso.
+def _playlist_transition_ids(prev_item, item):
+    """Transizioni tra `prev_item` (che finisce) e `item` (che entra): (uscita, ingresso), 0 = nessuna.
+
+    - Solo una delle due: passaggio diretto da `prev_item` a `item` con quella transizione.
+    - Tutte e due: prima l'uscita porta `prev_item` allo schermo spento, poi l'ingresso fa apparire
+      `item` dallo schermo spento.
+    - Verso una pausa vale solo l'uscita, e solo se la pausa spegne o libera la board (con «ultimo
+      fotogramma fermo» non c'è niente verso cui sfumare). Una pausa non ha transizione in uscita."""
+    if prev_item is None:
+        return 0, 0
+
+    def _id(value):
+        try:
+            return max(0, int(value or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    out_id = _id(prev_item.get("transition_out_id")) if prev_item.get("type") != "pause" else 0
+    if item.get("type") == "pause":
+        return (out_id if item.get("pause_mode", "hold") in ("blank", "release") else 0), 0
+    return out_id, _id(item.get("transition_id"))
+
+
+async def play_playlist_transition(device, item, link, transition_id, prev_item=None,
+                                   to_blank=False, from_blank=False):
+    """Esegue una transizione tra l'elemento precedente e `item` (vedi `_playlist_transition_ids`).
+
+    `to_blank`: sfuma verso lo schermo spento invece che verso `item` (uscita seguita da un ingresso,
+    o verso una pausa). `from_blank`: parte dallo schermo spento invece che dai frame in onda.
 
     Ritorna (link, partenza, preparazione). `partenza` è l'istante (time.monotonic) in cui la transizione
     è partita sulla board (None se non c'è stata). `preparazione` è il task che prepara (carica+codifica)
     l'elemento entrante MENTRE la transizione gira: a fine transizione basta inviarlo, senza il blocco
     di render/codifica che prima lasciava la board ferma sull'ultimo frame. Il frame di partenza
     dell'animazione entrante viene calcolato al momento dell'invio (nessun salto)."""
-    try:
-        transition_id = int(item.get("transition_id") or 0)
-    except (TypeError, ValueError):
-        transition_id = 0
-    if not transition_id or item.get("type") == "pause":
+    if not transition_id:
         return link, None, None
+    to_blank = to_blank or item.get("type") == "pause"
     did = device["id"]
-    if not (active_frames.get(did) or {}).get("frames"):
+    if not from_blank and not (active_frames.get(did) or {}).get("frames"):
         return link, None, None  # primo elemento del giro o nessun frame precedente
     graph = graph_data(transition_id)
     if not graph or graph.get("kind") != "transition":
@@ -3710,22 +3774,29 @@ async def play_playlist_transition(device, item, link):
         return link, None, None
 
     width, height = int(device["width"]), int(device["height"])
-    fps = max(1, min(30, int(item.get("fps", 8) or 8)))
+    # Verso lo schermo spento la transizione usa la velocità e i colori dell'elemento che esce.
+    look = (prev_item or item) if to_blank else item
+    fps = max(1, min(30, int(look.get("fps", 8) or 8)))
     duration = max(0.2, min(10.0, float(graph.get("duration", 1.5) or 1.5)))
     total = max(2, min(TRANSITION_MAX_FRAMES, int(round(duration * fps))))
     prep = None
     try:
         t0 = time.monotonic()
-        content = await load_content(device, item)   # un solo caricamento, condiviso
-        incoming = await _transition_incoming_frames_rgb(device, item, total, fps, content=content)
-        if incoming is None:
-            return link, None, None
-        # Preparazione dell'elemento entrante in parallelo alla transizione.
-        prep = asyncio.create_task(_prepare_item_payload(device, item, content=content))
+        blank = [[None] * width for _ in range(height)]
+        if to_blank:
+            incoming = [blank] * total          # sfuma verso la board spenta
+        else:
+            content = await load_content(device, item)   # un solo caricamento, condiviso
+            incoming = await _transition_incoming_frames_rgb(device, item, total, fps, content=content)
+            if incoming is None:
+                return link, None, None
+            # Preparazione dell'elemento entrante in parallelo alla transizione.
+            prep = asyncio.create_task(_prepare_item_payload(device, item, content=content))
         lead = _tr_lead.get(did, 0.3)
-        outgoing = _active_frames_rgb(did, total, fps, lead=lead)
+        outgoing = [blank] * total if from_blank else _active_frames_rgb(did, total, fps, lead=lead)
         if outgoing is None:
-            prep.cancel()
+            if prep is not None:
+                prep.cancel()
             return link, None, None
         result = await _render_in_pool(
             graph, width, height, fps, max_frames=total, max_out=None,
@@ -3734,7 +3805,8 @@ async def play_playlist_transition(device, item, link):
         )
         frames = result.get("frames") or []
         if not frames:
-            prep.cancel()
+            if prep is not None:
+                prep.cancel()
             return link, None, None
         palette = result.get("palette") or get_palette()
         color_board = bool(device["color"])
@@ -3743,8 +3815,8 @@ async def play_playlist_transition(device, item, link):
         if color_board:
             encoded = encode_color(wrapped, width, height, rotate=False)
             palette96 = build_palette(
-                True, item.get("color", "#00ff66"),
-                int(item.get("brightness", 100)), palette)
+                True, look.get("color", "#00ff66"),
+                int(look.get("brightness", 100)), palette)
             active_palette = ["#" + palette96[i:i + 6] for i in range(0, 96, 6)]
             await link.cplay(encoded, palette96, fps, False)
             started = time.monotonic()
@@ -3752,7 +3824,7 @@ async def play_playlist_transition(device, item, link):
                               active_palette, [0, 0, 0], running=True)
         else:
             encoded = encode_animation(wrapped, width, height, rotate=False)
-            rgb = rgb_from(item.get("color", "#00ff66"), int(item.get("brightness", 100)))
+            rgb = rgb_from(look.get("color", "#00ff66"), int(look.get("brightness", 100)))
             await link.play(encoded, fps, rgb, False)
             started = time.monotonic()
             _set_active_frame(did, encoded, fps, width, height, False,
@@ -4273,8 +4345,17 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     log.info(f"[playlist] device={device_id} idx={idx + 1}/{len(items)} shuffle={bool(dict(device).get('shuffle'))}")
                     trans_started = None
                     prep_task = None
-                    if last_item is not None and item.get("transition_id") and item.get("type") != "pause":
-                        link, trans_started, prep_task = await play_playlist_transition(dict(device), item, link)
+                    out_id, in_id = _playlist_transition_ids(last_item, item)
+                    if out_id and in_id:
+                        # uscita verso lo schermo spento, poi ingresso dallo schermo spento
+                        link, out_started, _ = await play_playlist_transition(
+                            dict(device), item, link, out_id, prev_item=last_item, to_blank=True)
+                        link, trans_started, prep_task = await play_playlist_transition(
+                            dict(device), item, link, in_id, prev_item=last_item,
+                            from_blank=out_started is not None)
+                    elif out_id or in_id:
+                        link, trans_started, prep_task = await play_playlist_transition(
+                            dict(device), item, link, out_id or in_id, prev_item=last_item)
                     prepared = None
                     if prep_task is not None:
                         try:

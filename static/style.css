@@ -37,6 +37,12 @@ button:disabled{opacity:.5}
 .plrow .f.chk{align-items:center}
 .plrow .f.chk input{width:auto;margin-top:10px}
 .plrow button{padding:8px 11px}
+.plrow .f.tr{flex:0 1 170px}
+.plrow .f.trbtn button{padding:8px 9px}
+.trall{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;background:#0c131b;border:1px dashed #2d3a4b;border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.trall .trall-title{flex:1 1 100%;font-size:12px;color:#9fb0c3}
+.trall .f{display:flex;flex-direction:column;flex:0 1 200px}
+.trall .f label{margin-bottom:3px;font-size:11px}
 .nav{display:flex;gap:8px}
 .nav button.active{background:#39c98a;color:#0b1016;opacity:1}
 
@@ -53,6 +59,7 @@ button:disabled{opacity:.5}
 .node.repeat{border-color:#ffa500}
 .node.combine,.node.color,.node.move,.node.rotate,.node.scale,.node.mirror,.node.blink,.node.trail{border-color:#ffa500}
 .node.random{border-color:#ffd21f}
+.node.value{border-color:#f472b6}
 .node.width{border-color:#00e5c8}
 .node.math{border-color:#9be15d}
 .node.external{border-color:#38bdf8}
@@ -63,6 +70,7 @@ button:disabled{opacity:.5}
 .node.time .hd{background:#3a2a55}
 .node.repeat .hd,.node.combine .hd,.node.color .hd,.node.move .hd,.node.rotate .hd,.node.scale .hd,.node.mirror .hd,.node.blink .hd,.node.trail .hd{background:#3d2e1a}
 .node.random .hd{background:#4a3a15}
+.node.value .hd{background:#4a1a35}
 .node.width .hd{background:#103a38}
 .node.math .hd{background:#26400f}
 .node.external .hd{background:#12364a}
@@ -92,6 +100,7 @@ button:disabled{opacity:.5}
 .port.dyn{left:-9px;background:#2f8bff}
 .port.o.time-out{background:#a855f7}
 .port.o.random-out{background:#ffd21f}
+.port.o.value-out{background:#f472b6}
 .port.o.width-out{background:#00e5c8}
 .port.o.math-out{background:#9be15d}
 .port.o.external-out{background:#38bdf8}
@@ -255,11 +264,11 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPalette .ngadd.ng-has-input .ng-node-label::before{content:'';position:absolute;left:-6px;top:8px;width:9px;height:12px;border:1px solid #999;border-radius:4px;background:#ddd}
 .ng-node-label{position:relative;display:flex;align-items:center;justify-content:center;flex:1;padding:0 7px;white-space:nowrap}
 #ngPalette .ng-node-pixel,#ngPalette .ng-node-line{--node-bg:#a9c0d2;--node-icon:#8da9c0}
-#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-polygon,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
+#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-arc,#ngPalette .ng-node-polygon,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
 #ngPalette .ng-node-text,#ngPalette .ng-node-clock{--node-bg:#c6e7c8;--node-icon:#a4d2aa}
 #ngPalette .ng-node-subgraph,#ngPalette .ng-node-animation{--node-bg:#d7d7d7;--node-icon:#b9b9b9}
 #ngPalette .ng-node-algo,#ngPalette .ng-node-math{--node-bg:#d9c9e8;--node-icon:#b29bc9}
-#ngPalette .ng-node-time,#ngPalette .ng-node-random,#ngPalette .ng-node-width,#ngPalette .ng-node-external{--node-bg:#a8d1da;--node-icon:#80b5c1}
+#ngPalette .ng-node-value,#ngPalette .ng-node-time,#ngPalette .ng-node-random,#ngPalette .ng-node-width,#ngPalette .ng-node-external{--node-bg:#a8d1da;--node-icon:#80b5c1}
 #ngPalette .ng-node-repeat,#ngPalette .ng-node-combine,#ngPalette .ng-node-color{--node-bg:#ead7a5;--node-icon:#d1b875}
 #ngPalette .ng-node-move,#ngPalette .ng-node-rotate,#ngPalette .ng-node-scale,#ngPalette .ng-node-mirror,#ngPalette .ng-node-blink,#ngPalette .ng-node-trail,#ngPalette .ng-node-viewport{--node-bg:#e4b9b9;--node-icon:#cb9292}
 #ngPalette .ngadd.filtered-out{display:none}
@@ -468,3 +477,24 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPickList .ng-pick-empty{color:#7f8ea3;font-size:12px;padding:6px 8px}
 /* Versione installata accanto al titolo */
 header .app-version{font-size:11px;letter-spacing:1px;color:#7f8ea3;font-weight:normal;margin-left:6px}
+
+/* Editor dei nodi a tutta altezza: header compatto, niente scroll della pagina */
+body.nodes-active header{max-width:none;padding:6px 16px;font-size:17px}
+body.nodes-active header button.small{padding:5px 10px;font-size:12px}
+body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
+#nodesView>section{padding:10px 12px;margin-bottom:0}
+#nodesView .ng-toolbar{margin:0}
+.ng-editor-layout{position:relative}
+.ng-help{position:absolute;top:10px;right:10px;z-index:30;width:min(620px,calc(100% - 220px));max-height:calc(100% - 20px);overflow:auto;box-sizing:border-box;background:#1a2330f2;border:1px solid #39485c;border-radius:8px;padding:12px 34px 12px 14px;box-shadow:0 6px 24px #000a;line-height:1.5}
+.ng-help p{margin:0}
+.ng-help-close{position:absolute;top:6px;right:6px;padding:1px 8px;font-size:16px;line-height:1.2;background:#222f40;color:#c9d4e3;border:1px solid #2d3a4b;border-radius:5px;cursor:pointer}
+#ngHelpBtn.active{background:#39c98a;color:#0c1219}
+@media(min-width:1150px){
+ body.nodes-active{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+ body.nodes-active header{flex:0 0 44px;height:44px;box-sizing:border-box;flex-wrap:nowrap}
+ body.nodes-active main#nodesView{flex:1 1 auto;min-height:0;width:100%;box-sizing:border-box;display:flex;flex-direction:column;padding-left:16px;padding-right:calc(var(--ng-pv-w,280px) + 28px)}
+ #nodesView>section{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+ #nodesView .ng-editor-layout{flex:1 1 auto;min-height:0;margin:8px 0 0}
+ #nodesView #ngWrap,#nodesView #ngPalette{height:auto;min-height:0;max-height:none;resize:none}
+ body.nodes-active #ngPreviewPanel{top:44px;right:12px;max-height:calc(100dvh - 54px)}
+}

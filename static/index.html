@@ -105,6 +105,7 @@
 </div>
 <div id="plRun" class="muted"></div>
 <p id="plNote" class="muted hidden">Board a colori: con <b>Palette</b> attiva i pixel usano i colori della palette.</p>
+<div id="plTrAll" class="trall hidden"></div>
 <div id="plItems"></div>
 <div class="actions" style="margin-top:12px">
 <button id="plAdd" type="button" class="small">＋ Animazione</button>
@@ -147,6 +148,7 @@
   <h3>BOARD INTERESSATE</h3>
   <div id="apiPlBoards" class="grid"></div>
   <h3>OGGETTI DA ESEGUIRE</h3>
+  <div id="apiPlTrAll" class="trall hidden"></div>
   <div id="apiPlItems"></div>
   <div class="actions" style="margin-top:12px">
     <button id="apiPlAddAnimation" type="button" class="small">＋ Animazione</button>
@@ -184,6 +186,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
   <button id="ngDup" type="button" class="small">Duplica</button>
   <button id="ngDel" type="button" class="small danger">Elimina</button>
   <button id="ngResetView" type="button" class="small" title="Inquadra tutti i nodi">⌖ Inquadra</button>
+  <button id="ngHelpBtn" type="button" class="small" aria-expanded="false" aria-controls="ngHelp" title="Mostra o nascondi la guida dell'editor">? Guida</button>
   <select id="ngNewTr" class="small" title="Crea una transizione da un modello"><option value="">＋ Transizione…</option></select>
   <input id="ngImportFile" type="file" accept=".json,application/json" class="hidden">
   <details class="ngadd-menu ngfile-menu">
@@ -215,6 +218,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
           <button type="button" class="ngadd ng-node-line" data-type="line" data-icon="╱" draggable="true">Linea</button>
           <button type="button" class="ngadd ng-node-rect" data-type="rect" data-icon="▰" draggable="true">Rettangolo</button>
           <button type="button" class="ngadd ng-node-circle" data-type="circle" data-icon="●" draggable="true" title="Cerchio o ellisse">Cerchio</button>
+          <button type="button" class="ngadd ng-node-arc" data-type="arc" data-icon="◔" draggable="true" title="Arco o settore di cerchio: inizio e ampiezza in gradi (0° in alto, senso orario)">Arco</button>
           <button type="button" class="ngadd ng-node-polygon" data-type="polygon" data-icon="⬟" draggable="true" title="Poligono regolare o stella, da 3 a 10 lati o punte">Poligono</button>
           <button type="button" class="ngadd ng-node-gradient" data-type="gradient" data-icon="◒" draggable="true">Gradiente</button>
           <button type="button" class="ngadd ng-node-bitmap" data-type="bitmap" data-icon="▦" draggable="true">Bitmap</button>
@@ -228,6 +232,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
       <details class="ng-palette-group" open>
         <summary>Valori</summary>
         <div class="ng-palette-items">
+          <button type="button" class="ngadd ng-node-value" data-type="value" data-icon="#" draggable="true">Valore</button>
           <button type="button" class="ngadd ng-node-time" data-type="time" data-icon="◴" draggable="true">Tempo</button>
           <button type="button" class="ngadd ng-node-random" data-type="random" data-icon="⚄" draggable="true">Casuale</button>
           <button type="button" class="ngadd ng-node-width" data-type="width" data-icon="↔" draggable="true">Larghezza</button>
@@ -267,11 +272,14 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
     </div>
   </aside>
   <div id="ngWrap"><div id="ngInner"><svg id="ngWires" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
-</div>
-<p class="muted">
+<div id="ngHelp" class="ng-help muted hidden" role="dialog" aria-label="Guida dell'editor">
+  <button id="ngHelpClose" type="button" class="ng-help-close" title="Chiudi la guida" aria-label="Chiudi la guida">×</button>
+  <p>
   Trascina l'<b>header</b> per muovere i nodi. <b>Rotella</b>: zoom. Trascina in <b>zona vuota</b>: pan.
   <b>Pallina verde</b> → <b>Uscita</b>: disegno diretto. <b>Pallina viola/gialla/azzurra/verde</b> → <b>pallina blu</b>: binding parametro. Il nodo <b>Larghezza</b> misura in pixel ciò che gli arriva dall'ingresso (testo, bitmap o qualsiasi nodo di disegno) e può pilotare X, Y, Largh., Alt., ecc. di altri nodi. Il nodo <b>Matematica</b> calcola A + − × ÷ B: A e B sono numeri oppure si legano (porte blu) a Tempo, Casuale, Input esterno, Larghezza o a un altro nodo Matematica; i decimali vengono arrotondati quando il risultato pilota un parametro. Il nodo <b>Grafo</b> incorpora un altro grafo già salvato (nella sua dimensione, es. 8×8) e lo posiziona in X/Y sulla board; usa la versione salvata del grafo, quindi dopo averlo modificato salvalo. Il nodo <b>Animazione</b> inserisce un'animazione di PixelAnim (colori della palette o monocromatica), la posiziona in X/Y e la ripete in loop, un frame per ogni frame del grafo (<i>Rallenta ×</i> li rallenta). Il nodo <b>Algoritmico</b> espone ingressi numerici <code>in1</code>/<code>in2</code> e uscite <code>out1</code>/<code>out2</code> leggibili e scrivibili dallo script Python; le uscite viola 1 e 2 si collegano separatamente alle porte blu. Il nodo <b>Input esterno</b> legge un valore numerico globale ricevuto tramite API. La chiave è salvata nel grafo, il valore resta soltanto in memoria e aggiorna sia l'anteprima sia le board in riproduzione. Il nodo <b>Viewport</b> riceve in ingresso un qualsiasi nodo di disegno o modificatore (anche Grafo, Animazione o Bitmap), più grande del display, e ne mostra una finestra delle dimensioni dell'anteprima/board; con <i>Libero</i> la finestra può uscire dai bordi. Le coordinate <b>X</b> e <b>Y</b> sono collegabili a Tempo, Casuale, Input esterno, Matematica o alle uscite di Algoritmico per spostare dinamicamente la finestra. Ogni nodo ha un range <b>DA/A</b> in secondi per attivarsi solo in una finestra del ciclo.
 </p>
+</div>
+</div>
 </section>
 <aside id="ngPreviewPanel" class="hidden">
 <div class="ng-pv-resize" title="Trascina per cambiare la larghezza · doppio clic: larghezza normale"></div>
