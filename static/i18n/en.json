@@ -872,5 +872,13 @@
   "Inizio (°)": "Start (°)",
   "Ampiezza (°)": "Sweep (°)",
   "Pieno (settore)": "Filled (sector)",
-  "Arco o settore di cerchio: inizio e ampiezza in gradi (0° in alto, senso orario)": "Arc or sector of a circle: start and sweep in degrees (0° at the top, clockwise)"
+  "Arco o settore di cerchio: inizio e ampiezza in gradi (0° in alto, senso orario)": "Arc or sector of a circle: start and sweep in degrees (0° at the top, clockwise)",
+  "⬇ GIF animata": "⬇ Animated GIF",
+  "GIF animata": "Animated GIF",
+  "Scarica un ciclo completo dell'anteprima (misure e FPS attuali) come GIF animata": "Download one full cycle of the preview (current size and FPS) as an animated GIF",
+  "Ingrandimento": "Scale",
+  "Pixel della GIF per ogni punto della matrice": "GIF pixels for each matrix dot",
+  "Griglia LED": "LED grid",
+  "Bordo nero attorno a ogni punto, come i LED dell'anteprima (con ingrandimento da 4 in su)": "Black border around each dot, like the preview LEDs (scale 4 and up)",
+  "Esportazione GIF in corso…": "Exporting GIF…"
 }

@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.8.0] - 2026-12-13
+
+- Nodi: nuova esportazione del grafo come **GIF animata** (menu *Esporta / Importa*): un ciclo completo con le misure e gli FPS dell'anteprima, ingrandimento a scelta e griglia LED facoltativa. Funziona anche con le transizioni.
+- Nodi: l'importazione di una GIF nel nodo **Bitmap** non si blocca più se la GIF ha troppi frame: vengono importati i primi (massimo 1000, meno per le bitmap grandi, così il grafo resta salvabile) e l'editor indica quanti sono stati scartati.
+
 ## [0.7.0] - 2026-12-12
 
 - Render: i grafi statici usati nei palinsesti vengono renderizzati in background al salvataggio del grafo (e all'avvio) e salvati in una cache su disco (`/data/render-cache`, max 64 MB) che sopravvive ai riavvii: la riproduzione parte subito. Salvare un grafo non svuota più la cache degli altri. Le statistiche mostrano anche la cache su disco e i pre-render; l'hit rate conta come hit anche le letture da disco, mentre i pre-render in background non entrano tra le richieste né nella durata media.

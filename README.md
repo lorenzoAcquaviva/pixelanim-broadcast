@@ -9,7 +9,7 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 - Node editor for algorithmic animations (time, randomness, text width, mathematics, etc.)
 - Monitor showing what each board is displaying
 - Automatic playlist start when the application starts
-- JSON import/export for graphs
+- JSON import/export for graphs and export as animated GIF
 
 [🇮🇹 Leggi in italiano](README.it.md)
 
@@ -390,6 +390,7 @@ In the toolbar of the Nodes view:
 
 - **⬇ Export**: downloads the open graph (even if unsaved) as `name.pixelanim-graph.json`.
 - **⬇ All**: downloads all saved graphs in a single backup file.
+- **⬇ Animated GIF**: downloads one full cycle of the graph (with the preview's size and FPS) as a looping GIF. *Scale* sets how many GIF pixels make up one matrix dot (at most 2048 px per side); *LED grid* leaves a black border around each dot, like the preview (scale 4 and up). For a transition, the test run with the sources chosen in the preview is exported. The cycle is limited to 2000 frames.
 - **⬆ Import**: uploads a file.
   - *Single file*: the graph opens in the editor as new and **unsaved**; review it and click **Save**. Also accepts JSON containing only `nodes` and `links`.
   - *Backup*: asks for confirmation and saves all graphs; existing names become "Name (2)", "Name (3)", etc. Invalid graphs are discarded and reported. **Graph** nodes are relinked to imported graphs (by file ID, otherwise by name); if an embedded graph is missing, the import reports it and the node remains without a graph.
@@ -473,6 +474,7 @@ FastAPI's interactive documentation is available at `/docs`.
 | POST | `/api/graphs/render` | Preview: returns a graph's frames |
 | POST | `/api/graphs/validate` | Validate and normalize a graph without saving it |
 | GET | `/api/graphs/export` | Backup of all graphs |
+| POST | `/api/graphs/export-gif` | One cycle of a graph as an animated GIF (`scale`, `grid`) |
 | POST | `/api/graphs/import` | Import multiple graphs (max. 200 per request) |
 | POST | `/api/graph/play` | Play a graph on a board |
 

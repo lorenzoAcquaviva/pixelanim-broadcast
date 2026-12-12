@@ -196,6 +196,11 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
         <h4>Esporta</h4>
         <button id="ngExport" type="button" class="ngitem" title="Scarica il grafo aperto come file JSON">⬇ Grafo aperto</button>
         <button id="ngExportAll" type="button" class="ngitem" title="Scarica tutti i grafi salvati in un unico file JSON (backup)">⬇ Tutti i grafi (backup)</button>
+        <button id="ngExportGif" type="button" class="ngitem" title="Scarica un ciclo completo dell'anteprima (misure e FPS attuali) come GIF animata">⬇ GIF animata</button>
+        <div class="ng-gif-opts">
+          <label title="Pixel della GIF per ogni punto della matrice">Ingrandimento <input id="ngGifScale" type="number" min="1" max="64" value="16"></label>
+          <label title="Bordo nero attorno a ogni punto, come i LED dell'anteprima (con ingrandimento da 4 in su)"><input id="ngGifGrid" type="checkbox" checked> Griglia LED</label>
+        </div>
       </div>
       <div class="ngadd-group">
         <h4>Importa</h4>

@@ -186,6 +186,9 @@ body.ng-pv-collapsed .ng-pv-toggle{right:auto;left:50%;transform:translateX(-50%
 .ngfile-menu>summary:hover{background:#46566b}
 .ngfile-menu[open]>summary{background:#2d3a4b;color:#fff}
 .ngfile-menu .ngadd-content{min-width:250px}
+.ng-gif-opts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:2px 8px 6px 22px;font-size:.85em;color:#b8c4d3}
+.ng-gif-opts label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.ng-gif-opts input[type=number]{width:4em;padding:2px 4px}
 
 .bm-editor{display:flex;flex-direction:column;gap:7px;width:100%;margin:6px 0;min-width:0}
 .bm-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

@@ -1658,7 +1658,7 @@ function createBitmapEditor(n){
     const refreshPreview=async()=>{
       if(!dimsOk()){status.textContent='Larghezza e altezza devono essere tra 1 e 128.';return}
       const id=++reqId;status.textContent='Anteprima in corso…';
-      try{const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(true)});const data=await res.json().catch(()=>({}));if(closed||id!==reqId)return;if(!res.ok)throw new Error(data.detail||'Anteprima non disponibile');if(!data.frames?.length)throw new Error('La GIF non contiene frame');drawResult(data);status.textContent=`Verranno importati ${data.source_frames||1} frame · ${data.width}×${data.height}`}
+      try{const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(true)});const data=await res.json().catch(()=>({}));if(closed||id!==reqId)return;if(!res.ok)throw new Error(data.detail||'Anteprima non disponibile');if(!data.frames?.length)throw new Error('La GIF non contiene frame');drawResult(data);{const src=data.source_frames||1,n=Math.min(src,data.limit||src);status.textContent=(n<src?`Verranno importati ${n} frame su ${src} (limite per ${data.width}×${data.height})`:`Verranno importati ${n} frame`)+` · ${data.width}×${data.height}`}}
       catch(err){if(closed||id!==reqId)return;status.textContent='⚠ '+(err.message||String(err))}
     };
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(refreshPreview,300)};
@@ -1695,7 +1695,7 @@ function createBitmapEditor(n){
       confirm.disabled=true;cancel.disabled=true;confirm.textContent='Importazione…';importGif.disabled=true;importGif.textContent='Importazione…';
       try{
         const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(false)});const data=await res.json();if(!res.ok)throw new Error(data.detail||'Importazione GIF non riuscita');if(!data.frames?.length)throw new Error('La GIF non contiene frame');
-        pushUndo();remapBox.classList.remove('hidden');p.w=data.width;p.h=data.height;layoutCanvas();p.frames=data.frames;p.frame_durations=data.durations||data.frames.map(()=>100);active=0;wIn.value=p.w;hIn.value=p.h;inInput.value=1;outInput.value=p.frames.length;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();hint.textContent=`Importati ${data.count} frame · ${p.w}×${p.h} · durate originali`;close();
+        pushUndo();remapBox.classList.remove('hidden');p.w=data.width;p.h=data.height;layoutCanvas();p.frames=data.frames;p.frame_durations=data.durations||data.frames.map(()=>100);active=0;wIn.value=p.w;hIn.value=p.h;inInput.value=1;outInput.value=p.frames.length;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();hint.textContent=(data.source_frames>data.count?`Importati ${data.count} frame su ${data.source_frames} (gli altri superano il limite)`:`Importati ${data.count} frame`)+` · ${p.w}×${p.h} · durate originali`;close();
       }catch(err){alert(err.message||String(err));confirm.disabled=false;cancel.disabled=false;confirm.textContent='Riprova'}finally{importGif.disabled=false;importGif.textContent=oldText}
     };
   };
@@ -2325,6 +2325,28 @@ function exportGraph(){
   downloadJSON(`${safeFileName(name)}.pixelanim-graph.json`,
     {format:'pixelanim-graph',version:GRAPH_FILE_VERSION,name,exported_at:new Date().toISOString(),graph:ng.graph});
   ngStatus('Grafo esportato.');
+}
+async function exportGraphGif(){
+  if(!ng.graph) return;
+  const btn=$('ngExportGif'); if(btn.disabled) return;
+  const [w,h]=$('ngSize').value.split('x').map(Number);
+  const fps=Math.min(30,Math.max(1,Number($('ngFps').value)||8));
+  const maxScale=Math.max(1,Math.min(64,Math.floor(2048/Math.max(w,h))));
+  const scale=Math.max(1,Math.min(maxScale,Math.round(Number($('ngGifScale').value)||16)));
+  $('ngGifScale').value=scale;
+  const body={graph:ng.graph,width:w,height:h,fps,scale,grid:$('ngGifGrid').checked};
+  if(trMode()) Object.assign(body,{duration:Number(ng.graph.duration)||1.5,from_src:trSrcBody(ngTrSrc.from),to_src:trSrcBody(ngTrSrc.to)});
+  const old=btn.textContent; btn.disabled=true; btn.textContent='Esporto…'; ngStatus('Esportazione GIF in corso…');
+  try{
+    const res=await fetch('/api/graphs/export-gif',{method:'POST',headers:JSONH,body:JSON.stringify(body)});
+    if(!res.ok){const d=await res.json().catch(()=>({}));throw new Error(typeof d.detail==='string'?d.detail:'Esportazione GIF non riuscita')}
+    const n=res.headers.get('X-Frame-Count');
+    const url=URL.createObjectURL(await res.blob());
+    const a=document.createElement('a');a.href=url;a.download=`${safeFileName($('ngName').value.trim()||'grafo')}.gif`;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    ngStatus(`GIF esportata · ${n||'?'} frame · ${w*scale}×${h*scale} px`);
+  }catch(e){ngStatus('Errore esportazione GIF: '+(e.message||e))}
+  finally{btn.disabled=false;btn.textContent=old}
 }
 async function exportAllGraphs(){
   try{
@@ -3550,6 +3572,7 @@ $('ngHelpBtn').onclick=()=>setNgHelp($('ngHelp').classList.contains('hidden'));
 $('ngHelpClose').onclick=()=>setNgHelp(false);
 $('ngExport').onclick=exportGraph;
 $('ngExportAll').onclick=exportAllGraphs;
+$('ngExportGif').onclick=exportGraphGif;
 $('ngImport').onclick=()=>$('ngImportFile').click();
 $('ngImportFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';await importFile(f)};
 document.querySelectorAll('.ngadd').forEach(b=>{

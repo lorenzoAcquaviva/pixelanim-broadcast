@@ -10,7 +10,7 @@ Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board
 - Editor a nodi per animazioni algoritmiche (tempo, casualità, larghezza del testo, matematica…)
 - Monitor per vedere cosa sta mostrando ogni board
 - Avvio automatico del palinsesto all'accensione
-- Importazione/esportazione dei grafi in JSON
+- Importazione/esportazione dei grafi in JSON ed esportazione come GIF animata
 
 ![Editor a nodi con il grafo Plasma e l'anteprima a colori](docs/screenshots/it/nodi-plasma.png)
 
@@ -406,6 +406,7 @@ Nella barra della vista Nodi:
 
 - **⬇ Esporta**: scarica il grafo aperto (anche non salvato) come `nome.pixelanim-graph.json`.
 - **⬇ Tutti**: scarica tutti i grafi salvati in un unico file di backup.
+- **⬇ GIF animata**: scarica un ciclo completo del grafo (con le misure e gli FPS dell'anteprima) come GIF in loop. *Ingrandimento* indica quanti pixel della GIF corrispondono a un punto della matrice (al massimo 2048 px per lato); *Griglia LED* lascia un bordo nero attorno a ogni punto, come nell'anteprima (da ingrandimento 4 in su). Per una transizione si esporta la prova con le sorgenti scelte nell'anteprima. Il ciclo è limitato a 2000 frame.
 - **⬆ Importa**: carica un file.
   - *File singolo*: il grafo si apre nell'editor come nuovo e **non salvato**; controllalo e premi **Salva**. Accetta anche un JSON con solo `nodes` e `links`.
   - *Backup*: chiede conferma e salva tutti i grafi; i nomi già esistenti diventano "Nome (2)", "Nome (3)"…; i grafi non validi vengono scartati e segnalati. I nodi **Grafo** vengono ricollegati ai grafi importati (per id del file, altrimenti per nome); se il grafo incorporato non esiste l'importazione lo segnala e il nodo resta senza grafo.
@@ -488,6 +489,7 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 | POST | `/api/graphs/render` | Anteprima: restituisce i frame di un grafo |
 | POST | `/api/graphs/validate` | Controlla e normalizza un grafo senza salvarlo |
 | GET | `/api/graphs/export` | Backup di tutti i grafi |
+| POST | `/api/graphs/export-gif` | Ciclo di un grafo come GIF animata (`scale`, `grid`) |
 | POST | `/api/graphs/import` | Importa più grafi (max 200 per richiesta) |
 | POST | `/api/graph/play` | Riproduce un grafo su una board |
 
@@ -514,4 +516,4 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 Il nodo Bitmap supporta immagini pixel-art a colori da 1×1 fino a 128×128 pixel e fino a 5 frame. I nuovi frame sono vuoti. Nell'editor sono disponibili pennello continuo, gomma, linea, cerchio, rettangolo, triangolo e onion skin dei frame adiacenti. Il nodo Bitmap può essere collegato direttamente a una Viewport per selezionare la porzione da visualizzare sulla board.
 
 ### Importazione GIF nel nodo Bitmap
-Il nodo Bitmap può importare GIF animate tramite il pulsante **GIF**. Sono importati tutti i frame (massimo 1000), la trasparenza diventa pixel spento e i colori vengono associati alla palette attiva. Le dimensioni vengono ridotte proporzionalmente solo se superano 128×128. Le durate originali sono conservate. I campi IN/OUT permettono di mantenere un intervallo temporale; la durata del singolo frame è modificabile con **Durata frame**.
+Il nodo Bitmap può importare GIF animate tramite il pulsante **GIF**. Sono importati tutti i frame fino a un massimo di 1000 (meno per le bitmap grandi, perché il grafo resti entro i 200 KB): se la GIF ne ha di più si importano i primi e l'editor lo segnala. La trasparenza diventa pixel spento e i colori vengono associati alla palette attiva. Le dimensioni vengono ridotte proporzionalmente solo se superano 128×128. Le durate originali sono conservate. I campi IN/OUT permettono di mantenere un intervallo temporale; la durata del singolo frame è modificabile con **Durata frame**.

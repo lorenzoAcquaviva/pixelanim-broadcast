@@ -8,6 +8,15 @@ from core import _build_stats, _bump, _format_stats_text, _invalidate_palette_ca
 
 router = APIRouter()
 
+BITMAP_GIF_MAX_FRAMES = 1000
+
+
+def _bitmap_gif_frame_limit(w, h):
+    """Frame importabili da una GIF: al massimo BITMAP_GIF_MAX_FRAMES e comunque quanti ne stanno nel
+    grafo, lasciando un quinto di MAX_GRAPH_JSON al resto (ogni frame costa w*h caratteri, più virgolette e durata)."""
+    budget = MAX_GRAPH_JSON * 4 // 5
+    return max(1, min(BITMAP_GIF_MAX_FRAMES, budget // (w * h + 10)))
+
 @router.post("/api/bitmap/import-gif")
 async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Form("[]"), target_width: int = Form(0), target_height: int = Form(0), fit_mode: str = Form("contain"), resample: str = Form("lanczos"), crop_x: int = Form(50), crop_y: int = Form(50), preview_only: bool = Form(False)):
     """Converte una GIF animata in frame RGBA indicizzati a 16 colori."""
@@ -38,6 +47,7 @@ async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Fo
         if resample not in filters: raise ValueError("Filtro di ridimensionamento non valido")
         method = filters[resample]
         w, h = tw, th
+        limit = _bitmap_gif_frame_limit(w, h)
         frames, durations = [], []
         for frame in ImageSequence.Iterator(im):
             rgba = frame.convert("RGBA")
@@ -66,9 +76,9 @@ async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Fo
                 out.append(format(idx, "X"))
             frames.append("".join(out))
             durations.append(max(20, min(10000, int(frame.info.get("duration", im.info.get("duration", 100)) or 100))))
-            if len(frames) > 1000: raise ValueError("La GIF supera il limite di 1000 frame")
+            if len(frames) >= limit: break  # oltre il limite non si blocca: si importano i primi frame
             if preview_only: break  # l'anteprima elabora solo il primo frame
-        return {"width": w, "height": h, "frames": frames, "durations": durations, "count": len(frames), "source_frames": int(getattr(im, "n_frames", len(frames)) or len(frames))}
+        return {"width": w, "height": h, "frames": frames, "durations": durations, "count": len(frames), "limit": limit, "source_frames": int(getattr(im, "n_frames", len(frames)) or len(frames))}
     except HTTPException: raise
     except Exception as exc: raise HTTPException(400, f"GIF non leggibile: {exc}")
 
@@ -106,13 +116,58 @@ async def export_bitmap_gif(request: Request):
         frames = data.get("frames") or []
         if not (1 <= w <= 128 and 1 <= h <= 128): raise ValueError("Dimensioni non valide (1–128)")
         if not frames: raise ValueError("Nessun frame da esportare")
-        if len(frames) > 1000: raise ValueError("Troppi frame (massimo 1000)")
+        if len(frames) > BITMAP_GIF_MAX_FRAMES: raise ValueError(f"Troppi frame (massimo {BITMAP_GIF_MAX_FRAMES})")
         scale = max(1, min(32, int(data.get("scale") or 1)))
         if w * scale > 2048 or h * scale > 2048: raise ValueError("Ingrandimento troppo alto: la GIF supererebbe 2048 px")
         gif = _bitmap_gif_bytes(w, h, frames, data.get("durations") or [], data.get("palette") or [], scale)
     except Exception as exc:
         raise HTTPException(400, f"Esportazione GIF non riuscita: {exc}")
     return Response(gif, media_type="image/gif", headers={"Content-Disposition": 'attachment; filename="bitmap.gif"'})
+
+
+def _graph_gif_bytes(frames, palette, width, height, fps, scale, grid):
+    """GIF animata (loop infinito) dai frame indicizzati del render di un grafo.
+    `grid`: lascia un bordo nero attorno a ogni pixel, come l'anteprima a LED (solo con ingrandimento ≥ 4)."""
+    from PIL import Image
+    import io
+    pal = []
+    for i in range(256):
+        c = palette[i] if 0 < i < len(palette) else "#000000"
+        try:
+            c = str(c).lstrip("#"); pal += [int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)]
+        except Exception:
+            pal += [255, 255, 255]
+    size = (width * scale, height * scale)
+    gap = 1 if grid and scale >= 4 else 0
+    mask = None
+    if gap:
+        # Maschera dei bordi neri: 255 sul bordo di ogni cella, 0 dentro.
+        cell = Image.new("L", (scale, scale), 255)
+        cell.paste(0, (gap, gap, scale - gap, scale - gap))
+        mask = Image.new("L", size)
+        for y in range(height):
+            for x in range(width):
+                mask.paste(cell, (x * scale, y * scale))
+    images = []
+    for fr in frames:
+        im = Image.frombytes("P", (width, height), bytes(v & 0xFF for row in fr for v in row))
+        if scale > 1:
+            im = im.resize(size, Image.Resampling.NEAREST)
+        if mask is not None:
+            im.paste(0, mask=mask)
+        im.putpalette(pal)
+        images.append(im)
+    # Le GIF misurano i ritardi in centesimi di secondo: si distribuisce l'arrotondamento
+    # sui frame perché la durata totale del ciclo resti quella esatta.
+    durs, prev = [], 0
+    for i in range(len(images)):
+        nxt = round((i + 1) * 100 / fps)
+        durs.append(max(1, nxt - prev) * 10)
+        prev = nxt
+    buf = io.BytesIO()
+    images[0].save(buf, format="GIF", save_all=True, append_images=images[1:], duration=durs if len(durs) > 1 else durs[0],
+                   loop=0, disposal=1, optimize=False)
+    return buf.getvalue()
 
 
 def app_version():
@@ -1007,6 +1062,52 @@ async def render_transition_preview(req: TransitionRenderRequest):
             "values": {}, "warnings": [], "algo_errors": {}, "external_specs": [], "external_state": {},
             "palette": result.get("palette") or get_palette(),
             "cycle_sec": result["total"] / req.fps}
+
+
+class GraphGifRequest(GraphRenderRequest):
+    scale: int = Field(default=16, ge=1, le=64)
+    grid: bool = True                  # bordo nero attorno ai pixel, come i LED
+    # Solo per le transizioni: durata e sorgenti di prova, come nell'anteprima.
+    duration: float = Field(default=1.5, ge=0.2, le=10)
+    from_src: TransitionSource = TransitionSource(kind="pattern", name="checker")
+    to_src: TransitionSource = TransitionSource(kind="pattern", name="circle")
+
+
+@router.post("/api/graphs/export-gif")
+async def export_graph_gif(req: GraphGifRequest):
+    """Esporta un ciclo completo del grafo (o la transizione di prova) come GIF animata."""
+    check_graph(req.graph)
+    if core_runtime._render_pool is None:
+        raise HTTPException(503, "Render pool non disponibile")
+    if req.width * req.scale > 2048 or req.height * req.scale > 2048:
+        raise HTTPException(400, "Ingrandimento troppo alto: la GIF supererebbe 2048 px")
+    try:
+        if req.graph.get("kind") == "transition":
+            n = max(2, min(TRANSITION_MAX_FRAMES, int(round(req.duration * req.fps))))
+            from_img = await _tr_source(req.from_src, req.width, req.height, req.fps, "from")
+            to_frames = await _tr_source(req.to_src, req.width, req.height, req.fps, "to")
+            result = await _render_in_pool(
+                req.graph, req.width, req.height, req.fps, max_frames=max(n, 400), max_out=None, timeout=30.0,
+                transition={"frames": n, "from": from_img, "to": to_frames})
+        else:
+            result = await _render_in_pool(req.graph, req.width, req.height, req.fps,
+                                           max_frames=2000, max_out=None, timeout=60.0)
+    except PlayError as e:
+        raise HTTPException(e.status, e.msg)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Errore render: {exc}")
+    frames = result.get("frames") or []
+    if not frames:
+        raise HTTPException(400, "Il grafo non produce frame")
+    try:
+        gif = await asyncio.to_thread(_graph_gif_bytes, frames, result.get("palette") or get_palette(),
+                                      req.width, req.height, req.fps, req.scale, req.grid)
+    except Exception as exc:
+        raise HTTPException(500, f"Esportazione GIF non riuscita: {exc}")
+    return Response(gif, media_type="image/gif", headers={
+        "Content-Disposition": 'attachment; filename="grafo.gif"', "X-Frame-Count": str(len(frames))})
 
 
 class TransitionPlayRequest(GraphPlayRequest):

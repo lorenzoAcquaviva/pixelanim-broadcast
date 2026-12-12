@@ -702,6 +702,7 @@ GRAPH_CANVAS_W, GRAPH_CANVAS_H = 6000, 4000
 GRAPH_CANVAS_OX, GRAPH_CANVAS_OY = 3000, 2000
 GRAPH_FILE_FORMAT, GRAPH_BUNDLE_FORMAT, GRAPH_FILE_VERSION = "pixelanim-graph", "pixelanim-graphs", 1
 MAX_GRAPH_IMPORT = 200
+MAX_GRAPH_JSON = 200_000     # dimensione massima del JSON di un grafo (caratteri)
 MAX_SUBGRAPH_DEPTH = 3
 GRAPH_SUB_SIZES = {"8x8", "16x8", "32x8", "8x16", "16x16", "32x16"}
 ANIM_TTL = 60
@@ -1206,7 +1207,7 @@ def check_graph(graph):
     elif out is not None:
         graph["out"] = {"x": 620, "y": 30}
     _check_acyclic(links)
-    if len(json.dumps(graph)) > 200_000:
+    if len(json.dumps(graph)) > MAX_GRAPH_JSON:
         raise HTTPException(413, "Grafo troppo grande")
 
 
