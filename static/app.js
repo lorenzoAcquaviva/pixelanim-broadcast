@@ -2356,6 +2356,10 @@ async function importFile(file){
   if(file.size>5_000_000){ngStatus('File troppo grande.');return}
   let data;
   try{data=JSON.parse(await readFileText(file))}catch{ngStatus('File non valido: non è un JSON.');return}
+  await importGraphData(data,file.name.replace(/\.pixelanim-graph\.json$|\.json$/i,''));
+}
+// Importa un grafo singolo o un backup già letto (da file o dagli appunti)
+async function importGraphData(data,base){
   if(!data||typeof data!=='object'||Array.isArray(data)){ngStatus('File non riconosciuto: non contiene un grafo.');return}
   if(Number(data.version)>GRAPH_FILE_VERSION){ngStatus('File creato con una versione più recente: aggiorna Broadcast per importarlo.');return}
   if(Array.isArray(data.graphs)){
@@ -2363,7 +2367,6 @@ async function importFile(file){
     await importBundle(data);return;
   }
   let graph,name;
-  const base=file.name.replace(/\.pixelanim-graph\.json$|\.json$/i,'');
   if(data.graph&&typeof data.graph==='object'){
     if(data.format&&data.format!=='pixelanim-graph'){ngStatus('Formato file non riconosciuto.');return}
     graph=data.graph;name=data.name;
@@ -3365,7 +3368,12 @@ async function loadDashboardStats() {
         `Voci in RAM: ${data.cache.entries} / ${data.cache.max_entries}`,
         `Frame in RAM: ${data.cache.frames} / ${data.cache.max_frames}`,
         `Scadute: ${cs.expired ?? 0} · Espulse per limite: ${cs.evictions ?? 0}`,
-        `Inserimenti: ${cs.puts ?? 0} · Invalidazioni: ${cs.invalidations ?? 0}`
+        `Inserimenti: ${cs.puts ?? 0} · Invalidazioni: ${cs.invalidations ?? 0}`,
+        ...(data.cache.disk ? [
+          `Render su disco: ${data.cache.disk.files} · Letture da disco: ${data.cache.disk.stats?.hits ?? 0}`,
+          `Spazio su disco: ${(data.cache.disk.bytes / 1048576).toFixed(1)} / ${Math.round(data.cache.disk.max_bytes / 1048576)} MB`,
+          `Pre-render in background: ${data.cache.disk.stats?.prewarm ?? 0} · Tempo di pre-render: ${(data.cache.disk.stats?.prewarm_sec ?? 0).toFixed(1)} s`
+        ] : [])
       ].forEach(text => {
         const li = document.createElement('li');
         li.textContent = text;
@@ -3519,6 +3527,19 @@ $('ngSave').onclick=()=>saveGraph(false);
 $('ngDup').onclick=()=>{$('ngName').value=($('ngName').value.trim()||'Grafo')+' (copia)';saveGraph(true)};
 $('ngDel').onclick=deleteGraph;
 $('ngResetView').onclick=fitView;
+// Incolla un JSON di grafo (o di backup) direttamente nella finestra dei nodi
+document.addEventListener('paste',e=>{
+  if($('nodesView').classList.contains('hidden')||algoEditId)return;
+  const tg=e.target;
+  if(tg instanceof Element&&tg.closest('input,textarea,select,[contenteditable="true"],.bm-editor,.ng-pick-pop'))return;
+  const text=(e.clipboardData&&e.clipboardData.getData('text'))||'';
+  if(!/^\s*\{/.test(text))return;
+  e.preventDefault();
+  if(text.length>5_000_000){ngStatus('Testo incollato troppo grande.');return}
+  let data;
+  try{data=JSON.parse(text)}catch{ngStatus('Il testo incollato non è un JSON valido.');return}
+  importGraphData(data,'Grafo incollato');
+});
 // Guida dell'editor: pannello sopra l'area dei nodi, aperto solo su richiesta
 function setNgHelp(open){
   $('ngHelp').classList.toggle('hidden',!open);

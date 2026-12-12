@@ -4,7 +4,7 @@ from fastapi.responses import Response
 import math, re, secrets, os
 import core as core_runtime
 from core import *  # condivide funzioni, configurazione e stato runtime
-from core import _build_stats, _bump, _format_stats_text, _invalidate_palette_cache, _invalidate_render_cache, _percentile, _pi, _render_in_pool, _scope_type, _stats, _tail_lines
+from core import _build_stats, _bump, _format_stats_text, _invalidate_palette_cache, _percentile, _pi, _render_in_pool, _scope_type, _stats, _tail_lines
 
 router = APIRouter()
 
@@ -508,6 +508,7 @@ async def put_playlist(device_id: int, req: PlaylistRequest, slot_id: int = 0):
     require_device(device_id)
     require_slot(device_id, slot_id)
     save_playlist(device_id, [i.model_dump() for i in req.items], slot_id)
+    schedule_prewarm(None)          # eventuali grafi nuovi nel palinsesto (quelli già pronti si saltano)
     return playlist_items(device_id, slot_id)
 
 
@@ -525,6 +526,7 @@ async def import_playlist(device_id: int, req: ImportRequest):
     if len(items) > MAX_PLAYLIST_ITEMS:
         raise HTTPException(400, "Troppi elementi")
     save_playlist(device_id, items, req.slot_id)
+    schedule_prewarm(None)
     return playlist_items(device_id, req.slot_id)
 
 
@@ -656,7 +658,9 @@ async def create_api_playlist(req: ApiPlaylistRequest):
     data["name"] = data["name"].strip()
     if not data["name"]:
         raise HTTPException(400, "Il nome non può essere vuoto")
-    return save_api_playlist(data)
+    saved = save_api_playlist(data)
+    schedule_prewarm(None)
+    return saved
 
 
 @router.put("/api/api-playlists/{playlist_id}")
@@ -671,7 +675,9 @@ async def update_api_playlist(playlist_id: str, req: ApiPlaylistRequest):
     data["name"] = data["name"].strip()
     if not data["name"]:
         raise HTTPException(400, "Il nome non può essere vuoto")
-    return save_api_playlist(data)
+    saved = save_api_playlist(data)
+    schedule_prewarm(None)
+    return saved
 
 
 @router.delete("/api/api-playlists/{playlist_id}")
@@ -888,7 +894,6 @@ async def import_graphs(req: GraphImportRequest):
                 if warnings:
                     res["warnings"] = warnings
         db.commit()
-    _invalidate_render_cache()
     return {"imported": sum(1 for r in results if r["ok"]), "results": results}
 
 
@@ -1077,7 +1082,6 @@ async def create_graph(req: GraphIn):
                          (req.name.strip(), json.dumps(req.graph)))
         db.commit()
         row = db.execute("SELECT * FROM graphs WHERE id=?", (cur.lastrowid,)).fetchone()
-    _invalidate_render_cache()
     return {**graph_row_out(row), "graph": req.graph}
 
 
@@ -1092,7 +1096,9 @@ async def update_graph(graph_id: int, req: GraphIn):
         if not cur.rowcount:
             raise HTTPException(404, "Grafo non trovato")
         row = db.execute("SELECT * FROM graphs WHERE id=?", (graph_id,)).fetchone()
-    _invalidate_render_cache()
+    # La chiave della cache include il contenuto del grafo e di quelli incorporati: niente da invalidare.
+    # Si prepara invece in background il render dei palinsesti che lo usano (anche tramite altri grafi).
+    schedule_prewarm(graph_id)
     return {**graph_row_out(row), "graph": req.graph}
 
 
@@ -1113,7 +1119,6 @@ async def delete_graph(graph_id: int):
         db.commit()
         if not cur.rowcount:
             raise HTTPException(404, "Grafo non trovato")
-    _invalidate_render_cache()
     return {"ok": True}
 
 

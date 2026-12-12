@@ -183,6 +183,8 @@ All settings are controlled through environment variables:
 
 The database stores boards, playlists, graphs and settings (palette). Mount `/data` as a volume to preserve them.
 
+**Render cache.** Graph results are kept in RAM (`RENDER_RESULT_MAX`) and, for static graphs (no clock, external inputs, PixelAnim animations or transitions), also on disk in `/data/render-cache` (up to 64 MB; beyond that the least recently used are removed). The disk cache survives restarts and can be deleted at any time. When a graph is saved, and at startup, Broadcast pre-renders in the background the static graphs used in playlists, with each row's size and FPS, so playback starts without waiting. The cache key also covers embedded graphs: editing one no longer empties the cache for the others.
+
 > **Security.** The application **does not provide authentication** and stores the boards' `noise_psk` keys in the database. Keep it on a trusted network (LAN/VPN) or behind a proxy with an allowlist, and protect the `/data` directory.
 
 ---
@@ -391,6 +393,7 @@ In the toolbar of the Nodes view:
 - **⬆ Import**: uploads a file.
   - *Single file*: the graph opens in the editor as new and **unsaved**; review it and click **Save**. Also accepts JSON containing only `nodes` and `links`.
   - *Backup*: asks for confirmation and saves all graphs; existing names become "Name (2)", "Name (3)", etc. Invalid graphs are discarded and reported. **Graph** nodes are relinked to imported graphs (by file ID, otherwise by name); if an embedded graph is missing, the import reports it and the node remains without a graph.
+- **Paste**: pressing **Ctrl+V** in the node window (outside text fields) imports a JSON copied to the clipboard, in the same format as the file (single graph, bare `{nodes, links, out}` or backup).
 
 File formats:
 

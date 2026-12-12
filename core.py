@@ -1,7 +1,7 @@
 import logging
 from collections import Counter, deque
 from logging.handlers import RotatingFileHandler
-import ast, asyncio, hashlib, ipaddress, itertools, json, math, os, random, re, signal, socket, sqlite3, threading, time, unicodedata
+import ast, asyncio, gzip, hashlib, ipaddress, itertools, json, math, os, random, re, signal, socket, sqlite3, threading, time, unicodedata
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import asynccontextmanager
@@ -243,9 +243,13 @@ def _build_stats() -> dict:
             "frames": sum(len(e["result"]["frames"]) for e in _render_result_cache.values()),
             "max_entries": RENDER_RESULT_MAX,
             "max_frames": RENDER_RESULT_MAX_FRAMES,
+            "disk": render_disk_usage(),
             "stats": dict(_render_cache_stats),
+            # Richieste servite dalla cache (RAM o disco) sul totale delle richieste cachabili.
+            # Ogni lettura da disco è prima un miss della RAM, quindi il denominatore resta hits + misses.
+            # I pre-render in background non contano: non sono richieste di qualcuno.
             "hit_rate": (
-                round(_render_cache_stats["hits"] / (
+                round((_render_cache_stats["hits"] + _render_disk_stats["hits"]) / (
                     _render_cache_stats["hits"] + _render_cache_stats["misses"]), 4)
                 if (_render_cache_stats["hits"] + _render_cache_stats["misses"]) else None
             ),
@@ -328,6 +332,12 @@ def _format_stats_text(s: dict) -> str:
                   f"   voci: {c['entries']}/{c['max_entries']}  "
                   f"frame: {c['frames']}/{c['max_frames']}"]
         ac = s.get("anim_cache") or {}
+        dk = c.get("disk") or {}
+        if dk:
+            ds = dk.get("stats") or {}
+            lines.append(f"   disco: {dk.get('files', 0)} render, {dk.get('bytes', 0) / 1048576:.1f}/"
+                         f"{dk.get('max_bytes', 0) // 1048576} MB  letture: {ds.get('hits', 0)}  "
+                         f"pre-render: {ds.get('prewarm', 0)} ({ds.get('prewarm_sec', 0):.1f}s)")
         lines.append(f"  animazioni: {ac.get('entries', 0)} "
                      f"({', '.join(str(i) for i in ac.get('ids', [])) or '—'})")
 
@@ -2565,15 +2575,27 @@ def _eval_node_matrix(node_id, k, ctx):
             dy = y0 + vy * k
         wx = px if px > 0 else width if modo == "ciclo" else 9999
         wy = py if py > 0 else height if modo == "ciclo" else 9999
+        ciclo = modo == "ciclo"
+
+        def _src(c, d, w):
+            # Coordinata sorgente per la colonna/riga c (dipende solo da c, non dall'altra coordinata).
+            c = c - d
+            if ciclo and w > 0:
+                c = c % w
+            c = int(round(c))
+            if ciclo and w > 0:
+                # Con velocità decimali l'arrotondamento può dare esattamente w (es. 7.75 → 8):
+                # va riportato a 0, altrimenti il pixel esce dal display per un frame
+                c = c % w
+            return c
+        # Spostamento calcolato una volta per colonna e per riga invece che per ogni pixel.
+        cols = [(x, u) for x in range(width) for u in (_src(x, dx, wx),) if 0 <= u < width]
         for y in range(height):
-            for x in range(width):
-                u, v = x - dx, y - dy
-                if modo == "ciclo":
-                    u = u % wx if wx > 0 else u
-                    v = v % wy if wy > 0 else v
-                u, v = int(round(u)), int(round(v))
-                if 0 <= u < width and 0 <= v < height:
-                    matrix[y][x] = inner_mat[v][u]
+            v = _src(y, dy, wy)
+            if 0 <= v < height:
+                src, row = inner_mat[v], matrix[y]
+                for x, u in cols:
+                    row[x] = src[u]
     elif t == "rotate":
         inner_mat = eval_node_matrix(get_in(t), k, ctx)
         a0, vel = _pf(p, "a0", 0), _pf(p, "vel", 15)
@@ -3192,17 +3214,135 @@ def _cache_scope(graph, now):
     return "static", 3600
 
 
-def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal=None, transition=None):
-    blob = json.dumps([graph, width, height, fps, max_frames, max_out, gpal, transition],
+def _graph_deps(graph, stack=(), depth=0, out=None):
+    """Grafi incorporati (anche indirettamente): {id: dati}. Entrano nella chiave della cache,
+    così modificare un grafo incorporato cambia la chiave di chi lo usa senza svuotare tutto."""
+    out = {} if out is None else out
+    if not isinstance(graph, dict) or depth >= MAX_SUBGRAPH_DEPTH:
+        return out
+    for n in _subgraph_nodes(graph):
+        loaded = _load_subgraph(n.get("params") or {}, stack)
+        if loaded and loaded[0] not in out:
+            out[loaded[0]] = loaded[1]
+            _graph_deps(loaded[1], stack + (loaded[0],), depth + 1, out)
+    return out
+
+
+def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal=None, transition=None,
+                      deps=None):
+    deps = _graph_deps(graph) if deps is None else deps
+    blob = json.dumps([graph, width, height, fps, max_frames, max_out, gpal, transition,
+                       sorted(deps.items())],
                       sort_keys=True, separators=(",", ":"))
     h = hashlib.blake2b(blob.encode(), digest_size=16).hexdigest()
     return f"{h}:{scope}"
 
 
-def _render_cache_get(key):
+# ─── Cache su disco ──────────────────────────────────────────────────────────
+# Solo per i grafi "statici" (niente orologio, input esterni, animazioni di PixelAnim né transizioni):
+# il risultato dipende solo dal contenuto, che è tutto nella chiave, quindi non scade mai.
+# Sopravvive ai riavvii e alle ricostruzioni del container (sta nel volume /data).
+RENDER_DISK_DIR = Path(DEVICES_DB).parent / "render-cache"
+RENDER_DISK_MAX_BYTES = 64 * 1024 * 1024
+_render_disk_stats = {"hits": 0, "writes": 0, "removed": 0, "errors": 0,
+                      "prewarm": 0, "prewarm_sec": 0.0}   # render preparati in background e tempo speso
+
+
+def _render_plan(graph, width, height, fps, max_frames, max_out, transition=None, now=None):
+    """Decide se e come cachare un render: chiave, scope, ttl e se va anche su disco."""
+    now = now or local_now()
+    dynamic = graph_has_external_inputs(graph)
+    scope, ttl = _cache_scope(graph, now)
+    gpal = get_palette()
+    # Le transizioni non si cachano: i frame uscenti dipendono dall'istante, la chiave sarebbe ogni volta
+    # diversa (mai un HIT) e ogni inserimento espellerebbe una voce utile.
+    # Idem per i grafi con orologio a secondi/minuti: la chiave cambia ogni 1-60 s, quasi mai si rilegge
+    # (nel log: 0 HIT su 4193 inserimenti a secondi, 3% a minuti) e intasa la cache. Si cachano solo
+    # scope "static" e "ora" (ttl >= 3600).
+    fast_clock = ttl < 3600
+    use_cache = not RENDER_CACHE_DISABLED and not dynamic and transition is None and not fast_clock
+    key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal, transition) \
+        if use_cache else None
+    # Le animazioni di PixelAnim possono cambiare senza che Broadcast lo sappia: restano solo in RAM (TTL).
+    use_disk = use_cache and scope == "static" and not _graph_animation_ids(graph)
+    return {"now": now, "dynamic": dynamic, "scope": scope, "ttl": ttl, "gpal": gpal,
+            "fast_clock": fast_clock, "use_cache": use_cache, "use_disk": use_disk, "key": key}
+
+
+def _disk_path(key):
+    return RENDER_DISK_DIR / (key.split(":")[0] + ".json.gz")
+
+
+def _disk_has(key):
+    return _disk_path(key).is_file()
+
+
+def _disk_get(key):
+    path = _disk_path(key)
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            result = json.load(f)
+        os.utime(path)                       # più recente = ultimo a essere eliminato
+        return result
+    except FileNotFoundError:
+        return None
+    except Exception as exc:
+        _render_disk_stats["errors"] += 1
+        log.warning(f"[render] cache su disco illeggibile ({path.name}): {exc}")
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        return None
+
+
+def _disk_put(key, result):
+    try:
+        RENDER_DISK_DIR.mkdir(parents=True, exist_ok=True)
+        path = _disk_path(key)
+        tmp = path.with_suffix(".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=5) as f:
+            json.dump(result, f, separators=(",", ":"))
+        os.replace(tmp, path)
+        _render_disk_stats["writes"] += 1
+        _disk_prune()
+    except Exception as exc:
+        _render_disk_stats["errors"] += 1
+        log.warning(f"[render] scrittura della cache su disco non riuscita: {exc}")
+
+
+def _disk_files():
+    try:
+        return [(f, f.stat()) for f in RENDER_DISK_DIR.glob("*.json.gz")]
+    except OSError:
+        return []
+
+
+def _disk_prune():
+    """Oltre il limite elimina i render usati meno di recente."""
+    files = sorted(_disk_files(), key=lambda fs: fs[1].st_mtime)
+    total = sum(st.st_size for _, st in files)
+    while files and total > RENDER_DISK_MAX_BYTES:
+        f, st = files.pop(0)
+        try:
+            f.unlink()
+            _render_disk_stats["removed"] += 1
+        except OSError:
+            pass
+        total -= st.st_size
+
+
+def render_disk_usage():
+    files = _disk_files()
+    return {"files": len(files), "bytes": sum(st.st_size for _, st in files),
+            "max_bytes": RENDER_DISK_MAX_BYTES, "stats": dict(_render_disk_stats)}
+
+
+def _render_cache_get(key, count=True):
     ent = _render_result_cache.get(key)
     if ent is None:
-        _render_cache_stats["misses"] += 1
+        if count:
+            _render_cache_stats["misses"] += 1
         return None
     if time.time() - ent["ts"] > ent["ttl"]:
         _render_cache_stats["expired"] += 1
@@ -3269,31 +3409,35 @@ def graph_has_external_inputs(graph, _stack=(), _depth=0):
     return False
 
 
-async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, timeout, transition=None):
+async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, timeout, transition=None,
+                          background=False):
+    """`background`: pre-render senza nessuno in attesa; non entra nelle statistiche delle richieste
+    (MISS, render totali, durate), ma in quelle del pre-render."""
     if _render_pool is None:
         raise PlayError("Render pool non disponibile", 503)
 
-    now = local_now()
-    dynamic_inputs = graph_has_external_inputs(graph)
+    plan = _render_plan(graph, width, height, fps, max_frames, max_out, transition)
+    now, scope, ttl, gpal = plan["now"], plan["scope"], plan["ttl"], plan["gpal"]
+    dynamic_inputs, fast_clock = plan["dynamic"], plan["fast_clock"]
+    use_cache, cache_key = plan["use_cache"], plan["key"]
     external_values, external_revision = get_external_inputs()
-    scope, ttl = _cache_scope(graph, now)
-    gpal = get_palette()
-    # Le transizioni non si cachano: i frame uscenti dipendono dall'istante, la chiave sarebbe ogni volta
-    # diversa (mai un HIT) e ogni inserimento espellerebbe una voce utile.
-    # Idem per i grafi con orologio a secondi/minuti: la chiave cambia ogni 1-60 s, quasi mai si rilegge
-    # (nel log: 0 HIT su 4193 inserimenti a secondi, 3% a minuti) e intasa la cache. Si cachano solo
-    # scope "static" e "ora" (ttl >= 3600).
-    fast_clock = ttl < 3600
-    use_cache = not RENDER_CACHE_DISABLED and not dynamic_inputs and transition is None and not fast_clock
-    cache_key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal, transition) if use_cache else None
     t_start = time.monotonic()
 
     if use_cache:
-        cached = _render_cache_get(cache_key)
+        cached = _render_cache_get(cache_key, count=not background)
         if cached is not None:
             dt = time.monotonic() - t_start
             log.info(f"[render] cache HIT  ({dt:.4f}s) scope={scope} "
                      f"{width}x{height}@{fps}fps frames={len(cached['frames'])}")
+            _stats_record_render("hit", scope, width, height, fps, dt)
+            return cached
+    if plan["use_disk"]:
+        cached = await asyncio.to_thread(_disk_get, cache_key)
+        if cached is not None:
+            _render_disk_stats["hits"] += 1
+            _render_cache_put(cache_key, cached, ttl)
+            dt = time.monotonic() - t_start
+            log.info(f"[render] DISK HIT  ({dt:.3f}s) {width}x{height}@{fps}fps frames={len(cached['frames'])}")
             _stats_record_render("hit", scope, width, height, fps, dt)
             return cached
 
@@ -3333,12 +3477,106 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
         log.info(f"[render] BYPASS    ({dt:.2f}s) reason={reason} scope={scope} "
                  f"{width}x{height}@{fps}fps frames={len(result['frames'])}")
         _stats_record_render("bypass", scope, width, height, fps, dt)
+    elif background:
+        _render_cache_put(cache_key, result, ttl)
+        if plan["use_disk"]:
+            await asyncio.to_thread(_disk_put, cache_key, result)
+        _render_disk_stats["prewarm"] += 1
+        _render_disk_stats["prewarm_sec"] += dt
+        log.info(f"[render] PREWARM ({dt:.2f}s) {width}x{height}@{fps}fps frames={len(result['frames'])}")
     else:
         _render_cache_put(cache_key, result, ttl)
+        if plan["use_disk"]:
+            await asyncio.to_thread(_disk_put, cache_key, result)
         log.info(f"[render] cache MISS ({dt:.2f}s) scope={scope} "
                  f"{width}x{height}@{fps}fps frames={len(result['frames'])}")
         _stats_record_render("miss", scope, width, height, fps, dt)
     return result
+
+# ─── Pre-render in background ────────────────────────────────────────────────
+# Dopo il salvataggio di un grafo (e all'avvio) si renderizzano in anticipo, uno alla volta,
+# i grafi statici usati nei palinsesti, con le stesse dimensioni/fps della riproduzione:
+# quando tocca a loro il risultato è già nella cache su disco.
+_prewarm_pending: set = set()      # id dei grafi modificati; None = tutti
+_prewarm_task: asyncio.Task | None = None
+PREWARM_DELAY = 2.0                # attesa prima di partire: raggruppa salvataggi ravvicinati
+
+
+def _prewarm_targets(graph_ids):
+    """(graph_id, larghezza, altezza, fps) usati nei palinsesti dai grafi indicati o da chi li incorpora.
+    graph_ids=None: tutti i grafi dei palinsesti."""
+    with device_db() as db:
+        rows = db.execute("SELECT id,data FROM graphs").fetchall()
+        devices = {r["id"]: dict(r) for r in db.execute("SELECT * FROM devices").fetchall()}
+        items = [dict(r) for r in db.execute(
+            "SELECT device_id, graph_id, fps, scale FROM playlist_items WHERE type='graph' AND enabled=1").fetchall()]
+    affected = None
+    if graph_ids is not None:
+        affected = set(graph_ids)
+        for r in rows:
+            try:
+                deps = _graph_deps(json.loads(r["data"]), (r["id"],))
+            except ValueError:
+                continue
+            if affected & set(deps):
+                affected.add(r["id"])
+    uses = [(it, [it["device_id"]]) for it in items]
+    for pl in api_playlist_rows():
+        for it in pl["items"]:
+            if it.get("type") == "graph" and it.get("enabled", True):
+                uses.append((it, pl["boards"]))
+    targets = set()
+    for it, board_ids in uses:
+        gid = int(it.get("graph_id") or 0)
+        if not gid or (affected is not None and gid not in affected):
+            continue
+        for did in board_ids:
+            dev = devices.get(did)
+            if not dev:
+                continue
+            k = effective_scale(dev, it)
+            targets.add((gid, int(dev["width"]) // k, int(dev["height"]) // k, int(it.get("fps") or 8)))
+    return sorted(targets)
+
+
+def schedule_prewarm(graph_id=None):
+    """Mette in coda il pre-render dei palinsesti che usano il grafo (None = tutti)."""
+    global _prewarm_task
+    if RENDER_CACHE_DISABLED:
+        return
+    _prewarm_pending.add(graph_id)
+    if _prewarm_task is None or _prewarm_task.done():
+        _prewarm_task = asyncio.get_running_loop().create_task(_prewarm_loop())
+
+
+async def _prewarm_loop():
+    await asyncio.sleep(PREWARM_DELAY)
+    while _prewarm_pending:
+        ids = set(_prewarm_pending)
+        _prewarm_pending.clear()
+        try:
+            targets = await asyncio.to_thread(_prewarm_targets, None if None in ids else ids)
+        except Exception as exc:
+            log.warning(f"[prewarm] elenco dei grafi non disponibile: {exc}")
+            continue
+        done = 0
+        for gid, w, h, fps in targets:
+            graph = graph_data(gid)
+            if not graph or graph.get("kind") == "transition":
+                continue
+            try:
+                plan = _render_plan(graph, w, h, fps, 4000, None)
+                if not plan["use_disk"] or _disk_has(plan["key"]):
+                    continue
+                # Stessi parametri di load_content: la chiave coincide con quella della riproduzione
+                await _render_in_pool(graph, w, h, fps, max_frames=4000, max_out=None, timeout=120.0,
+                                      background=True)
+                done += 1
+            except Exception as exc:
+                log.warning(f"[prewarm] grafo {gid} {w}x{h}@{fps}fps: {exc}")
+        if done:
+            log.info(f"[prewarm] {done} render pronti in cache")
+
 
 # ─── Streaming verso ESPHome ─────────────────────────────────────────────────
 
@@ -4511,6 +4749,11 @@ async def lifespan(app):
     for row in autostart_devices():
         runners[row["id"]] = asyncio.create_task(playlist_runner(row["id"]))
         log.info(f"autostart: '{row['name']}' (id {row['id']})")
+    if not RENDER_CACHE_DISABLED:
+        usage = render_disk_usage()
+        log.info(f"render cache su disco: {usage['files']} file, {usage['bytes'] / 1048576:.1f} MB "
+                 f"(max {RENDER_DISK_MAX_BYTES // 1048576} MB) in {RENDER_DISK_DIR}")
+        schedule_prewarm(None)            # grafi dei palinsesti non ancora in cache su disco
     try:
         yield
     finally:

@@ -185,6 +185,8 @@ Tutto si regola con variabili d'ambiente:
 
 Il database contiene board, palinsesti, grafi e impostazioni (palette). Montare `/data` come volume per non perderli.
 
+**Cache dei render.** I risultati dei grafi stanno in RAM (`RENDER_RESULT_MAX`) e, per i grafi statici (senza orologio, input esterni, animazioni di PixelAnim né transizioni), anche su disco in `/data/render-cache` (al massimo 64 MB; oltre si eliminano quelli usati meno di recente). La cache su disco sopravvive ai riavvii; può essere cancellata in qualsiasi momento. Quando si salva un grafo, e all'avvio, Broadcast prepara in background il render dei grafi statici usati nei palinsesti, con le dimensioni e gli FPS di ogni riga, così la riproduzione parte senza attese. La chiave della cache comprende anche i grafi incorporati: modificarne uno non svuota la cache degli altri.
+
 > **Sicurezza.** L'app **non ha autenticazione** e salva nel database le chiavi `noise_psk` delle board. Tienila su una rete fidata (LAN/VPN) o dietro un proxy con whitelist, e proteggi la cartella `/data`.
 
 ---
@@ -407,6 +409,7 @@ Nella barra della vista Nodi:
 - **⬆ Importa**: carica un file.
   - *File singolo*: il grafo si apre nell'editor come nuovo e **non salvato**; controllalo e premi **Salva**. Accetta anche un JSON con solo `nodes` e `links`.
   - *Backup*: chiede conferma e salva tutti i grafi; i nomi già esistenti diventano "Nome (2)", "Nome (3)"…; i grafi non validi vengono scartati e segnalati. I nodi **Grafo** vengono ricollegati ai grafi importati (per id del file, altrimenti per nome); se il grafo incorporato non esiste l'importazione lo segnala e il nodo resta senza grafo.
+- **Incolla**: con **Ctrl+V** nella finestra dei nodi (fuori dai campi di testo) si importa un JSON copiato negli appunti, nello stesso formato del file (grafo singolo, solo `{nodes, links, out}` oppure backup).
 
 Formato dei file:
 

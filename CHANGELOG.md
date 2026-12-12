@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.7.0] - 2026-12-12
+
+- Render: i grafi statici usati nei palinsesti vengono renderizzati in background al salvataggio del grafo (e all'avvio) e salvati in una cache su disco (`/data/render-cache`, max 64 MB) che sopravvive ai riavvii: la riproduzione parte subito. Salvare un grafo non svuota più la cache degli altri. Le statistiche mostrano anche la cache su disco e i pre-render; l'hit rate conta come hit anche le letture da disco, mentre i pre-render in background non entrano tra le richieste né nella durata media.
+- Nodi: un grafo (o un backup) si importa anche incollando il JSON con **Ctrl+V** nella finestra dei nodi.
+- Nodi: corretto il nodo **Muovi** in modo *Ciclo* con velocità decimali: in alcuni frame il disegno spariva uscendo dal bordo.
+- Nodi: il nodo **Muovi** è circa due volte più veloce da renderizzare (lo spostamento si calcola una volta per riga e colonna invece che per ogni pixel).
+
 ## [0.6.0] - 2026-12-12
 
 - Nodi: nuovo nodo **Arco / Settore** (inizio e ampiezza in gradi, spessore, pieno come fetta di torta). Tutti i parametri numerici sono collegabili, per esempio per indicatori di avanzamento o spinner.
