@@ -11,6 +11,7 @@ Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board
 - Monitor per vedere cosa sta mostrando ogni board
 - Avvio automatico del palinsesto all'accensione
 - Importazione/esportazione dei grafi in JSON ed esportazione come GIF animata
+- Accesso con utente e password, gestione degli utenti dalle Impostazioni
 
 ![Editor a nodi con il grafo Plasma e l'anteprima a colori](docs/screenshots/it/nodi-plasma.png)
 
@@ -172,6 +173,8 @@ Tutto si regola con variabili d'ambiente:
 | `PIXELANIM_WS` | derivata da `PIXELANIM_URL` + `/api/esp/stream` | Override facoltativo dell'indirizzo WebSocket |
 | `INPUT_API_TOKEN` | vuota (API disabilitata) | Token Bearer obbligatorio per aggiornare gli input esterni |
 | `PLAYLIST_API_TOKEN` | vuota (API disabilitata) | Token Bearer obbligatorio per attivare i palinsesti API |
+| `ADMIN_USERNAME` · `ADMIN_PASSWORD` | vuote | Se impostate e non esiste ancora nessun utente, all'avvio viene creato questo amministratore (vedi *Utenti e accesso*) |
+| `SESSION_TTL_DAYS` | `30` | Giorni di inattività dopo cui una sessione scade e bisogna accedere di nuovo |
 | `DEVICES_DB` | `/data/devices.db` | Percorso del database SQLite |
 | `TZ` | `Europe/Rome` | Fuso orario usato dall'orologio |
 | `BROADCAST_PORT` | `9910` | Porta pubblicata sull'host Docker |
@@ -187,7 +190,20 @@ Il database contiene board, palinsesti, grafi e impostazioni (palette). Montare 
 
 **Cache dei render.** I risultati dei grafi stanno in RAM (`RENDER_RESULT_MAX`) e, per i grafi statici (senza orologio, input esterni, animazioni di PixelAnim né transizioni), anche su disco in `/data/render-cache` (al massimo 64 MB; oltre si eliminano quelli usati meno di recente). La cache su disco sopravvive ai riavvii; può essere cancellata in qualsiasi momento. Quando si salva un grafo, e all'avvio, Broadcast prepara in background il render dei grafi statici usati nei palinsesti, con le dimensioni e gli FPS di ogni riga, così la riproduzione parte senza attese. La chiave della cache comprende anche i grafi incorporati: modificarne uno non svuota la cache degli altri.
 
-> **Sicurezza.** L'app **non ha autenticazione** e salva nel database le chiavi `noise_psk` delle board. Tienila su una rete fidata (LAN/VPN) o dietro un proxy con whitelist, e proteggi la cartella `/data`.
+### Utenti e accesso
+
+Pagine e API richiedono l'accesso con utente e password. Al **primo avvio**, se non esiste nessun utente, la pagina di accesso chiede di creare l'**amministratore** (in alternativa lo crea all'avvio la coppia `ADMIN_USERNAME`/`ADMIN_PASSWORD`). Finché l'amministratore non è stato creato, chiunque raggiunga la pagina può farlo: crealo subito dopo l'installazione.
+
+- **⚙ Impostazioni → Il mio account**: cambio della propria password (le altre sessioni dello stesso utente vengono chiuse).
+- **⚙ Impostazioni → Utenti** (solo amministratori): crea, modifica, disattiva ed elimina utenti e reimposta le loro password. Deve restare sempre almeno un amministratore attivo; non puoi disattivare o eliminare il tuo utente.
+- Per ora c'è un solo ruolo, **Amministratore**, con accesso completo.
+- **Esci**, in alto a destra, chiude la sessione. La sessione dura `SESSION_TTL_DAYS` giorni dall'ultimo utilizzo.
+- Le password sono salvate con scrypt; la sessione è un cookie `HttpOnly` (`Secure` quando la pagina è in HTTPS, anche dietro proxy con `X-Forwarded-Proto`). Dopo 5 tentativi falliti in 10 minuti (per IP o per nome utente) l'accesso viene bloccato temporaneamente.
+- Restano raggiungibili **senza accesso**, per i sistemi esterni: `POST /api/inputs` e `POST /api/inputs/{key}` (con `INPUT_API_TOKEN`), `POST /api/api-playlists/{id}/activate` (con `PLAYLIST_API_TOKEN`) e `POST /api/message` (libero, come prima).
+
+Password dimenticata, con un solo amministratore: ferma il container ed elimina gli utenti dal database (`sqlite3 data/devices.db "DELETE FROM users; DELETE FROM sessions;"`); al riavvio la pagina di accesso chiede di nuovo di creare l'amministratore.
+
+> **Sicurezza.** Il database contiene le chiavi `noise_psk` delle board: proteggi la cartella `/data`. Se esponi l'app fuori dalla LAN usa HTTPS (per esempio dietro Traefik), così password e cookie non viaggiano in chiaro.
 
 ---
 
@@ -470,6 +486,11 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 | Metodo | Percorso | Descrizione |
 |---|---|---|
+| GET | `/api/auth/status` | Stato dell'accesso e del primo avvio (senza accesso) |
+| POST | `/api/auth/setup` · `/api/auth/login` · `/api/auth/logout` | Creazione del primo amministratore / accesso / uscita |
+| GET · PUT | `/api/auth/me` · `/api/auth/me/password` | Utente corrente / cambio della propria password |
+| GET · POST | `/api/users` | Elenco / creazione utenti (solo amministratori) |
+| PUT · DELETE | `/api/users/{id}` | Modifica (ruolo, attivo, password) / eliminazione di un utente (solo amministratori) |
 | GET | `/api/version` | Versione installata (la stessa mostrata accanto al titolo) |
 | GET | `/api/animations` | Elenco animazioni (da PixelAnim) |
 | GET | `/api/animations/{id}/frames` | Frame di un'animazione |
@@ -483,7 +504,7 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 | GET | `/api/playlists/status` | Stato dei palinsesti in esecuzione |
 | GET | `/api/devices/{id}/monitor` | Ultimo frame mostrato dalla board |
 | POST | `/api/play` · `/api/stop` | Riproduce un'animazione / ferma una o tutte le board |
-| POST | `/api/message` | Messaggio urgente (vedi sopra) |
+| POST | `/api/message` | Messaggio urgente (vedi sopra), senza accesso |
 | GET / POST | `/api/graphs` | Elenco / creazione grafi |
 | GET / PUT / DELETE | `/api/graphs/{id}` | Lettura / modifica / eliminazione di un grafo |
 | POST | `/api/graphs/render` | Anteprima: restituisce i frame di un grafo |

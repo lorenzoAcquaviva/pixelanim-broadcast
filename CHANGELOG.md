@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.9.0] - 2026-12-13
+
+- **Utenti e accesso**: pagine e API richiedono ora l'accesso con utente e password. Al primo avvio la pagina di accesso chiede di creare l'amministratore (oppure lo crea `ADMIN_USERNAME`/`ADMIN_PASSWORD`). Gli amministratori gestiscono gli utenti da *⚙ Impostazioni → Utenti*; ognuno può cambiare la propria password. Per ora c'è il solo ruolo Amministratore. Restano raggiungibili senza accesso gli endpoint per i sistemi esterni (input e attivazione dei palinsesti API, con i loro token, e `POST /api/message`). Nuove variabili `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL_DAYS`.
+
 ## [0.8.0] - 2026-12-13
 
 - Nodi: nuova esportazione del grafo come **GIF animata** (menu *Esporta / Importa*): un ciclo completo con le misure e gli FPS dell'anteprima, ingrandimento a scelta e griglia LED facoltativa. Funziona anche con le transizioni.

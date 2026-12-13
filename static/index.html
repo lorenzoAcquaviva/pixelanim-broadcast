@@ -16,7 +16,8 @@
   <button id="openApiPlaylists" type="button" class="small">⚡ Palinsesti API</button>
   <button id="openNodes" type="button" class="small">◈ Nodi</button>
   <button id="openSettings" type="button" class="small" title="Impostazioni">⚙ Impostazioni</button>
-  <button id="openStats" type="button" class="small">📊 Statistiche</button></div>
+  <button id="openStats" type="button" class="small">📊 Statistiche</button>
+  <span id="userChip" class="user-chip hidden"><span>👤 <b id="userName" data-no-translate></b></span><button id="logoutBtn" type="button" class="small" title="Chiudi la sessione">Esci</button></span></div>
 </header>
 
 <main id="mainView">
@@ -322,6 +323,39 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <h2>LINGUA / LANGUAGE</h2>
 <p class="muted">Scegli la lingua dell’interfaccia.</p>
 <div class="grid"><div><label for="languageSelect">LINGUA</label><select id="languageSelect"><option value="it">Italiano</option><option value="en">English</option></select></div></div>
+</section>
+<section>
+<h2>IL MIO ACCOUNT</h2>
+<p class="muted">Utente <b id="myUserName" data-no-translate></b> · <span id="myUserRole"></span></p>
+<div class="actions" style="margin-top:12px"><button id="changeMyPassword" type="button" class="small">Cambia password</button></div>
+<div id="myPasswordForm" class="hidden">
+<div class="grid">
+<div><label for="myPwCurrent">PASSWORD ATTUALE</label><input id="myPwCurrent" type="password" autocomplete="current-password" maxlength="256"></div>
+<div></div>
+<div><label for="myPwNew">NUOVA PASSWORD</label><input id="myPwNew" type="password" autocomplete="new-password" maxlength="256"></div>
+<div><label for="myPwNew2">CONFERMA NUOVA PASSWORD</label><input id="myPwNew2" type="password" autocomplete="new-password" maxlength="256"></div>
+</div>
+<div class="actions"><button id="saveMyPassword" type="button" class="small primary">Salva password</button><button id="cancelMyPassword" type="button" class="small">Annulla</button></div>
+</div>
+<p id="myAccountStatus" class="muted user-status" role="status"></p>
+</section>
+<section id="usersSection" class="hidden">
+<h2>UTENTI</h2>
+<p class="muted">Chi può accedere a Broadcast. Per ora c'è solo il ruolo Amministratore, con accesso completo.</p>
+<div id="userList"></div>
+<div class="actions" style="margin-top:12px"><button id="newUser" type="button" class="small">＋ Nuovo utente</button></div>
+<div id="userForm" class="hidden">
+<h2 id="userFormTitle">NUOVO UTENTE</h2>
+<div class="grid">
+<div><label for="userFormName">NOME UTENTE</label><input id="userFormName" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+<div><label for="userFormRole">RUOLO</label><select id="userFormRole"></select></div>
+<div><label for="userFormPw" id="userFormPwLabel">PASSWORD</label><input id="userFormPw" type="password" autocomplete="new-password" maxlength="256"></div>
+<div><label for="userFormPw2">CONFERMA PASSWORD</label><input id="userFormPw2" type="password" autocomplete="new-password" maxlength="256"></div>
+</div>
+<label class="check"><input id="userFormEnabled" type="checkbox" checked> Attivo (può accedere)</label>
+<div class="actions"><button id="saveUser" type="button" class="small primary">Salva utente</button><button id="cancelUser" type="button" class="small">Annulla</button></div>
+</div>
+<p id="usersStatus" class="muted user-status" role="status"></p>
 </section>
 <section>
 <div class="actions" style="margin:0 0 14px"><button id="backMain" type="button" class="small">← Indietro</button></div>

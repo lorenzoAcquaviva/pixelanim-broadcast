@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PixelAnim Broadcast · Accesso</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+<main class="login-box">
+<header data-no-translate>PIXEL<span>ANIM</span> <small>BROADCAST</small></header>
+<section>
+  <h2 id="loginTitle">ACCESSO</h2>
+  <p id="setupInfo" class="muted hidden">Primo avvio: crea l'utente amministratore. Potrai aggiungere altri utenti da ⚙ Impostazioni.</p>
+  <form id="loginForm" autocomplete="on">
+    <label for="username">NOME UTENTE</label>
+    <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" required>
+    <label for="password">PASSWORD</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+    <div id="confirmBox" class="hidden">
+      <label for="password2">CONFERMA PASSWORD</label>
+      <input id="password2" type="password" autocomplete="new-password" maxlength="256">
+    </div>
+    <div class="actions"><button id="submitBtn" type="submit">Accedi</button></div>
+    <p id="loginStatus" class="muted" role="status"></p>
+  </form>
+</section>
+</main>
+<script src="/static/i18n.js" defer></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const tr = s => (window.t ? window.t(s) : s);
+  let setup = false;
+  const msg = (text, err) => { $('loginStatus').textContent = text; $('loginStatus').classList.toggle('error', !!err); };
+
+  fetch('/api/auth/status', {cache: 'no-store'}).then(r => r.json()).then(d => {
+    if (d.authenticated) { location.replace('/'); return; }
+    setup = !!d.needs_setup;
+    if (setup) {
+      $('loginTitle').textContent = 'CREA L’AMMINISTRATORE';
+      $('setupInfo').classList.remove('hidden');
+      $('confirmBox').classList.remove('hidden');
+      $('password2').required = true;
+      $('password').autocomplete = 'new-password';
+      $('submitBtn').textContent = 'Crea e accedi';
+    }
+    $('username').focus();
+  }).catch(() => msg('Server non raggiungibile.', true));
+
+  $('loginForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const username = $('username').value.trim(), password = $('password').value;
+    if (setup) {
+      if (password.length < 8) { msg('La password deve avere almeno 8 caratteri', true); return; }
+      if (password !== $('password2').value) { msg('Le password non coincidono.', true); return; }
+    }
+    $('submitBtn').disabled = true; msg('');
+    try {
+      const r = await fetch(setup ? '/api/auth/setup' : '/api/auth/login', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({username, password})});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Accesso non riuscito');
+      const next = new URLSearchParams(location.search).get('next');
+      location.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+    } catch (e) {
+      msg(tr(e.message), true); $('submitBtn').disabled = false; $('password').select();
+    }
+  });
+})();
+</script>
+</body>
+</html>

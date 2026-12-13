@@ -10,6 +10,7 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 - Monitor showing what each board is displaying
 - Automatic playlist start when the application starts
 - JSON import/export for graphs and export as animated GIF
+- Sign-in with username and password, user management from Settings
 
 [🇮🇹 Leggi in italiano](README.it.md)
 
@@ -169,6 +170,8 @@ All settings are controlled through environment variables:
 | `PIXELANIM_URL` | Required | HTTP address of the PixelAnim backend, reachable from the Broadcast container |
 | `INPUT_API_TOKEN` | empty (write API disabled) | Bearer token required to update global external inputs |
 | `PLAYLIST_API_TOKEN` | empty (API disabled) | Bearer token required to activate API playlists |
+| `ADMIN_USERNAME` · `ADMIN_PASSWORD` | empty | If set and no user exists yet, this administrator is created at startup (see *Users and sign-in*) |
+| `SESSION_TTL_DAYS` | `30` | Days of inactivity after which a session expires and you must sign in again |
 | `PIXELANIM_WS` | derived from `PIXELANIM_URL` + `/api/esp/stream` | Optional WebSocket address override |
 | `DEVICES_DB` | `/data/devices.db` | SQLite database path |
 | `TZ` | `Europe/Rome` | Time zone used by the clock |
@@ -185,7 +188,20 @@ The database stores boards, playlists, graphs and settings (palette). Mount `/da
 
 **Render cache.** Graph results are kept in RAM (`RENDER_RESULT_MAX`) and, for static graphs (no clock, external inputs, PixelAnim animations or transitions), also on disk in `/data/render-cache` (up to 64 MB; beyond that the least recently used are removed). The disk cache survives restarts and can be deleted at any time. When a graph is saved, and at startup, Broadcast pre-renders in the background the static graphs used in playlists, with each row's size and FPS, so playback starts without waiting. The cache key also covers embedded graphs: editing one no longer empties the cache for the others.
 
-> **Security.** The application **does not provide authentication** and stores the boards' `noise_psk` keys in the database. Keep it on a trusted network (LAN/VPN) or behind a proxy with an allowlist, and protect the `/data` directory.
+### Users and sign-in
+
+Pages and APIs require signing in with a username and password. On **first start**, if no user exists, the sign-in page asks you to create the **administrator** (alternatively, the `ADMIN_USERNAME`/`ADMIN_PASSWORD` pair creates it at startup). Until the administrator has been created, anyone who can reach the page can do it: create it right after installing.
+
+- **⚙ Settings → My account**: change your own password (your other sessions are closed).
+- **⚙ Settings → Users** (administrators only): create, edit, disable and delete users and reset their passwords. At least one active administrator must always remain; you cannot disable or delete your own user.
+- For now there is a single role, **Administrator**, with full access.
+- **Sign out**, top right, ends the session. A session lasts `SESSION_TTL_DAYS` days from its last use.
+- Passwords are stored with scrypt; the session is an `HttpOnly` cookie (`Secure` when the page is served over HTTPS, also behind a proxy with `X-Forwarded-Proto`). After 5 failed attempts in 10 minutes (per IP or per username) sign-in is temporarily blocked.
+- Still reachable **without signing in**, for external systems: `POST /api/inputs` and `POST /api/inputs/{key}` (with `INPUT_API_TOKEN`), `POST /api/api-playlists/{id}/activate` (with `PLAYLIST_API_TOKEN`) and `POST /api/message` (open, as before).
+
+Forgotten password with a single administrator: stop the container and delete the users from the database (`sqlite3 data/devices.db "DELETE FROM users; DELETE FROM sessions;"`); on restart the sign-in page asks again to create the administrator.
+
+> **Security.** The database stores the boards' `noise_psk` keys: protect the `/data` directory. If you expose the app outside your LAN, use HTTPS (for example behind Traefik) so passwords and cookies do not travel in clear text.
 
 ---
 
@@ -455,6 +471,11 @@ FastAPI's interactive documentation is available at `/docs`.
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/api/auth/status` | Sign-in and first-start status (no sign-in required) |
+| POST | `/api/auth/setup` · `/api/auth/login` · `/api/auth/logout` | Create the first administrator / sign in / sign out |
+| GET · PUT | `/api/auth/me` · `/api/auth/me/password` | Current user / change your own password |
+| GET · POST | `/api/users` | List / create users (administrators only) |
+| PUT · DELETE | `/api/users/{id}` | Edit (role, active, password) / delete a user (administrators only) |
 | GET | `/api/version` | Installed version (the same shown next to the title) |
 | GET | `/api/animations` | Animation list (from PixelAnim) |
 | GET | `/api/animations/{id}/frames` | Frames for an animation |
@@ -468,7 +489,7 @@ FastAPI's interactive documentation is available at `/docs`.
 | GET | `/api/playlists/status` | Status of running playlists |
 | GET | `/api/devices/{id}/monitor` | Last frame displayed by a board |
 | POST | `/api/play` · `/api/stop` | Play an animation / stop one or all boards |
-| POST | `/api/message` | Urgent message (see above) |
+| POST | `/api/message` | Urgent message (see above), no sign-in required |
 | GET / POST | `/api/graphs` | Graph list / creation |
 | GET / PUT / DELETE | `/api/graphs/{id}` | Read / edit / delete a graph |
 | POST | `/api/graphs/render` | Preview: returns a graph's frames |

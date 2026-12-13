@@ -1,6 +1,17 @@
 const $=id=>document.getElementById(id);
 let animations=[],devices=[],editingId=null;
 const JSONH={'Content-Type':'application/json'};
+/* Sessione scaduta o chiusa (anche da un altro amministratore): qualunque risposta 401 delle API
+   riporta alla pagina di accesso. */
+{
+  const _fetch=window.fetch.bind(window);
+  window.fetch=async(...args)=>{
+    const r=await _fetch(...args);
+    const url=String(args[0]&&args[0].url||args[0]||'');
+    if(r.status===401&&/^\/api\//.test(url)&&!/^\/api\/auth\//.test(url))location.replace('/login');
+    return r;
+  };
+}
 
 async function api(url,options={}){
   const r=await fetch(url,options);
@@ -3305,7 +3316,7 @@ function showView(name){
   document.body.classList.toggle('nodes-active', name==='nodes');
   $('ngPreviewPanel').classList.toggle('hidden', name!=='nodes');
   updateNav(name);
-  if(name==='settings'){closeForm();$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
+  if(name==='settings'){closeForm();openUsersSection();$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
   if(name==='playlist')openPlaylistView();
   if(name==='api-playlists')openApiPlaylistsView();
   if(name==='nodes')openNodesView();
@@ -3712,6 +3723,101 @@ $('stop').onclick=stop;
 $('showPreview').onchange=()=>{$('previewArea').classList.toggle('hidden',!$('showPreview').checked);if($('showPreview').checked)loadPreview()};
 $('color').oninput=()=>{if($('showPreview').checked)loadPreview()};
 
+/* ── Utenti e accesso ──────────────────────────────────────────────────────── */
+let me=null, userRoles={}, users=[], editingUserId=null;
+const isAdmin=()=>!!me&&me.role==='admin';
+async function loadMe(){
+  try{
+    const d=await api('/api/auth/me');me=d.user;userRoles=d.roles||{};
+    $('userName').textContent=me.username;$('userChip').classList.remove('hidden');
+  }catch(e){}
+}
+function setUserMsg(id,text,err){const el=$(id);el.textContent=text||'';el.classList.toggle('error',!!err)}
+function fmtDate(ts){return ts?new Date(ts*1000).toLocaleString(getAppLanguage()==='en'?'en-GB':'it-IT',{dateStyle:'short',timeStyle:'short'}):'—'}
+async function openUsersSection(){
+  closeUserForm();closeMyPasswordForm();setUserMsg('usersStatus','');setUserMsg('myAccountStatus','');
+  if(!me)await loadMe();
+  if(me){$('myUserName').textContent=me.username;$('myUserRole').textContent=userRoles[me.role]||me.role}
+  $('usersSection').classList.toggle('hidden',!isAdmin());
+  if(isAdmin())loadUsers();
+}
+async function loadUsers(){
+  try{const d=await api('/api/users');users=d.users;userRoles=d.roles||userRoles;renderUsers()}
+  catch(e){setUserMsg('usersStatus','Errore: '+e.message,true)}
+}
+function renderUsers(){
+  const box=$('userList');box.replaceChildren();
+  users.forEach(u=>{
+    const row=document.createElement('div');row.className='board user-row'+(u.enabled?'':' disabled');
+    const txt=document.createElement('div');
+    const n=document.createElement('b');n.textContent=u.username;n.dataset.noTranslate='1';
+    const badge=document.createElement('span');badge.className='badge';badge.textContent=userRoles[u.role]||u.role;
+    const head=document.createElement('div');head.append(n,badge);
+    if(me&&u.id===me.id){const self=document.createElement('span');self.className='badge';self.textContent='tu';head.append(self)}
+    const info=document.createElement('span');info.className='muted';
+    info.textContent=(u.enabled?'':'Disattivato · ')+'Ultimo accesso: '+fmtDate(u.last_login);
+    txt.append(head,info);
+    const act=document.createElement('div');act.className='board-actions';
+    const ed=document.createElement('button');ed.type='button';ed.className='small';ed.textContent='Modifica';ed.onclick=()=>openUserForm(u);
+    act.append(ed);
+    if(!me||u.id!==me.id){const del=document.createElement('button');del.type='button';del.className='small danger';del.textContent='Elimina';del.onclick=()=>deleteUser(u);act.append(del)}
+    row.append(txt,act);box.appendChild(row);
+  });
+}
+function openUserForm(u){
+  editingUserId=u?u.id:null;
+  $('userFormTitle').textContent=u?'MODIFICA UTENTE':'NUOVO UTENTE';
+  const sel=$('userFormRole');sel.replaceChildren();
+  Object.entries(userRoles).forEach(([k,label])=>{const o=document.createElement('option');o.value=k;o.textContent=label;sel.appendChild(o)});
+  sel.value=u?u.role:'admin';
+  $('userFormName').value=u?u.username:'';$('userFormName').disabled=!!u;
+  $('userFormPw').value='';$('userFormPw2').value='';
+  $('userFormPwLabel').textContent=u?'NUOVA PASSWORD (VUOTA = INVARIATA)':'PASSWORD';
+  $('userFormEnabled').checked=u?u.enabled:true;$('userFormEnabled').disabled=!!(u&&me&&u.id===me.id);
+  $('userForm').classList.remove('hidden');setUserMsg('usersStatus','');
+  (u?$('userFormPw'):$('userFormName')).focus();
+}
+function closeUserForm(){$('userForm').classList.add('hidden');editingUserId=null}
+async function saveUser(){
+  const pw=$('userFormPw').value;
+  if((!editingUserId||pw)&&pw!==$('userFormPw2').value){setUserMsg('usersStatus','Le password non coincidono.',true);return}
+  try{
+    if(editingUserId){
+      const body={role:$('userFormRole').value,enabled:$('userFormEnabled').checked};if(pw)body.password=pw;
+      await api('/api/users/'+editingUserId,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
+    }else{
+      await api('/api/users',{method:'POST',headers:JSONH,body:JSON.stringify({username:$('userFormName').value.trim(),password:pw,role:$('userFormRole').value})});
+    }
+    closeUserForm();await loadUsers();setUserMsg('usersStatus','Utente salvato.');
+  }catch(e){setUserMsg('usersStatus','Errore: '+e.message,true)}
+}
+async function deleteUser(u){
+  if(!confirm(`Eliminare l'utente "${u.username}"?`))return;
+  try{await api('/api/users/'+u.id,{method:'DELETE'});await loadUsers();setUserMsg('usersStatus','Utente eliminato.')}
+  catch(e){setUserMsg('usersStatus','Errore: '+e.message,true)}
+}
+function openMyPasswordForm(){['myPwCurrent','myPwNew','myPwNew2'].forEach(id=>$(id).value='');$('myPasswordForm').classList.remove('hidden');setUserMsg('myAccountStatus','');$('myPwCurrent').focus()}
+function closeMyPasswordForm(){$('myPasswordForm').classList.add('hidden')}
+async function saveMyPassword(){
+  if($('myPwNew').value!==$('myPwNew2').value){setUserMsg('myAccountStatus','Le password non coincidono.',true);return}
+  try{
+    await api('/api/auth/me/password',{method:'PUT',headers:JSONH,body:JSON.stringify({current:$('myPwCurrent').value,new:$('myPwNew').value})});
+    closeMyPasswordForm();setUserMsg('myAccountStatus','Password cambiata. Le altre sessioni sono state chiuse.');
+  }catch(e){setUserMsg('myAccountStatus','Errore: '+e.message,true)}
+}
+async function logout(){
+  try{await fetch('/api/auth/logout',{method:'POST'})}catch(e){}
+  location.replace('/login');
+}
+$('logoutBtn').onclick=logout;
+$('newUser').onclick=()=>openUserForm();
+$('saveUser').onclick=saveUser;
+$('cancelUser').onclick=closeUserForm;
+$('changeMyPassword').onclick=openMyPasswordForm;
+$('saveMyPassword').onclick=saveMyPassword;
+$('cancelMyPassword').onclick=closeMyPasswordForm;
+
+loadMe();
 loadGraphs();
 loadAnimations();
 loadDevices();
