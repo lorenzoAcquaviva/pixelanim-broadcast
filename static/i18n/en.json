@@ -927,5 +927,14 @@
   "Utente salvato.": "User saved.",
   "Utente eliminato.": "User deleted.",
   "Amministratore": "Administrator",
-  "tu": "you"
+  "tu": "you",
+  "Importa un’immagine GIF o PNG (tutti i frame se è animata)": "Import a GIF or PNG image (all frames if animated)",
+  "Importa PNG ·": "Import PNG ·",
+  "Destinazione": "Destination",
+  "Tutta la bitmap · sostituisce tutti i frame": "Whole bitmap · replaces all frames",
+  "L’immagine non contiene frame": "The image contains no frames",
+  "Importazione non riuscita": "Import failed",
+  "Seleziona un file GIF o PNG": "Select a GIF or PNG file",
+  "Immagine troppo grande (massimo 20 MB)": "Image too large (max 20 MB)",
+  "Poi fermo per (s, solo «Una volta»)": "Then hold for (s, «Once» only)"
 }

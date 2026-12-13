@@ -245,7 +245,7 @@ Available item types:
 
 Common parameters: duration (1 s – 24 h), FPS (1–30), colour, brightness (1–100), rotation, palette usage, automatic duration based on content, and the **Enabled** flag to temporarily skip an item without deleting it.
 
-**Transitions:** every row (except pauses) has an **incoming** and an **outgoing transition**, chosen from the transitions made in the node editor. The **→** button between the two menus copies the incoming one onto the outgoing one. When items change, if only one of the two is set (the outgoing transition of the item that ends or the incoming transition of the next one), the board goes straight from one item to the other with it; if both are set, the outgoing transition first takes the item to a blank board, then the incoming transition brings in the next one. Before a *Screen off* or *Release the board* pause, the outgoing transition fades to a blank board. The **Transitions for all rows** box above the list sets the same incoming or outgoing transition on every row at once (it shows *Mixed* when the rows differ); API playlists have it too.
+**Transitions:** every row (except pauses) has an **incoming** and an **outgoing transition**, chosen from the transitions made in the node editor. The **→** button between the two menus copies the incoming one onto the outgoing one. When items change, the **incoming** transition of the next item decides: with *None* as incoming transition the item starts without a transition, even if the item that ends has an outgoing one (useful with shuffle, where you cannot know which item comes before). With only the incoming transition the board goes straight from one item to the other with it; with both, the outgoing transition first takes the ending item to a blank board, then the incoming transition brings in the next one. Before a *Screen off* or *Release the board* pause, the outgoing transition fades to a blank board. The **Transitions for all rows** box above the list sets the same incoming or outgoing transition on every row at once (it shows *Mixed* when the rows differ); API playlists have it too.
 
 The **Solo** button is for a quick test: the rows in Solo (more than one is fine, unsaved changes included) go on air right away, looping on the board with their transitions, in place of the playlist. Nothing is saved: removing every Solo, switching board or section, or reloading the page ends the test and the board goes back to how it was (if the playlist was on air it restarts, otherwise the board stays stopped). If the page closes without notice, the test expires by itself after 15 seconds. **▶ Start** and **■ Stop** end the test.
 
@@ -377,7 +377,7 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 | Node | Colour | Output |
 |---|---|---|
 | **Value** | pink | Fixed number (decimals allowed). Use it to share one value between several nodes and change it in a single place |
-| **Time** | purple | Value that changes over time: increasing, forward/backward, sine wave or **once** (goes from min to max over one period, after an optional **delay**, then holds until the end of the graph cycle); period, min, max, step |
+| **Time** | purple | Value that changes over time: increasing, forward/backward, sine wave or **once** (goes from min to max over one period, after an optional **delay**, then holds until the end of the graph cycle; **Then hold for** extends the cycle by that many seconds); period, min, max, step |
 | **Random** | yellow | Random value between min and max, changes every N frames; with seed and step |
 | **Width** | light blue | Measures the pixel width of its input (text, bitmap or any node) |
 | **Math** | green | A + B, A − B, A × B, A ÷ B; A and B can be numbers or connected to other value nodes |
@@ -396,7 +396,9 @@ Each node also has a **FROM/TO (seconds)** interval to limit its activity over t
 
 **Oscillating movement.** **Time** (forward/backward) → a node's blue **X** port: it moves from one side to the other.
 
-**Sequential movements.** Two **Time** nodes in *Once* mode: the first (period 2 s) on a Viewport's **Y**, the second (delay 2 s, period 3 s) on its **X**. The content rises for 2 seconds, holds vertically and then scrolls horizontally; the graph cycle lasts as long as the longest node (delay + period).
+**Sequential movements.** Two **Time** nodes in *Once* mode: the first (period 2 s) on a Viewport's **Y**, the second (delay 2 s, period 3 s) on its **X**. The content rises for 2 seconds, holds vertically and then scrolls horizontally; the graph cycle lasts as long as the longest node (delay + period + «Then hold for»). For two moves in sequence on the **same axis** (for example enter from the left and leave to the right), add the two Time nodes with a **Math** node (A + B): the first goes from −20 to 8, the second, delayed, from 0 to 24.
+
+**Enter and stay.** A **Time** node in *Once* mode (period 2 s, min −20, max 8, **Then hold for** 28 s) on a Bitmap's **X** and a **Clock** node with **FROM** = 2 s: the image slides in from the left in 2 seconds and stops, then the clock appears; the cycle lasts 30 s.
 
 **Half the width.** Width → **Math** (A ÷ B, B = 2) → blue **X** port: centres an element relative to the measured text.
 
@@ -520,3 +522,5 @@ FastAPI's interactive documentation is available at `/docs`.
 ### Bitmap node
 
 The Bitmap node supports full-colour pixel art from 1×1 up to 128×128 pixels and up to 5 frames. New frames are blank. Its editor includes continuous brush drawing, eraser, line, circle, rectangle, triangle, and onion skin for adjacent frames. Connect a Bitmap directly to a Viewport to select the portion displayed on the board.
+
+With **⇧ GIF/PNG** the Bitmap imports a GIF or PNG image, including animated ones (APNG): all frames up to 1000 (fewer for large bitmaps, so the graph stays within 200 KB), with size, fit (contain, fill with crop, stretch) and resampling filter to choose. Transparency becomes an off pixel and colours are matched to the active palette; original frame durations are kept. If the image has a single frame and the bitmap has more than one, **Destination** lets you put it into the current frame only (at the bitmap's size) instead of replacing all frames.

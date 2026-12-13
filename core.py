@@ -730,15 +730,18 @@ def _pf(p, key, default):
 
 
 def _time_once_frames(p, fps):
-    """Frame necessari a un nodo Tempo "Una volta" per arrivare in fondo: ritardo + periodo."""
-    return max(1, math.ceil((_pf(p, "delay", 0) + max(1, _pi(p, "period", 1, 3600, 4))) * max(1, fps)))
+    """Frame di un nodo Tempo "Una volta": ritardo + periodo + attesa finale ("Poi fermo per", sul massimo)."""
+    delay = max(0.0, min(3600.0, _pf(p, "delay", 0)))
+    hold = max(0.0, min(3600.0, _pf(p, "hold", 0)))
+    return max(1, math.ceil((delay + max(1, _pi(p, "period", 1, 3600, 4)) + hold) * max(1, fps)))
 
 
 def _eval_time(p, t_sec):
     period = max(1, _pi(p, "period", 1, 3600, 4))
     mode = p.get("mode", "linear")
     if mode == "once":
-        # Una volta: dopo il ritardo va da min a max in un periodo, poi resta fermo su max fino alla fine del ciclo.
+        # Una volta: dopo il ritardo va da min a max in un periodo, poi resta fermo su max fino alla fine del ciclo
+        # (che dura almeno ritardo + periodo + "Poi fermo per", vedi _time_once_frames).
         delay = max(0.0, min(3600.0, _pf(p, "delay", 0)))
         v01 = max(0.0, min(1.0, (t_sec - delay) / period))
     else:
@@ -3969,11 +3972,15 @@ _tr_lead = {}
 def _playlist_transition_ids(prev_item, item):
     """Transizioni tra `prev_item` (che finisce) e `item` (che entra): (uscita, ingresso), 0 = nessuna.
 
-    - Solo una delle due: passaggio diretto da `prev_item` a `item` con quella transizione.
-    - Tutte e due: prima l'uscita porta `prev_item` allo schermo spento, poi l'ingresso fa apparire
+    - Comanda l'ingresso di `item`: con «nessuna» in ingresso l'elemento parte senza transizione, anche se
+      `prev_item` ne ha una in uscita (con la riproduzione casuale non si sa chi lo precede, e non tutte
+      le transizioni stanno bene con tutti gli elementi).
+    - Solo l'ingresso: passaggio diretto da `prev_item` a `item` con quella transizione.
+    - Ingresso e uscita: prima l'uscita porta `prev_item` allo schermo spento, poi l'ingresso fa apparire
       `item` dallo schermo spento.
-    - Verso una pausa vale solo l'uscita, e solo se la pausa spegne o libera la board (con «ultimo
-      fotogramma fermo» non c'è niente verso cui sfumare). Una pausa non ha transizione in uscita."""
+    - Verso una pausa (che non ha transizione in ingresso) vale solo l'uscita, e solo se la pausa spegne o
+      libera la board (con «ultimo fotogramma fermo» non c'è niente verso cui sfumare). Una pausa non ha
+      transizione in uscita."""
     if prev_item is None:
         return 0, 0
 
@@ -3986,7 +3993,8 @@ def _playlist_transition_ids(prev_item, item):
     out_id = _id(prev_item.get("transition_out_id")) if prev_item.get("type") != "pause" else 0
     if item.get("type") == "pause":
         return (out_id if item.get("pause_mode", "hold") in ("blank", "release") else 0), 0
-    return out_id, _id(item.get("transition_id"))
+    in_id = _id(item.get("transition_id"))
+    return (out_id if in_id else 0), in_id
 
 
 async def play_playlist_transition(device, item, link, transition_id, prev_item=None,
@@ -4695,15 +4703,17 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                                 links.pop(device_id, None)
                             end += time.monotonic() - t0
                             shown, shown_sec = clock_key(), clock_key_seconds()
+                        # Aggiornamento dell'orologio: il grafo si renderizza di nuovo ma prosegue dal frame
+                        # in cui era (phase_started), invece di ripartire da capo a ogni secondo/minuto.
                         if refresh_seconds:
                             if clock_key_seconds() != shown_sec:
                                 shown_sec = clock_key_seconds()
                                 shown = clock_key()
-                                link, _ = await play_item(dict(device), item, link)
+                                link, _ = await play_item(dict(device), item, link, phase_started=playback_started)
                                 links[device_id] = link
                         elif refresh_clock and clock_key() != shown:
                             shown = clock_key()
-                            link, _ = await play_item(dict(device), item, link)
+                            link, _ = await play_item(dict(device), item, link, phase_started=playback_started)
                             links[device_id] = link
                     runner_progress.pop(device_id, None)
                     if slot_switch:

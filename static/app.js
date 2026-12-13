@@ -750,7 +750,7 @@ const NG_TYPES={
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
   value:{title:'Valore',num:[['v','Valore',-1000000,1000000]],float:true,def:{v:0}},
-  time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0}},
+  time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600],['hold','Poi fermo per (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0,hold:0}},
   random:{title:'Casuale',num:[['min','Min',-256,256],['max','Max',-256,256],['step','Cambia ogni N frame',1,256],['quantize','Passo',0,256],['seed','Seed',0,99999]],def:{min:0,max:7,step:1,quantize:1,seed:1}},  
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
   animation:{title:'Animazione',sel:[['anim_id','Animazione PixelAnim',animationOptions],['modo','Colori',[['color','Colori della palette'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256],['hold','Rallenta ×',1,60]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{anim_id:0,anim_name:'',modo:'color',hold:1,x:0,y:0,color:1}},
@@ -1240,7 +1240,7 @@ function nodeSummaryBase(n){
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
   if (n.type === 'value')     return `${L('Valore','Value')} ${p.v ?? 0}` + rng;
-  if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
+  if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') + (Number(p.hold) > 0 ? ` ⏸${p.hold}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
   if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
   if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
   if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colors')})` + rng;
@@ -1387,8 +1387,8 @@ function createBitmapEditor(n){
   const focusBtn=document.createElement('button');focusBtn.type='button';focusBtn.textContent='⛶';focusBtn.title='Apri editor animazione a schermo intero';
   const onionLabel=document.createElement('label');onionLabel.className='bm-onion';const onionChk=document.createElement('input');onionChk.type='checkbox';onionChk.checked=true;onionChk.onchange=()=>{onion=onionChk.checked;draw()};onionLabel.append(onionChk,' Onion skin');
   const framesBar=document.createElement('div');framesBar.className='bm-frames';
-  const gifInput=document.createElement('input');gifInput.type='file';gifInput.accept='image/gif,.gif';gifInput.hidden=true;
-  const importGif=document.createElement('button');importGif.type='button';importGif.textContent='⇧ GIF';importGif.title='Importa tutti i frame di una GIF';importGif.onclick=()=>gifInput.click();
+  const gifInput=document.createElement('input');gifInput.type='file';gifInput.accept='image/gif,image/png,.gif,.png';gifInput.hidden=true;
+  const importGif=document.createElement('button');importGif.type='button';importGif.textContent='⇧ GIF/PNG';importGif.title='Importa un’immagine GIF o PNG (tutti i frame se è animata)';importGif.onclick=()=>gifInput.click();
   const exportGif=document.createElement('button');exportGif.type='button';exportGif.textContent='⇩ GIF';exportGif.title='Esporta l’animazione come GIF';
   exportGif.onclick=async()=>{
     const def=Math.max(1,Math.min(32,Math.round(256/Math.max(p.w,p.h))));
@@ -1600,7 +1600,8 @@ function createBitmapEditor(n){
     const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x};
     const modal=el('div','bm-import-modal');
     const panel=el('div','bm-import-panel');panel.tabIndex=-1;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
-    const head=el('div','bm-import-head');head.append(el('strong','','Importa GIF · '+file.name));
+    const head=el('div','bm-import-head');const isPng=/\.png$/i.test(file.name)||file.type==='image/png';
+    head.append(el('strong','',(isPng?'Importa PNG · ':'Importa GIF · ')+file.name));
     const body=el('div','bm-import-body');
     const actions=el('div','bm-import-actions');
     panel.append(head,body,actions);modal.append(panel);
@@ -1611,7 +1612,11 @@ function createBitmapEditor(n){
     const fit=opts(document.createElement('select'),[['contain','Adatta · tutta l’immagine'],['cover','Riempi · scegli il ritaglio'],['stretch','Stira · deforma']]);
     const filter=opts(document.createElement('select'),[['lanczos','Lanczos · qualità'],['nearest','Nearest · pixel netti'],['box','Area · media']]);
     const dims=el('div','bm-import-dims');dims.append(row('Larghezza',tw),row('Altezza',th));
-    body.append(dims,row('Adattamento',fit),row('Filtro',filter));
+    // Immagine a un solo frame: si può metterla solo nel frame corrente (stesse misure della bitmap).
+    const dest=opts(document.createElement('select'),[['all','Tutta la bitmap · sostituisce tutti i frame'],['frame',`Solo il frame corrente (${active+1} di ${p.frames.length})`]]);
+    const destRow=row('Destinazione',dest);destRow.hidden=true;
+    const toFrame=()=>!destRow.hidden&&dest.value==='frame';
+    body.append(destRow,dims,row('Adattamento',fit),row('Filtro',filter));
     // Anteprime
     const previews=el('div','bm-import-previews');
     const col=(label)=>{const w=el('div','bm-import-col');const cv=document.createElement('canvas');w.append(el('small','',label),cv);previews.append(w);return cv};
@@ -1669,7 +1674,7 @@ function createBitmapEditor(n){
     const refreshPreview=async()=>{
       if(!dimsOk()){status.textContent='Larghezza e altezza devono essere tra 1 e 128.';return}
       const id=++reqId;status.textContent='Anteprima in corso…';
-      try{const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(true)});const data=await res.json().catch(()=>({}));if(closed||id!==reqId)return;if(!res.ok)throw new Error(data.detail||'Anteprima non disponibile');if(!data.frames?.length)throw new Error('La GIF non contiene frame');drawResult(data);{const src=data.source_frames||1,n=Math.min(src,data.limit||src);status.textContent=(n<src?`Verranno importati ${n} frame su ${src} (limite per ${data.width}×${data.height})`:`Verranno importati ${n} frame`)+` · ${data.width}×${data.height}`}}
+      try{const res=await fetch('/api/bitmap/import-image',{method:'POST',body:makeGifForm(true)});const data=await res.json().catch(()=>({}));if(closed||id!==reqId)return;if(!res.ok)throw new Error(data.detail||'Anteprima non disponibile');if(!data.frames?.length)throw new Error('L’immagine non contiene frame');drawResult(data);destRow.hidden=!((data.source_frames||1)===1&&p.frames.length>1);{const src=data.source_frames||1,n=Math.min(src,data.limit||src);status.textContent=(n<src?`Verranno importati ${n} frame su ${src} (limite per ${data.width}×${data.height})`:`Verranno importati ${n} frame`)+` · ${data.width}×${data.height}`}}
       catch(err){if(closed||id!==reqId)return;status.textContent='⚠ '+(err.message||String(err))}
     };
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(refreshPreview,300)};
@@ -1678,6 +1683,7 @@ function createBitmapEditor(n){
 
     [tw,th].forEach(i=>i.oninput=()=>{updateCropUi();schedule()});
     fit.onchange=()=>{updateCropUi();schedule()};filter.onchange=schedule;
+    dest.onchange=()=>{const f=dest.value==='frame';if(f){tw.value=p.w;th.value=p.h}tw.disabled=th.disabled=f;updateCropUi();schedule()};
     cx.rg.oninput=cy.rg.oninput=()=>{cx.upd();cy.upd();drawOriginal();schedule()};
     centerBtn.onclick=()=>{cx.rg.value=50;cy.rg.value=50;cx.upd();cy.upd();drawOriginal();schedule()};
     useCover.onclick=()=>{fit.value='cover';updateCropUi();schedule()};
@@ -1705,7 +1711,8 @@ function createBitmapEditor(n){
       clearTimeout(timer);reqId++;
       confirm.disabled=true;cancel.disabled=true;confirm.textContent='Importazione…';importGif.disabled=true;importGif.textContent='Importazione…';
       try{
-        const res=await fetch('/api/bitmap/import-gif',{method:'POST',body:makeGifForm(false)});const data=await res.json();if(!res.ok)throw new Error(data.detail||'Importazione GIF non riuscita');if(!data.frames?.length)throw new Error('La GIF non contiene frame');
+        const res=await fetch('/api/bitmap/import-image',{method:'POST',body:makeGifForm(false)});const data=await res.json();if(!res.ok)throw new Error(data.detail||'Importazione non riuscita');if(!data.frames?.length)throw new Error('L’immagine non contiene frame');
+        if(toFrame()&&data.width===p.w&&data.height===p.h){pushUndo();remapBox.classList.remove('hidden');p.frames[active]=data.frames[0];renderFrames();draw();ngChanged();hint.textContent=`Immagine importata nel frame ${active+1}`;close();return}
         pushUndo();remapBox.classList.remove('hidden');p.w=data.width;p.h=data.height;layoutCanvas();p.frames=data.frames;p.frame_durations=data.durations||data.frames.map(()=>100);active=0;wIn.value=p.w;hIn.value=p.h;inInput.value=1;outInput.value=p.frames.length;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();hint.textContent=(data.source_frames>data.count?`Importati ${data.count} frame su ${data.source_frames} (gli altri superano il limite)`:`Importati ${data.count} frame`)+` · ${p.w}×${p.h} · durate originali`;close();
       }catch(err){alert(err.message||String(err));confirm.disabled=false;cancel.disabled=false;confirm.textContent='Riprova'}finally{importGif.disabled=false;importGif.textContent=oldText}
     };

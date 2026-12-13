@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.10.0] - 2026-12-13
+
+- Palinsesto: se l'elemento che entra ha *Nessuna* come transizione in ingresso, parte senza transizione anche quando quello che finisce ne ha una in uscita (prima si usava l'uscita). Con la riproduzione casuale non si sa quale elemento precede, e non tutte le transizioni stanno bene con tutti. L'uscita resta usata prima di un ingresso (passando per lo schermo spento) e prima delle pause che spengono o liberano la board.
+- Palinsesto: un grafo con l'orologio non riparte più da capo a ogni cambio di minuto (o di secondo): dopo il nuovo render prosegue dal frame in cui era.
+- Nodi: il nodo **Tempo** in modo *Una volta* ha il nuovo campo **Poi fermo per (s)**: dopo aver raggiunto il massimo resta fermo per quei secondi, e il ciclo del grafo si allunga di conseguenza (prima finiva appena terminato il movimento e l'animazione ripartiva subito).
+- Nodi: il nodo **Bitmap** importa anche immagini **PNG** (comprese le APNG animate) con lo stesso dialogo delle GIF (misure, adattamento, ritaglio, filtro). Un'immagine a un solo frame si può mettere solo nel frame corrente, senza sostituire gli altri.
+
 ## [0.9.0] - 2026-12-13
 
 - **Utenti e accesso**: pagine e API richiedono ora l'accesso con utente e password. Al primo avvio la pagina di accesso chiede di creare l'amministratore (oppure lo crea `ADMIN_USERNAME`/`ADMIN_PASSWORD`). Gli amministratori gestiscono gli utenti da *⚙ Impostazioni → Utenti*; ognuno può cambiare la propria password. Per ora c'è il solo ruolo Amministratore. Restano raggiungibili senza accesso gli endpoint per i sistemi esterni (input e attivazione dei palinsesti API, con i loro token, e `POST /api/message`). Nuove variabili `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL_DAYS`.

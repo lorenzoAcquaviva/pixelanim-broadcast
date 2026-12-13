@@ -247,7 +247,7 @@ Tipi di elemento:
 
 Parametri comuni: durata (1 s – 24 h), FPS (1–30), colore, luminosità (1–100), rotazione, uso della palette, durata automatica in base al contenuto e il flag **Attivo** per saltare temporaneamente un elemento senza cancellarlo.
 
-**Transizioni:** ogni riga (tranne le pause) ha una **transizione in ingresso** e una **in uscita**, scelte tra le transizioni create nell'editor dei nodi. Il pulsante **→** tra i due menu copia l'ingresso sull'uscita. Al cambio di elemento, se c'è una sola delle due (l'uscita di quello che finisce o l'ingresso di quello che entra) si passa direttamente dall'uno all'altro con quella transizione; se ci sono tutte e due, prima l'uscita porta l'elemento allo schermo spento e poi l'ingresso fa apparire il successivo. Prima di una pausa *Schermo spento* o *Libera la board* l'uscita sfuma verso la board spenta. Il riquadro **Transizioni per tutte le righe**, sopra l'elenco, imposta in un colpo la stessa transizione in ingresso o in uscita su tutte le righe (mostra *Diverse* quando le righe non coincidono); c'è anche nei palinsesti API.
+**Transizioni:** ogni riga (tranne le pause) ha una **transizione in ingresso** e una **in uscita**, scelte tra le transizioni create nell'editor dei nodi. Il pulsante **→** tra i due menu copia l'ingresso sull'uscita. Al cambio di elemento comanda l'**ingresso** di quello che entra: con *Nessuna* in ingresso l'elemento parte senza transizione, anche se quello che finisce ne ha una in uscita (utile con la riproduzione casuale, dove non si sa quale elemento precede). Con il solo ingresso si passa direttamente dall'uno all'altro con quella transizione; con ingresso e uscita, prima l'uscita porta l'elemento che finisce allo schermo spento e poi l'ingresso fa apparire il successivo. Prima di una pausa *Schermo spento* o *Libera la board* l'uscita sfuma verso la board spenta. Il riquadro **Transizioni per tutte le righe**, sopra l'elenco, imposta in un colpo la stessa transizione in ingresso o in uscita su tutte le righe (mostra *Diverse* quando le righe non coincidono); c'è anche nei palinsesti API.
 
 Il pulsante **Solo** serve per una prova veloce: le righe in Solo (anche più di una, anche con modifiche non salvate) vanno subito in onda in ciclo sulla board, con le loro transizioni, al posto del palinsesto. Non viene salvato niente: togliendo tutti i Solo, cambiando board o sezione o ricaricando la pagina il test finisce e la board torna com'era (se il palinsesto era in onda riparte, altrimenti resta ferma). Se la pagina viene chiusa senza avvisare, il test scade da solo dopo 15 secondi. **▶ Avvia** e **■ Ferma** chiudono il test.
 
@@ -393,7 +393,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 | Nodo | Colore | Cosa produce |
 |---|---|---|
 | **Valore** | rosa | Numero fisso (anche decimale). Serve a condividere lo stesso valore tra più nodi: si cambia in un solo punto |
-| **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro, sinusoide oppure **una volta** (va da min a max in un periodo, dopo un eventuale **ritardo**, poi resta fermo fino alla fine del ciclo del grafo); periodo, min, max, passo |
+| **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro, sinusoide oppure **una volta** (va da min a max in un periodo, dopo un eventuale **ritardo**, poi resta fermo fino alla fine del ciclo del grafo; **Poi fermo per** allunga il ciclo di quei secondi); periodo, min, max, passo |
 | **Casuale** | giallo | Valore casuale tra min e max, cambia ogni N frame; con seed e passo |
 | **Larghezza** | azzurro | Misura in pixel ciò che gli arriva (testo, bitmap o qualsiasi nodo) |
 | **Matematica** | verde | A + B, A − B, A × B, A ÷ B; A e B sono numeri o si legano ad altri nodi valore |
@@ -412,7 +412,9 @@ Ogni nodo ha anche un intervallo **DA/A (secondi)** per limitarne l'attività ne
 
 **Movimento oscillante.** **Tempo** (avanti/indietro) → porta blu **X** di un nodo: si muove da un lato all'altro.
 
-**Movimenti in sequenza.** Due nodi **Tempo** in modo *Una volta*: il primo (periodo 2 s) sulla **Y** di un Viewport, il secondo (ritardo 2 s, periodo 3 s) sulla **X**. Il contenuto sale per 2 secondi, resta fermo in verticale e poi scorre in orizzontale; il ciclo del grafo dura quanto il nodo più lungo (ritardo + periodo).
+**Movimenti in sequenza.** Due nodi **Tempo** in modo *Una volta*: il primo (periodo 2 s) sulla **Y** di un Viewport, il secondo (ritardo 2 s, periodo 3 s) sulla **X**. Il contenuto sale per 2 secondi, resta fermo in verticale e poi scorre in orizzontale; il ciclo del grafo dura quanto il nodo più lungo (ritardo + periodo + «Poi fermo per»). Per due movimenti in sequenza sullo **stesso asse** (per esempio entra da sinistra ed esce a destra) somma i due nodi Tempo con un nodo **Matematica** (A + B): il primo va da −20 a 8, il secondo, con il ritardo, da 0 a 24.
+
+**Entra e resta.** Un nodo **Tempo** *Una volta* (periodo 2 s, min −20, max 8, **Poi fermo per** 28 s) sulla **X** di una Bitmap e un nodo **Ora** con **DA** = 2 s: l'immagine entra da sinistra in 2 secondi e si ferma, poi compare l'orologio; il ciclo dura 30 s.
 
 **Metà della larghezza.** Larghezza → **Matematica** (A ÷ B, B = 2) → porta blu **X**: centra un elemento rispetto al testo misurato.
 
@@ -536,5 +538,5 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 Il nodo Bitmap supporta immagini pixel-art a colori da 1×1 fino a 128×128 pixel e fino a 5 frame. I nuovi frame sono vuoti. Nell'editor sono disponibili pennello continuo, gomma, linea, cerchio, rettangolo, triangolo e onion skin dei frame adiacenti. Il nodo Bitmap può essere collegato direttamente a una Viewport per selezionare la porzione da visualizzare sulla board.
 
-### Importazione GIF nel nodo Bitmap
-Il nodo Bitmap può importare GIF animate tramite il pulsante **GIF**. Sono importati tutti i frame fino a un massimo di 1000 (meno per le bitmap grandi, perché il grafo resti entro i 200 KB): se la GIF ne ha di più si importano i primi e l'editor lo segnala. La trasparenza diventa pixel spento e i colori vengono associati alla palette attiva. Le dimensioni vengono ridotte proporzionalmente solo se superano 128×128. Le durate originali sono conservate. I campi IN/OUT permettono di mantenere un intervallo temporale; la durata del singolo frame è modificabile con **Durata frame**.
+### Importazione GIF e PNG nel nodo Bitmap
+Il nodo Bitmap può importare GIF e PNG, anche animati (APNG), tramite il pulsante **⇧ GIF/PNG**. Sono importati tutti i frame fino a un massimo di 1000 (meno per le bitmap grandi, perché il grafo resti entro i 200 KB): se la GIF ne ha di più si importano i primi e l'editor lo segnala. La trasparenza diventa pixel spento e i colori vengono associati alla palette attiva. Le dimensioni vengono ridotte proporzionalmente solo se superano 128×128. Le durate originali sono conservate. I campi IN/OUT permettono di mantenere un intervallo temporale; la durata del singolo frame è modificabile con **Durata frame**. Se l'immagine ha un solo frame e la bitmap ne ha più di uno, con **Destinazione** puoi metterla solo nel frame corrente (alle misure della bitmap) invece di sostituire tutti i frame.

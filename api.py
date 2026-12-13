@@ -18,8 +18,9 @@ def _bitmap_gif_frame_limit(w, h):
     return max(1, min(BITMAP_GIF_MAX_FRAMES, budget // (w * h + 10)))
 
 @router.post("/api/bitmap/import-gif")
+@router.post("/api/bitmap/import-image")
 async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Form("[]"), target_width: int = Form(0), target_height: int = Form(0), fit_mode: str = Form("contain"), resample: str = Form("lanczos"), crop_x: int = Form(50), crop_y: int = Form(50), preview_only: bool = Form(False)):
-    """Converte una GIF animata in frame RGBA indicizzati a 16 colori."""
+    """Converte una GIF o un PNG (anche animato, APNG) in frame indicizzati a 16 colori."""
     from PIL import Image, ImageSequence
     import io, json
     try:
@@ -28,16 +29,16 @@ async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Fo
     except Exception: colors = []
     if not colors: colors = [(0,0,0),(255,255,255)]
     name = (file.filename or "").lower()
-    if not name.endswith(".gif"):
-        raise HTTPException(400, "Seleziona un file GIF")
+    if not name.endswith((".gif", ".png")):
+        raise HTTPException(400, "Seleziona un file GIF o PNG")
     raw = await file.read(20 * 1024 * 1024 + 1)
     if len(raw) > 20 * 1024 * 1024:
-        raise HTTPException(413, "GIF troppo grande (massimo 20 MB)")
+        raise HTTPException(413, "Immagine troppo grande (massimo 20 MB)")
     try:
         im = Image.open(io.BytesIO(raw))
-        if im.format != "GIF": raise ValueError("Formato non GIF")
+        if im.format not in ("GIF", "PNG"): raise ValueError("Formato non supportato: servono GIF o PNG")
         src_w, src_h = im.size
-        if src_w * src_h > 64_000_000: raise ValueError("Dimensioni GIF eccessive")
+        if src_w * src_h > 64_000_000: raise ValueError("Dimensioni dell'immagine eccessive")
         tw = int(target_width or min(src_w, 128)); th = int(target_height or min(src_h, 128))
         if not (1 <= tw <= 128 and 1 <= th <= 128): raise ValueError("La dimensione di destinazione deve essere tra 1 e 128")
         if fit_mode not in {"contain", "cover", "stretch"}: raise ValueError("Modalità di adattamento non valida")
@@ -80,7 +81,7 @@ async def import_bitmap_gif(file: UploadFile = File(...), palette_json: str = Fo
             if preview_only: break  # l'anteprima elabora solo il primo frame
         return {"width": w, "height": h, "frames": frames, "durations": durations, "count": len(frames), "limit": limit, "source_frames": int(getattr(im, "n_frames", len(frames)) or len(frames))}
     except HTTPException: raise
-    except Exception as exc: raise HTTPException(400, f"GIF non leggibile: {exc}")
+    except Exception as exc: raise HTTPException(400, f"Immagine non leggibile: {exc}")
 
 
 def _bitmap_gif_bytes(w, h, frames, durations, palette, scale):
