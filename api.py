@@ -439,6 +439,7 @@ class PlaylistItem(BaseModel):
     scale: int = Field(default=1, ge=1, le=4)  # zoom pixel dell'elemento: 1 = nessuno, 2 = 8×8 → 16×16
     transition_id: int = Field(default=0, ge=0)  # transizione in ingresso, 0 = nessuna
     transition_out_id: int = Field(default=0, ge=0)  # transizione in uscita, 0 = nessuna
+    subpixel: bool = False  # movimento fluido (solo grafi, solo board a colori)
 
     @model_validator(mode="after")
     def check_type(self):

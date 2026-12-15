@@ -2934,7 +2934,7 @@ function renderTransitionBulkBar(box,items,onApply){
   const rows=items.filter(it=>itemType(it)!=='pause');
   if(!rows.length){box.classList.add('hidden');return}
   box.classList.remove('hidden');
-  const title=document.createElement('span');title.className='trall-title';title.textContent='Transizioni per tutte le righe';
+  const title=document.createElement('span');title.className='trall-title';title.textContent='Per tutte le righe';
   box.appendChild(title);
   [['transition_id','IN INGRESSO'],['transition_out_id','IN USCITA']].forEach(([key,label])=>{
     const vals=new Set(rows.map(it=>Number(it[key])||0));
@@ -2953,6 +2953,24 @@ function renderTransitionBulkBar(box,items,onApply){
     const l=document.createElement('label');l.textContent=label;
     w.append(l,sel);box.appendChild(w);
   });
+  // Movimento fluido (subpixel): vale per le righe Grafo, le uniche che lo usano.
+  const graphRows=rows.filter(it=>itemType(it)==='graph');
+  if(graphRows.length){
+    const vals=new Set(graphRows.map(it=>!!it.subpixel));
+    const sel=document.createElement('select');
+    if(vals.size>1){const o=document.createElement('option');o.value='';o.textContent='Diverse';sel.appendChild(o)}
+    [['1','Sì'],['0','No']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)});
+    sel.value=vals.size>1?'':([...vals][0]?'1':'0');
+    sel.title='Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.';
+    sel.onchange=()=>{
+      if(sel.value==='')return;
+      graphRows.forEach(it=>{it.subpixel=sel.value==='1'});
+      onApply();
+    };
+    const w=document.createElement('div');w.className='f';
+    const l=document.createElement('label');l.textContent='SUBPIXEL (GRAFI)';
+    w.append(l,sel);box.appendChild(w);
+  }
 }
 async function openPlaylistView(){
   $('plStatus').textContent='';
@@ -3058,6 +3076,13 @@ function renderPlaylist(){
       zsel.title=ok2?'Ingrandisce ogni pixel (es. 8×8 → 16×16).':'Lo zoom 2× non sta nella board.';
       zsel.onchange=()=>{it.scale=Number(zsel.value);plDirty=true;renderPlaylist()};
       parts.push(field('num','ZOOM',zsel));
+    }
+    if(t==='graph'){
+      const sp=document.createElement('input');sp.type='checkbox';sp.checked=!!it.subpixel;
+      sp.disabled=!plIsColor();
+      sp.title=plIsColor()?'Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.':'Sulle board monocromatiche i LED sono solo accesi o spenti: il movimento fluido non è disponibile.';
+      sp.onchange=()=>{it.subpixel=sp.checked;plDirty=true;renderPlTransitionBar()};
+      parts.push(field('chk','SUBPIXEL',sp));
     }
     if(t==='animation'&&!(Number(it.scale)>1)){
       const a=animations.find(x=>Number(x.id)===it.animation_id);
@@ -3238,6 +3263,8 @@ function renderApiPlItems(){
       const sel=document.createElement('select');graphs.forEach(g=>{const o=document.createElement('option');o.value=g.id;o.textContent=g.name;sel.append(o)});
       if(!graphs.some(g=>Number(g.id)===Number(it.graph_id))){const o=document.createElement('option');o.value=it.graph_id;o.textContent=`#${it.graph_id} (non trovato)`;sel.append(o)}
       sel.value=it.graph_id;sel.onchange=()=>{it.graph_id=Number(sel.value);apiPlDirty=true};row.append(apiPlField('GRAFO',sel,'anim'));
+      const sp=document.createElement('input');sp.type='checkbox';sp.checked=!!it.subpixel;sp.title='Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.';
+      sp.onchange=()=>{it.subpixel=sp.checked;apiPlDirty=true;renderApiPlTransitionBar()};row.append(apiPlField('SUBPIXEL',sp,'chk'));
     }else if(it.type==='text'){
       const tx=document.createElement('input');tx.maxLength=120;tx.value=it.text||'';tx.placeholder='Testo da mostrare';tx.oninput=()=>{it.text=tx.value;apiPlDirty=true};row.append(apiPlField('TESTO',tx,'anim'));
     }else if(it.type==='pause'){

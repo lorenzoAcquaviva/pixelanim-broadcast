@@ -1279,7 +1279,7 @@ def _anchor_x(ncols, width, x, align):
 
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _COLOR_KEYS = ("color", "color_a", "color_b", "col")
-_CS = {"rgb": [(0, 0, 0)], "idx": {(0, 0, 0): 0}, "gpal": None, "gcache": {}}
+_CS = {"rgb": [(0, 0, 0)], "idx": {(0, 0, 0): 0}, "gpal": None, "gcache": {}, "mixed": set()}
 
 
 def _cs_reset(gpalette=None):
@@ -1289,6 +1289,7 @@ def _cs_reset(gpalette=None):
         and all(isinstance(c, str) and _HEX_RE.match(c) for c in gpalette)
     _CS["gpal"] = list(gpalette) if ok else None
     _CS["gcache"] = {}
+    _CS["mixed"] = set()       # id creati dal movimento fluido (sfumature), non disegnati dai nodi
 
 
 def _hex_rgb(s):
@@ -1442,7 +1443,18 @@ def finalize_frames(frames, graph):
             lut[cid] = min(slots, key=lambda s: (_color_dist(reg[cid], s[1]), s[0]))[0]
     else:
         items = [(reg[cid], n) for cid, n in counts.items()]
-        if len(items) <= 15:
+        mixed = _CS.get("mixed") or set()
+        base_ids = [cid for cid in counts if cid not in mixed]
+        if len(items) > 15 and mixed and len(base_ids) < 15:
+            # Movimento fluido: i colori disegnati dai nodi restano esatti, le sfumature si riducono
+            # negli slot rimasti e prendono il colore più vicino tra originali e sfumature ridotte.
+            base_ids.sort(key=lambda cid: -counts[cid])
+            mix_items = [(reg[cid], counts[cid]) for cid in counts if cid in mixed]
+            cents = [reg[cid] for cid in base_ids] + _quantize(mix_items, 15 - len(base_ids))
+            for cid in counts:
+                lut[cid] = (base_ids.index(cid) + 1) if cid not in mixed else \
+                    min(range(len(cents)), key=lambda j: _color_dist(reg[cid], cents[j])) + 1
+        elif len(items) <= 15:
             cents = [c for c, _ in sorted(items, key=lambda it: -it[1])]
             for cid in counts:
                 lut[cid] = cents.index(reg[cid]) + 1
@@ -2571,12 +2583,13 @@ def _eval_node_matrix(node_id, k, ctx):
         x0, y0 = _pf(p, "x0", 0), _pf(p, "y0", 0)
         modo = p.get("modo", "ciclo")
         px, py = _pi(p, "px", 0, 256, 0), _pi(p, "py", 0, 256, 0)
+        kk = k + ctx.get("sub", 0)           # tempo frazionario del sotto-frame (movimento fluido)
         if modo == "rimbalzo":
-            dx = x0 + _tri(vx * k, px if px > 0 else width - 1)
-            dy = y0 + _tri(vy * k, py if py > 0 else height - 1)
+            dx = x0 + _tri(vx * kk, px if px > 0 else width - 1)
+            dy = y0 + _tri(vy * kk, py if py > 0 else height - 1)
         else:
-            dx = x0 + vx * k
-            dy = y0 + vy * k
+            dx = x0 + vx * kk
+            dy = y0 + vy * kk
         wx = px if px > 0 else width if modo == "ciclo" else 9999
         wy = py if py > 0 else height if modo == "ciclo" else 9999
         ciclo = modo == "ciclo"
@@ -2605,7 +2618,7 @@ def _eval_node_matrix(node_id, k, ctx):
         a0, vel = _pf(p, "a0", 0), _pf(p, "vel", 15)
         modo, rng = p.get("modo", "continuo"), _pf(p, "range", 360)
         cx, cy = _pf(p, "cx", (width - 1) / 2), _pf(p, "cy", (height - 1) / 2)
-        a = math.radians(_drive(a0, vel, k, modo, rng))
+        a = math.radians(_drive(a0, vel, k + ctx.get("sub", 0), modo, rng))
         co, si = math.cos(a), math.sin(a)
         for y in range(height):
             for x in range(width):
@@ -2619,7 +2632,7 @@ def _eval_node_matrix(node_id, k, ctx):
         s0, vel = _pf(p, "s0", 0.5), _pf(p, "vel", 0.1)
         modo, rng = p.get("modo", "rimbalzo"), _pf(p, "range", 1)
         cx, cy = _pf(p, "cx", (width - 1) / 2), _pf(p, "cy", (height - 1) / 2)
-        s = max(0.05, _drive(s0, vel, k, modo, rng))
+        s = max(0.05, _drive(s0, vel, k + ctx.get("sub", 0), modo, rng))
         for y in range(height):
             for x in range(width):
                 u = int(round(cx + (x - cx) / s))
@@ -2706,7 +2719,7 @@ def _tr_prepare(t):
 
 
 def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=None, _depth=0, _stack=(),
-                 warnings_out=None, external_values=None, gpalette=None, transition=None):
+                 warnings_out=None, external_values=None, gpalette=None, transition=None, subpixel=1):
     if _depth == 0:
         _cs_reset(gpalette)
     tr = _tr_prepare(transition) if (transition and _depth == 0) else None
@@ -2867,7 +2880,15 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
 
     frames = []
     external_now_ts = time.time()
-    for k in range(cycle):
+    # Movimento fluido (subpixel): ogni frame è la media di `subs` sotto-frame a tempi frazionari
+    # k + s/subs. Il tempo frazionario arriva solo a ciò che produce movimento (nodi Tempo e, tramite
+    # ctx["sub"], Muovi/Ruota/Scala); lampeggi, frame delle bitmap, valori casuali e script restano sul
+    # frame intero. Un oggetto a metà strada tra due pixel li accende entrambi a metà luminosità.
+    subs = max(1, int(subpixel or 1)) if (_depth == 0 and tr is None and _graph_moves(nodes, time_nodes, graph)) else 1
+    steps = [(k, si) for k in range(cycle) for si in range(subs)]
+    sub_canvases, algo_saved = [], {}
+    for k, si in steps:
+        frac = si / subs
         t_sec = k / max(1, fps)
         time_values = {}
         for tid, tn in time_nodes.items():
@@ -2875,6 +2896,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 time_values[tid] = 0
             elif tn.get("type") == "progress":
                 time_values[tid] = _eval_progress(tn.get("params") or {}, k, cycle, width, height)
+            elif tn.get("type") == "time" and frac:
+                time_values[tid] = _eval_time(tn.get("params") or {}, (k + frac) / max(1, fps))
             else:
                 time_values[tid] = _eval_value(tn, k, fps)
         for eid, en in external_nodes.items():
@@ -2885,20 +2908,25 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
             fresh = bool(record) and (timeout == 0 or external_now_ts - float(record.get("updated_at", 0)) <= timeout)
             value = record.get("value", ep.get("default", 0)) if fresh else ep.get("default", 0)
             time_values[eid] = _algo_num(value) if _node_active_at(en, t_sec) else 0
-            if values_out is not None:
+            if values_out is not None and si == 0:
                 values_out[eid].append(time_values[eid])
         ctx = {"nodes": nodes, "inputs": inputs, "binds": binds, "time_values": time_values,
                "width": width, "height": height, "fps": fps, "now": now, "cycle": cycle,
                "cache": {}, "busy": set(), "mbusy": set(), "sub_frames": sub_frames, "anims": anims,
                "algo": algo_state, "algo_mat": {}, "warn": local_warn,
-               "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0}
+               "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0, "sub": frac}
         for cid in calc_order:
             cn = calc_nodes[cid]
             if cn["type"] == "algo":
-                _eval_algo_frame(cn, k, t_sec, ctx)
-                if values_out is not None:
-                    values_out[f"{cid}.1"].append(time_values[f"{cid}.1"])
-                    values_out[f"{cid}.2"].append(time_values[f"{cid}.2"])
+                if si == 0:
+                    # Lo script ha uno stato: gira una volta per frame, i sotto-frame riusano il risultato.
+                    _eval_algo_frame(cn, k, t_sec, ctx)
+                    algo_saved[cid] = (time_values[f"{cid}.1"], time_values[f"{cid}.2"], ctx["algo_mat"].get(cid))
+                    if values_out is not None:
+                        values_out[f"{cid}.1"].append(time_values[f"{cid}.1"])
+                        values_out[f"{cid}.2"].append(time_values[f"{cid}.2"])
+                else:
+                    time_values[f"{cid}.1"], time_values[f"{cid}.2"], ctx["algo_mat"][cid] = algo_saved[cid]
                 continue
             if not _node_active_at(cn, t_sec):
                 time_values[cid] = 0
@@ -2906,7 +2934,7 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 time_values[cid] = _eval_math(cn, ctx)
             else:
                 time_values[cid] = _eval_width(cn, k, ctx)
-            if values_out is not None:
+            if values_out is not None and si == 0:
                 values_out[cid].append(time_values[cid])
         canvas = [[0] * width for _ in range(height)]
         for item in layers:
@@ -2915,8 +2943,49 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 for x in range(width):
                     if mat[y][x] != 0:
                         canvas[y][x] = mat[y][x]
-        frames.append(canvas)
+        if subs == 1:
+            frames.append(canvas)
+        else:
+            sub_canvases.append(canvas)
+            if si == subs - 1:
+                frames.append(_average_canvases(sub_canvases, width, height))
+                sub_canvases = []
     return frames
+
+
+def _graph_moves(nodes, time_nodes, graph):
+    """True se nel grafo c'è qualcosa che si muove nel tempo (nodo Tempo collegato, Muovi, Ruota, Scala):
+    solo allora il movimento fluido serve."""
+    linked = {l.get("from") for l in graph.get("links", []) if isinstance(l, dict)}
+    if any(tid in linked and tn.get("type") == "time" for tid, tn in time_nodes.items()):
+        return True
+    return any(n.get("type") in ("move", "rotate", "scale") for n in nodes.values())
+
+
+def _average_canvases(canvases, width, height):
+    """Media RGB di più tele (id del registro colori; 0 = spento = nero) → tela con i colori mescolati."""
+    reg, n = _CS["rgb"], len(canvases)
+    out = [[0] * width for _ in range(height)]
+    for y in range(height):
+        rows = [c[y] for c in canvases]
+        orow = out[y]
+        for x in range(width):
+            first = rows[0][x]
+            if all(r[x] == first for r in rows):
+                orow[x] = first             # pixel fermo: nessuna media
+                continue
+            r = g = b = 0
+            for row in rows:
+                i = row[x]
+                if i:
+                    c = reg[i]
+                    r += c[0]; g += c[1]; b += c[2]
+            if r or g or b:
+                rgb = (int(round(r / n)), int(round(g / n)), int(round(b / n)))
+                if rgb not in _CS["idx"]:
+                    _CS["mixed"].add(len(_CS["rgb"]))
+                orow[x] = _reg(rgb)
+    return out
 
 
 def graph_data(graph_id):
@@ -3000,6 +3069,17 @@ def item_external_next_expiry(item):
             if expiry > now:
                 expiries.append(expiry)
     return min(expiries) if expiries else None
+
+
+SUBPIXEL_STEPS = 4   # sotto-frame per frame con il movimento fluido attivo
+
+
+def item_subpixel(device, item):
+    """Sotto-frame del movimento fluido per un elemento: solo grafi, solo board a colori (sulle
+    monocromatiche un LED è acceso o spento, la luminosità parziale non esiste)."""
+    if item.get("type") != "graph" or not item.get("subpixel") or not int(device["color"] or 0):
+        return 1
+    return SUBPIXEL_STEPS
 
 
 def item_has_clock(item):
@@ -3171,6 +3251,7 @@ def _render_worker(payload: dict) -> dict:
         external_values=payload.get("external_values") or {},
         gpalette=payload.get("gpal"),
         transition=payload.get("transition"),
+        subpixel=payload.get("subpixel", 1),
     )
     frames, palette = finalize_frames(frames, payload["graph"])
     total = len(frames)
@@ -3233,11 +3314,12 @@ def _graph_deps(graph, stack=(), depth=0, out=None):
 
 
 def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal=None, transition=None,
-                      deps=None):
+                      deps=None, subpixel=1):
     deps = _graph_deps(graph) if deps is None else deps
-    blob = json.dumps([graph, width, height, fps, max_frames, max_out, gpal, transition,
-                       sorted(deps.items())],
-                      sort_keys=True, separators=(",", ":"))
+    parts = [graph, width, height, fps, max_frames, max_out, gpal, transition, sorted(deps.items())]
+    if subpixel and subpixel > 1:
+        parts.append({"subpixel": subpixel})   # solo se attivo: le chiavi già in cache restano valide
+    blob = json.dumps(parts, sort_keys=True, separators=(",", ":"))
     h = hashlib.blake2b(blob.encode(), digest_size=16).hexdigest()
     return f"{h}:{scope}"
 
@@ -3252,7 +3334,7 @@ _render_disk_stats = {"hits": 0, "writes": 0, "removed": 0, "errors": 0,
                       "prewarm": 0, "prewarm_sec": 0.0}   # render preparati in background e tempo speso
 
 
-def _render_plan(graph, width, height, fps, max_frames, max_out, transition=None, now=None):
+def _render_plan(graph, width, height, fps, max_frames, max_out, transition=None, now=None, subpixel=1):
     """Decide se e come cachare un render: chiave, scope, ttl e se va anche su disco."""
     now = now or local_now()
     dynamic = graph_has_external_inputs(graph)
@@ -3265,7 +3347,8 @@ def _render_plan(graph, width, height, fps, max_frames, max_out, transition=None
     # scope "static" e "ora" (ttl >= 3600).
     fast_clock = ttl < 3600
     use_cache = not RENDER_CACHE_DISABLED and not dynamic and transition is None and not fast_clock
-    key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal, transition) \
+    key = _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal, transition,
+                            subpixel=subpixel) \
         if use_cache else None
     # Le animazioni di PixelAnim possono cambiare senza che Broadcast lo sappia: restano solo in RAM (TTL).
     use_disk = use_cache and scope == "static" and not _graph_animation_ids(graph)
@@ -3414,13 +3497,13 @@ def graph_has_external_inputs(graph, _stack=(), _depth=0):
 
 
 async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, timeout, transition=None,
-                          background=False):
+                          background=False, subpixel=1):
     """`background`: pre-render senza nessuno in attesa; non entra nelle statistiche delle richieste
     (MISS, render totali, durate), ma in quelle del pre-render."""
     if _render_pool is None:
         raise PlayError("Render pool non disponibile", 503)
 
-    plan = _render_plan(graph, width, height, fps, max_frames, max_out, transition)
+    plan = _render_plan(graph, width, height, fps, max_frames, max_out, transition, subpixel=subpixel)
     now, scope, ttl, gpal = plan["now"], plan["scope"], plan["ttl"], plan["gpal"]
     dynamic_inputs, fast_clock = plan["dynamic"], plan["fast_clock"]
     use_cache, cache_key = plan["use_cache"], plan["key"]
@@ -3461,6 +3544,7 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
                 "transition": transition,
                 "max_frames": max_frames,
                 "max_out": max_out,
+                "subpixel": subpixel,
             }),
             timeout=timeout,
         )
@@ -3513,7 +3597,8 @@ def _prewarm_targets(graph_ids):
         rows = db.execute("SELECT id,data FROM graphs").fetchall()
         devices = {r["id"]: dict(r) for r in db.execute("SELECT * FROM devices").fetchall()}
         items = [dict(r) for r in db.execute(
-            "SELECT device_id, graph_id, fps, scale FROM playlist_items WHERE type='graph' AND enabled=1").fetchall()]
+            "SELECT device_id, type, graph_id, fps, scale, subpixel FROM playlist_items "
+            "WHERE type='graph' AND enabled=1").fetchall()]
     affected = None
     if graph_ids is not None:
         affected = set(graph_ids)
@@ -3539,7 +3624,8 @@ def _prewarm_targets(graph_ids):
             if not dev:
                 continue
             k = effective_scale(dev, it)
-            targets.add((gid, int(dev["width"]) // k, int(dev["height"]) // k, int(it.get("fps") or 8)))
+            targets.add((gid, int(dev["width"]) // k, int(dev["height"]) // k, int(it.get("fps") or 8),
+                         item_subpixel(dev, it)))
     return sorted(targets)
 
 
@@ -3564,17 +3650,17 @@ async def _prewarm_loop():
             log.warning(f"[prewarm] elenco dei grafi non disponibile: {exc}")
             continue
         done = 0
-        for gid, w, h, fps in targets:
+        for gid, w, h, fps, sp in targets:
             graph = graph_data(gid)
             if not graph or graph.get("kind") == "transition":
                 continue
             try:
-                plan = _render_plan(graph, w, h, fps, 4000, None)
+                plan = _render_plan(graph, w, h, fps, 4000, None, subpixel=sp)
                 if not plan["use_disk"] or _disk_has(plan["key"]):
                     continue
                 # Stessi parametri di load_content: la chiave coincide con quella della riproduzione
                 await _render_in_pool(graph, w, h, fps, max_frames=4000, max_out=None, timeout=120.0,
-                                      background=True)
+                                      background=True, subpixel=sp)
                 done += 1
             except Exception as exc:
                 log.warning(f"[prewarm] grafo {gid} {w}x{h}@{fps}fps: {exc}")
@@ -3700,6 +3786,7 @@ async def load_content(device, item):
             graph, width, height, item["fps"],
             max_frames=4000, max_out=None, timeout=120.0,
             transition=item.get("_transition"),       # solo per la prova di una transizione sulla board
+            subpixel=item_subpixel(device, item),
         )
         frames = result["frames"]
         graph_palette = result.get("palette")

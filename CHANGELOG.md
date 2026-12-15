@@ -3,6 +3,9 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.11.0] - 2026-12-15
+
+- Palinsesto: nuova opzione **Subpixel** (movimento fluido) sulle righe Grafo, anche nei palinsesti API e nel riquadro *Per tutte le righe*: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel intero. Solo board a colori.
 ## [0.10.0] - 2026-12-13
 
 - Palinsesto: se l'elemento che entra ha *Nessuna* come transizione in ingresso, parte senza transizione anche quando quello che finisce ne ha una in uscita (prima si usava l'uscita). Con la riproduzione casuale non si sa quale elemento precede, e non tutte le transizioni stanno bene con tutti. L'uscita resta usata prima di un ingresso (passando per lo schermo spento) e prima delle pause che spengono o liberano la board.

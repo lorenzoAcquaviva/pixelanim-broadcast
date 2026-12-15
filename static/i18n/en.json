@@ -936,5 +936,11 @@
   "Importazione non riuscita": "Import failed",
   "Seleziona un file GIF o PNG": "Select a GIF or PNG file",
   "Immagine troppo grande (massimo 20 MB)": "Image too large (max 20 MB)",
-  "Poi fermo per (s, solo «Una volta»)": "Then hold for (s, «Once» only)"
+  "Poi fermo per (s, solo «Una volta»)": "Then hold for (s, «Once» only)",
+  "SUBPIXEL (GRAFI)": "SUBPIXEL (GRAPHS)",
+  "Per tutte le righe": "For all rows",
+  "Sì": "Yes",
+  "No": "No",
+  "Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.": "Smooth motion: when an item moves by fractions of a pixel, the neighbouring LEDs light up at partial brightness instead of jumping a whole pixel. Graphs only, colour boards only.",
+  "Sulle board monocromatiche i LED sono solo accesi o spenti: il movimento fluido non è disponibile.": "On monochrome boards LEDs are only on or off: smooth motion is not available."
 }
