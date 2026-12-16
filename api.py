@@ -643,8 +643,7 @@ async def start_playlist(device_id: int):
         raise HTTPException(400, "Manca la chiave noise_psk")
     if not has_any_playlist_items(device_id):
         raise HTTPException(400, "Il palinsesto è vuoto")
-    await stop_device(device_id)
-    runners[device_id] = asyncio.create_task(playlist_runner(device_id))
+    await start_runner(device_id)
     return {"ok": True}
 
 
@@ -1143,8 +1142,7 @@ async def play_transition(req: TransitionPlayRequest):
         raise HTTPException(e.status, e.msg)
     n = max(2, min(TRANSITION_MAX_FRAMES, int(round(req.duration * req.fps))))
     item["_transition"] = {"frames": n, "from": from_img, "to": to_frames}
-    await stop_device(req.device_id)
-    runners[req.device_id] = asyncio.create_task(playlist_runner(req.device_id, [item]))
+    await start_runner(req.device_id, [item])
     return {"ok": True}
 
 
@@ -1163,8 +1161,7 @@ async def play_graph(req: GraphPlayRequest):
             "duration": 86400, "fps": req.fps, "color": req.color, "brightness": req.brightness,
             "rotate": rotate, "use_palette": req.use_palette, "pause_mode": "hold",
             "repeat_x": 0, "enabled": True, "auto_duration": False, "scale": req.scale}
-    await stop_device(req.device_id)
-    runners[req.device_id] = asyncio.create_task(playlist_runner(req.device_id, [item]))
+    await start_runner(req.device_id, [item])
     return {"ok": True}
 
 

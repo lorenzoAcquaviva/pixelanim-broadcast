@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.14.0] - 2026-12-16
+
+- Nodi: **accelerazione e decelerazione** tra i keyframe. Nella timeline il tratto tra due ◆ mostra la sua curva e, cliccandolo, si sceglie tra *Lineare*, *Accelera*, *Rallenta* e *Dolce*, per il singolo tratto o per tutta la riga.
+- Nodi: il nodo **Scia** lascia gli echi anche quando il movimento arriva dai keyframe, da un nodo Tempo o da altri collegamenti (prima solo con Muovi, Ruota e Scala).
+- Corretto: con due avvii ravvicinati sulla stessa board (per esempio un doppio clic su *Prova*) una riproduzione poteva restare in onda di nascosto, sovrapporsi al palinsesto e non fermarsi più con *Ferma* fino al riavvio.
+
 ## [0.13.0] - 2026-12-16
 
 - Nodi: i **keyframe** si possono usare su tutti gli ingressi collegabili dei nodi (X, Y, misure, raggio, angoli, operandi di Matematica, ingressi dell'Algoritmico…), non solo nel nodo Valore: pulsante ◆ accanto al campo e una riga per ingresso nella timeline. Se l'ingresso è collegato a un altro nodo vale il collegamento. Nell'ingresso Testo il testo cambia a ogni keyframe.

@@ -781,7 +781,8 @@ MAX_GRAPH_LENGTH = 3600.0    # durata massima (s) della timeline di un grafo
 
 def _norm_keyframes(raw, text=False):
     """Keyframe puliti: [{"t": secondi, "v": valore}] in ordine di tempo, uno solo per istante.
-    Con text=True i valori sono testi (porta Testo)."""
+    "e" (facoltativo) è la curva del tratto verso il keyframe successivo: in, out, inout; assente = lineare.
+    Con text=True i valori sono testi (porta Testo), senza curve."""
     by_t = {}
     for kf in raw if isinstance(raw, list) else []:
         if not isinstance(kf, dict):
@@ -789,10 +790,13 @@ def _norm_keyframes(raw, text=False):
         t = _pf(kf, "t", -1.0)
         if not 0 <= t <= MAX_GRAPH_LENGTH:       # esclude anche NaN
             continue
-        by_t[round(t, 6)] = str(kf.get("v", ""))[:120] if text else _algo_num(_pf(kf, "v", 0.0))
+        key = {"t": round(t, 6), "v": str(kf.get("v", ""))[:120] if text else _algo_num(_pf(kf, "v", 0.0))}
+        if not text and kf.get("e") in ("in", "out", "inout"):
+            key["e"] = kf["e"]
+        by_t[key["t"]] = key
     if len(by_t) > MAX_KEYFRAMES:
         raise HTTPException(400, f"Troppi keyframe in un ingresso (massimo {MAX_KEYFRAMES})")
-    return [{"t": t, "v": by_t[t]} for t in sorted(by_t)]
+    return [by_t[t] for t in sorted(by_t)]
 
 
 def _kf_ports(node_type):
@@ -833,8 +837,8 @@ def _expand_keyframes(graph):
 
 
 def _eval_keyframes(kfs, t_sec):
-    """Valore all'istante t: fermo prima del primo e dopo l'ultimo keyframe, lineare in mezzo
-    (i testi non si interpolano: ognuno resta fino al keyframe successivo)."""
+    """Valore all'istante t: fermo prima del primo e dopo l'ultimo keyframe; in mezzo segue la curva
+    del tratto, scritta nel keyframe da cui parte (i testi non si interpolano: ognuno resta fino al keyframe successivo)."""
     if t_sec <= kfs[0]["t"]:
         return kfs[0]["v"]
     for a, b in zip(kfs, kfs[1:]):
@@ -843,7 +847,7 @@ def _eval_keyframes(kfs, t_sec):
         if t_sec < b["t"]:
             if isinstance(a["v"], str):
                 return a["v"]
-            return a["v"] + (b["v"] - a["v"]) * (t_sec - a["t"]) / (b["t"] - a["t"])
+            return a["v"] + (b["v"] - a["v"]) * _tr_curve((t_sec - a["t"]) / (b["t"] - a["t"]), a.get("e"))
     return kfs[-1]["v"]
 
 
@@ -2761,8 +2765,9 @@ def _eval_node_matrix(node_id, k, ctx):
         n_count, step, eco = _pi(p, "n", 0, 30, 3), _pi(p, "passo", 1, 30, 1), _pi(p, "eco", 0, 15, 0)
         eco_id = _gid(eco)
         for i in range(n_count, -1, -1):
-            past_k = (k - i * step) % ctx["cycle"]
-            past_mat = eval_node_matrix(inner_id, past_k, ctx)
+            # Il ciclo si ripete, quindi prima del frame 0 c'è la sua fine; una transizione invece comincia lì.
+            past_k = max(0, k - i * step) if ctx.get("tr") else (k - i * step) % ctx["cycle"]
+            past_mat = eval_node_matrix(inner_id, past_k, ctx if past_k == k else ctx["past"](ctx, past_k))
             for yy in range(height):
                 for xx in range(width):
                     val = past_mat[yy][xx]
@@ -2994,8 +2999,9 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
     subs = max(1, int(subpixel or 1)) if (_depth == 0 and tr is None and _graph_moves(nodes, time_nodes, graph)) else 1
     steps = [(k, si) for k in range(cycle) for si in range(subs)]
     sub_canvases, algo_saved = [], {}
-    for k, si in steps:
-        frac = si / subs
+
+    def source_values(k, frac):
+        """Valori dei nodi sorgente (Tempo, Valore, Casuale, Progresso, Input esterno) al frame k."""
         t_sec = k / max(1, fps)
         time_values = {}
         for tid, tn in time_nodes.items():
@@ -3015,13 +3021,56 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
             fresh = bool(record) and (timeout == 0 or external_now_ts - float(record.get("updated_at", 0)) <= timeout)
             value = record.get("value", ep.get("default", 0)) if fresh else ep.get("default", 0)
             time_values[eid] = _algo_num(value) if _node_active_at(en, t_sec) else 0
-            if values_out is not None and si == 0:
+        return time_values
+
+    # Nodo Scia: gli echi ridisegnano i nodi a un frame passato e devono vedere i valori di QUEL frame,
+    # altrimenti un movimento dato da keyframe o da un nodo Tempo non lascia traccia. I frame già fatti si
+    # conservano per quanto serve; quelli "prima dello 0" (fine del ciclo) si calcolano al momento.
+    reach_back = sum(_pi(nodes[nid].get("params") or {}, "n", 0, 30, 3) * _pi(nodes[nid].get("params") or {}, "passo", 1, 30, 1)
+                     for nid in used if nodes[nid].get("type") == "trail")
+    history = {}                                     # (frame, sotto-frame) -> (valori, matrici algoritmiche)
+
+    def past_ctx(ctx, pk):
+        pt = pk / max(1, fps)
+        key = (pk, ctx["si"])
+        got = history.get(key) or ctx["past_memo"].get(key)
+        if got is None:
+            tv, mats = source_values(pk, ctx["sub"]), {}
+            got = ctx["past_memo"][key] = (tv, mats)
+            pctx = dict(ctx, time_values=tv, algo_mat=mats)
+            for cid in calc_order:
+                cn = calc_nodes[cid]
+                if cn["type"] == "algo":
+                    st = algo_state.get(cid) or {}
+                    if st.get("pre") is not None:
+                        _eval_algo_frame(cn, pk, pt, pctx)
+                    else:                            # script con stato: il frame passato non è ricalcolabile
+                        for port in ("1", "2"):
+                            tv[f"{cid}.{port}"] = ctx["time_values"].get(f"{cid}.{port}", 0)
+                        mats[cid] = ctx["algo_mat"].get(cid)
+                elif not _node_active_at(cn, pt):
+                    tv[cid] = 0
+                else:
+                    tv[cid] = _eval_math(cn, pctx) if cn["type"] == "math" else _eval_width(cn, pk, pctx)
+        return dict(ctx, time_values=got[0], algo_mat=got[1],
+                    prog=(pk / (cycle - 1)) if (tr and cycle > 1) else 1.0)
+
+    for k, si in steps:
+        frac = si / subs
+        t_sec = k / max(1, fps)
+        time_values = source_values(k, frac)
+        if values_out is not None and si == 0:
+            for eid in external_nodes:
                 values_out[eid].append(time_values[eid])
         ctx = {"nodes": nodes, "inputs": inputs, "binds": binds, "time_values": time_values,
                "width": width, "height": height, "fps": fps, "now": now, "cycle": cycle,
                "cache": {}, "busy": set(), "mbusy": set(), "sub_frames": sub_frames, "anims": anims,
                "algo": algo_state, "algo_mat": {}, "warn": local_warn,
-               "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0, "sub": frac}
+               "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0, "sub": frac,
+               "si": si, "past": past_ctx, "past_memo": {}}
+        if reach_back:
+            history[(k, si)] = (time_values, ctx["algo_mat"])
+            history.pop((k - reach_back - 1, si), None)
         for cid in calc_order:
             cn = calc_nodes[cid]
             if cn["type"] == "algo":
@@ -4295,6 +4344,23 @@ async def play_playlist_transition(device, item, link, transition_id, prev_item=
 
 links = {}
 runners = {}
+_runner_locks = {}
+
+
+def runner_lock(device_id):
+    """Ferma-e-riparti di una board: uno alla volta. Senza, due richieste ravvicinate (es. doppio clic su
+    «Prova») fermavano entrambe la vecchia riproduzione e ne creavano due: la prima restava in onda senza
+    che nessuno stop potesse più raggiungerla, sovrapponendosi al palinsesto."""
+    return _runner_locks.setdefault(device_id, asyncio.Lock())
+
+
+async def start_runner(device_id, override=None, once=False):
+    """Ferma tutto ciò che è in onda sulla board e avvia una nuova riproduzione."""
+    async with runner_lock(device_id):
+        await _stop_device(device_id)
+        runners[device_id] = asyncio.create_task(playlist_runner(device_id, override=override, once=once))
+
+
 runner_status = {}
 runner_progress = {}  # checkpoint volatile per ripresa dopo preemption
 runner_context = {}
@@ -4434,6 +4500,11 @@ async def activate_api_playlist(data):
 
 
 async def stop_device(key):
+    async with runner_lock(key):
+        await _stop_device(key)
+
+
+async def _stop_device(key):
     tr = test_runs.pop(key, None)            # un avvio/arresto normale chiude anche il test Solo, senza ripristino
     if tr is not None and tr.get("watch") is not None and tr["watch"] is not asyncio.current_task():
         tr["watch"].cancel()
@@ -4479,6 +4550,11 @@ async def _cancel_runner(device_id):
 
 async def start_or_ping_test_run(device_id, items):
     """Avvia il test Solo, oppure lo tiene vivo; se gli elementi sono cambiati riparte con quelli nuovi."""
+    async with runner_lock(device_id):
+        await _start_or_ping_test_run(device_id, items)
+
+
+async def _start_or_ping_test_run(device_id, items):
     key = json.dumps(items, sort_keys=True)
     tr = test_runs.get(device_id)
     if tr is None:
@@ -4500,6 +4576,11 @@ async def start_or_ping_test_run(device_id, items):
 
 
 async def end_test_run(device_id, restore=True):
+    async with runner_lock(device_id):
+        return await _end_test_run(device_id, restore)
+
+
+async def _end_test_run(device_id, restore):
     tr = test_runs.pop(device_id, None)
     if tr is None:
         return False
@@ -4700,8 +4781,16 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
     last_idx = None
     last_item = None
     pp_t0 = time.monotonic()      # inizio della riproduzione dopo l'ultima pausa periodica
+
+    def replaced():
+        """True se la board è passata a un'altra riproduzione: questa deve farsi da parte."""
+        return runners.get(device_id) is not asyncio.current_task()
+
     try:
         while True:
+            if replaced():
+                log.warning(f"[playlist] device={device_id} riproduzione sostituita: chiudo quella vecchia")
+                return
             if override is not None:
                 slot_id, slot_name, items = 0, "", override
             else:
@@ -4757,6 +4846,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
             for step_pos, (idx, item) in enumerate(step_list):
                 if not item.get("enabled", True):
                     continue
+                if replaced():
+                    break
                 try:
                     device = get_device(device_id)
                     if device is None:
@@ -4855,6 +4946,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     slot_chk, slot_switch = time.monotonic(), False
                     while time.monotonic() < end:
                         await wait_tick(device_id, min(tick, max(0.0, end - time.monotonic())))
+                        if replaced():
+                            break
                         if override is None and time.monotonic() - slot_chk >= 2.0:
                             slot_chk = time.monotonic()
                             if current_slot_id(device_id) != slot_id:
@@ -4910,6 +5003,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                             shown = clock_key()
                             link, _ = await play_item(dict(device), item, link, phase_started=playback_started)
                             links[device_id] = link
+                    if replaced():
+                        break
                     runner_progress.pop(device_id, None)
                     if slot_switch:
                         log.info(f"[playlist] device={device_id} cambio fascia oraria durante l'elemento")
@@ -4928,10 +5023,11 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                 return
     finally:
         st["running"] = False
-        if not asyncio.current_task().cancelling():
-            runner_progress.pop(device_id, None)
-        runner_context.pop(device_id, None)
-        _mark_running(device_id, False)
+        if runners.get(device_id) in (None, asyncio.current_task()):   # non toccare lo stato di chi l'ha sostituita
+            if not asyncio.current_task().cancelling():
+                runner_progress.pop(device_id, None)
+            runner_context.pop(device_id, None)
+            _mark_running(device_id, False)
         if link is not None:
             await link.close()
         if links.get(device_id) is link:

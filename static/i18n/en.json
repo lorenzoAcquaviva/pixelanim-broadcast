@@ -952,9 +952,11 @@
   "Frame corrente": "Current frame",
   "Trascina per spostarti tra i frame (frecce, Inizio, Fine; Spazio: riproduci o pausa)": "Drag to move between frames (arrows, Home, End; Space: play or pause)",
   "Nessun keyframe. Porta il cursore su un frame e premi ◆ accanto a un ingresso di un nodo; poi spostati e cambia il valore. Per avere più frame aumenta «Frame totali».": "No keyframes. Move the cursor to a frame and press ◆ next to a node input; then move on and change the value. For more frames, raise “Total frames”.",
-  "Con la timeline in basso si animano il nodo Valore e tutti gli ingressi collegabili (porte blu): ◆ accanto al campo associa il valore al frame del cursore, i valori intermedi sono calcolati in modo lineare. Se l'ingresso è collegato a un nodo vale il collegamento.": "The timeline below animates the Value node and every connectable input (blue ports): ◆ next to the field ties the value to the cursor's frame, and the values in between are computed linearly. If the input is connected to a node, the connection wins.",
+  "Con la timeline in basso si animano il nodo Valore e tutti gli ingressi collegabili (porte blu): ◆ accanto al campo associa il valore al frame del cursore, i valori intermedi sono calcolati da soli. Clic sul tratto tra due keyframe per scegliere accelerazione e decelerazione. Se l'ingresso è collegato a un nodo vale il collegamento.": "The timeline below animates the Value node and every connectable input (blue ports): ◆ next to the field ties the value to the cursor's frame, and the values in between are computed for you. Click the segment between two keyframes to choose its easing. If the input is connected to a node, the connection wins.",
   "Troppi keyframe in questo ingresso.": "Too many keyframes in this input.",
   "Seleziona il nodo": "Select the node",
+  "Curva del tratto: clic per cambiarla": "Segment curve: click to change it",
+  "Tutti i tratti della riga": "All segments in the row",
   "Aggiungi o togli un keyframe sul frame del cursore": "Add or remove a keyframe on the cursor's frame",
   "Clic: vai al frame · trascina: sposta · doppio clic: elimina": "Click: go to frame · drag: move · double click: delete"
 }

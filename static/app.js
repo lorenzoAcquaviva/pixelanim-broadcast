@@ -1160,6 +1160,7 @@ function setGraph(id,name,graph){
   graph.out=graph.out||{x:620,y:30};graph.links=graph.links||[];
   ng={id,name,graph,dirty:false};ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
   ngTimeOrigin=performance.now(); ngCycleSec=0; ngPaused=false; ngK=0;
+  tlMenuClose?.();
   ngPushRecent(id);
   $('ngName').value=name;$('ngDirty').textContent='';fillGraphSelect();renderNodes();applyKindUI();renderGraphPalette();schedulePreview();
 }
@@ -2503,8 +2504,9 @@ if($('ngPalLock'))$('ngPalLock').onchange=e=>{
   renderNodes();renderGraphPalette();ngChanged();
 };
 /* ── Timeline e keyframe ────────────────────────────────────────────────────
-   Ogni ingresso collegabile può avere i suoi keyframe: params.kf = {porta: [{t, v}]}; nel nodo Valore, che ha
+   Ogni ingresso collegabile può avere i suoi keyframe: params.kf = {porta: [{t, v, e}]}; nel nodo Valore, che ha
    un solo campo, params.kf è direttamente la lista. Se la porta è collegata a un nodo vince il collegamento.
+   e = curva del tratto fino al keyframe successivo (in, out, inout; assente = lineare).
    t è in SECONDI: il movimento dura uguale anche se il palinsesto usa FPS diversi. Nella timeline si ragiona in frame, agli FPS dell'anteprima
    (ngFpsCur). La durata scelta con «Frame totali» è graph.length, anch'essa in secondi. */
 const NG_TL_KEY='pixelanim.ngTimelineCollapsed', KF_MAX=200;
@@ -2520,19 +2522,26 @@ function kfPortLabel(n,port){const t=NG_TYPES[n.type];return [...(t.txt||[]),...
 function kfShown(n,v){return typeof v==='string'?v:String(NG_TYPES[n.type].float?kfRound(v):bindShown(v,false))}
 function kfSec(k,fps){return Math.round(k/fps*1e6)/1e6}
 function kfFrame(key,fps){return Math.round(key.t*fps)}
+const KF_CURVES=[['linear','Lineare'],['in','Accelera'],['out','Rallenta'],['inout','Dolce']];
+function kfCurve(u,e){return e==='in'?u*u:e==='out'?1-(1-u)*(1-u):e==='inout'?u*u*(3-2*u):u}   // come _tr_curve nel backend
 function kfEval(kf,t){                 // come _eval_keyframes nel backend
   if(t<=kf[0].t)return kf[0].v;
   for(let i=1;i<kf.length;i++){
     const a=kf[i-1],b=kf[i];
     if(Math.abs(t-b.t)<1e-4)return b.v;
-    if(t<b.t)return typeof a.v==='string'?a.v:a.v+(b.v-a.v)*(t-a.t)/(b.t-a.t);
+    if(t<b.t)return typeof a.v==='string'?a.v:a.v+(b.v-a.v)*kfCurve((t-a.t)/(b.t-a.t),a.e);
   }
   return kf[kf.length-1].v;
 }
-// Liste nuove a ogni modifica: gli altri keyframe restano intatti, quello sul frame k viene sostituito.
+// Liste nuove a ogni modifica: gli altri keyframe restano intatti, quello sul frame k viene sostituito
+// (se non se ne indica un'altra, conserva la sua curva).
 function kfWithout(kf,k,fps){return kf.filter(x=>kfFrame(x,fps)!==k)}
-function kfWith(kf,k,v,fps){return [...kfWithout(kf,k,fps),{t:kfSec(k,fps),v}].sort((a,b)=>a.t-b.t)}
-function kfMove(kf,from,to,fps){const x=kf.find(y=>kfFrame(y,fps)===from);return x&&from!==to?kfWith(kfWithout(kf,from,fps),to,x.v,fps):kf}
+function kfWith(kf,k,v,fps,e=kf.find(x=>kfFrame(x,fps)===k)?.e){
+  return [...kfWithout(kf,k,fps),kfKey(kfSec(k,fps),v,e)].sort((a,b)=>a.t-b.t);
+}
+function kfKey(t,v,e){return e&&e!=='linear'?{t,v,e}:{t,v}}
+function kfEase(kf,from,e){return kf.map(x=>from===null||x.t===from?kfKey(x.t,x.v,e):x)}   // from null = tutti i tratti
+function kfMove(kf,from,to,fps){const x=kf.find(y=>kfFrame(y,fps)===from);return x&&from!==to?kfWith(kfWithout(kf,from,fps),to,x.v,fps,x.e||'linear'):kf}
 const kfRound=v=>typeof v==='string'?v:Math.round(v*1000)/1000;
 
 const tlCount=()=>Math.max(1,ngFrames.length);
@@ -2625,7 +2634,9 @@ function tlRender(){                   // righello, righe dei nodi e keyframe
     if(n.type!=='value'){const pn=document.createElement('b');pn.textContent=kfPortLabel(n,port);nm.append(' · ',pn)}
     nm.onclick=()=>setSelection([n.id]);
     const lane=document.createElement('div');lane.className='ng-tl-lane';
-    kfOf(n,port).forEach(x=>lane.appendChild(tlKey(n,port,x,lane)));
+    const keys=kfOf(n,port);
+    if(port!=='text')keys.slice(1).forEach((b,i)=>lane.appendChild(tlSeg(n,port,keys[i],b)));
+    keys.forEach(x=>lane.appendChild(tlKey(n,port,x,lane)));
     row.append(nm,lane);return row;
   }));
   $('ngTlHint').classList.toggle('hidden',keyed.length>0);
@@ -2637,6 +2648,50 @@ function tlRender(){                   // righello, righe dei nodi e keyframe
 function tlFrameAt(el,clientX){
   const r=el.getBoundingClientRect();
   return Math.max(0,Math.min(tlCount()-1,Math.floor((clientX-r.left)/Math.max(1,r.width)*tlCount())));
+}
+// Tratto tra due keyframe: disegna la curva scelta; un clic apre il menu per cambiarla.
+function tlSeg(n,port,a,b){
+  const fa=kfFrame(a,ngFpsCur),fb=kfFrame(b,ngFpsCur),s=document.createElement('button');
+  s.type='button';s.className='ng-tl-seg';
+  s.style.left=tlPct(fa);s.style.width=((fb-fa)/tlCount()*100)+'%';
+  s.title='Curva del tratto: clic per cambiarla';s.setAttribute('aria-haspopup','menu');
+  const dir=Math.sign(b.v-a.v),pts=[];            // sale o scende come il valore; piatta se non cambia
+  for(let i=0;i<=16;i++){const y=kfCurve(i/16,a.e);pts.push(`${(i/16*100).toFixed(1)},${(10-dir*(y-.5)*14).toFixed(2)}`)}
+  s.innerHTML=`<svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.join(' ')}"/></svg>`;
+  s.onclick=()=>tlCurveMenu(s,n,port,a);
+  return s;
+}
+let tlMenuClose=null;
+function tlCurveMenu(seg,n,port,a){
+  tlMenuClose?.();
+  const m=document.createElement('div');m.className='ng-tl-menu';m.setAttribute('role','menu');
+  const all=document.createElement('input');all.type='checkbox';
+  const btns=KF_CURVES.map(([e,label])=>{
+    const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitemradio');
+    const on=(a.e||'linear')===e;b.setAttribute('aria-checked',String(on));b.classList.toggle('on',on);
+    const ic=document.createElement('span');ic.className='ng-tl-ic';
+    ic.innerHTML=`<svg viewBox="0 0 20 20" aria-hidden="true"><polyline points="${Array.from({length:13},(_,i)=>`${2+i/12*16},${(18-kfCurve(i/12,e)*16).toFixed(2)}`).join(' ')}"/></svg>`;
+    const tx=document.createElement('span');tx.textContent=label;b.append(ic,tx);
+    b.onclick=()=>{const whole=all.checked;close();kfSave(n,port,kfEase(kfOf(n,port),whole?null:a.t,e))};
+    return b;
+  });
+  const lb=document.createElement('label');lb.className='check';lb.append(all,' Tutti i tratti della riga');
+  m.append(...btns,lb);document.body.appendChild(m);
+  const r=seg.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
+  m.style.left=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2))+'px';
+  m.style.top=(r.top-h-4>6?r.top-h-4:Math.min(innerHeight-h-6,r.bottom+4))+'px';
+  const out=e=>{if(!m.contains(e.target))close()};
+  function close(){m.remove();document.removeEventListener('pointerdown',out,true);tlMenuClose=null}
+  tlMenuClose=close;document.addEventListener('pointerdown',out,true);
+  m.onkeydown=e=>{
+    if(e.key==='Escape'){close();if(seg.isConnected)seg.focus()}
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      const i=btns.indexOf(document.activeElement);btns[(i+(e.key==='ArrowDown'?1:btns.length-1)+btns.length)%btns.length].focus();
+    }else if(e.key!=='Tab'&&e.key!=='Enter'&&e.key!==' ')return;
+    else{e.stopPropagation();return}
+    e.preventDefault();e.stopPropagation();
+  };
+  (btns.find(b=>b.classList.contains('on'))||btns[0]).focus();
 }
 function tlKey(n,port,x,lane){
   const from=kfFrame(x,ngFpsCur),d=document.createElement('div');

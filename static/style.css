@@ -544,6 +544,16 @@ body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
 .ng-tl-cursor{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#39c98a}
 .ng-tl-cursor::before{content:'';position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:#39c98a}
 .ng-tl-key{position:absolute;top:50%;width:11px;height:11px;margin:-6px 0 0 -6px;padding:0;background:#f472b6;border:1px solid #fff;border-radius:2px;transform:rotate(45deg);cursor:grab;touch-action:none;z-index:1}
+.ng-tl-seg{position:absolute;top:0;bottom:0;padding:0;background:transparent;border:0;border-radius:3px}
+.ng-tl-seg:hover,.ng-tl-seg:focus-visible{background:#2a3a4e}
+.ng-tl-seg svg{display:block;width:100%;height:100%}
+.ng-tl-seg polyline,.ng-tl-ic polyline{fill:none;stroke:#f472b6;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.ng-tl-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:2px;padding:6px;background:#16202c;border:1px solid #39485c;border-radius:8px;box-shadow:0 8px 24px #0008}
+.ng-tl-menu button{display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:13px;font-weight:normal;background:transparent;color:#c9d4e3}
+.ng-tl-menu button:hover,.ng-tl-menu button:focus-visible{background:#2a3a4e}
+.ng-tl-menu button.on{color:#f472b6}
+.ng-tl-ic svg{display:block;width:18px;height:18px}
+.ng-tl-menu .check{margin:4px 0 0;padding:6px 10px 2px;border-top:1px solid #2d3a4b;white-space:nowrap}
 .ng-tl-key:hover,.ng-tl-key.drag{background:#fff}
 #ngTlHint{margin:0;padding:6px 8px}
 .kf-btn{padding:0 6px;font-size:13px;line-height:18px;background:#222f40;color:#91a0b4;border:1px solid #39485c;border-radius:4px}

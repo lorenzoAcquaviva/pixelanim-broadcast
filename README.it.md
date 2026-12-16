@@ -307,7 +307,7 @@ In n8n basta un nodo **HTTP Request** (POST, body JSON) verso questo indirizzo.
 
 Con **◈ Nodi** crei animazioni generate da un grafo. Ogni grafo si salva col suo nome e poi si usa come elemento di tipo **Grafo** nel palinsesto. A destra c'è l'anteprima fissa, con scelta di dimensione della board e FPS.
 
-![Grafo con un nodo Testo, colore e scia](docs/screenshots/it/nodi-testo.png)
+![Grafo con un Testo e un Rettangolo animati con i keyframe, e la timeline](docs/screenshots/it/nodi-testo.png)
 
 Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia una finestra delle dimensioni dell'uscita corrente. La sorgente può essere un Grafo salvato, un'Animazione, una Bitmap oppure **qualunque generatore o modificatore** (Linea, Testo, Pixel, Ripetizioni…): in quest'ultimo caso il Viewport li disegna su una tela propria, impostabile con **Tela largh.** e **Tela alt.** (0 = automatico: 4 volte la larghezza e 4 volte l'altezza del display, così X e Y hanno sempre spazio per muoversi; gli elementi si posizionano con le coordinate della tela). Un testo posto a X=40 su un display da 32 colonne, per esempio, diventa visibile spostando la finestra. Aumentando Y la finestra scende e il contenuto sale. Con l'opzione **Libero** (attiva nei nodi nuovi) la finestra può uscire dai bordi della sorgente: X e Y possono essere negativi e le zone fuori dalla sorgente restano vuote; senza l'opzione i valori restano nei limiti della sorgente (comportamento dei grafi esistenti). Le coordinate **X** e **Y** possono essere collegate ai nodi valore (Tempo, Casuale, Matematica o uscite Algoritmico), così un grafo più grande (per esempio 16×16 o 32×8) può scorrere dinamicamente su una board più piccola.
 
@@ -544,7 +544,11 @@ Si possono animare il nodo **Valore** e tutti gli ingressi collegabili degli alt
 
 1. porta il cursore sul frame di partenza e premi **◆** accanto al campo: il valore resta associato a quel frame;
 2. spostati su un altro frame e scrivi un valore diverso: il secondo keyframe viene creato da solo;
-3. i valori intermedi sono calcolati in modo lineare. Prima del primo keyframe e dopo l'ultimo il valore resta fermo.
+3. i valori intermedi vengono calcolati da soli. Prima del primo keyframe e dopo l'ultimo il valore resta fermo.
+
+**Accelerazione e decelerazione**: il tratto tra due ◆ mostra la sua curva; cliccandolo si sceglie **Lineare** (velocità costante), **Accelera** (parte piano), **Rallenta** (arriva piano) o **Dolce** (parte e arriva piano). Con *Tutti i tratti della riga* la scelta vale per l'intero ingresso.
+
+![Timeline con i keyframe e il menu delle curve](docs/screenshots/it/nodi-timeline.png)
 
 Se un ingresso con keyframe viene collegato a un altro nodo vale il collegamento; scollegandolo i keyframe tornano attivi. L'ingresso **Testo** non si interpola: ogni testo resta fino al keyframe successivo (per un numero che scorre collega un nodo Valore). Gli ingressi interi vengono arrotondati al pixel.
 
