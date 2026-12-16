@@ -530,14 +530,17 @@ body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
 .ng-tl.collapsed .ng-tl-body{display:none}
 .ng-tl-inner{position:relative;padding-right:10px}
 .ng-tl-row{display:flex;height:24px;border-bottom:1px solid #1d2836}
-.ng-tl-name{flex:0 0 130px;width:130px;box-sizing:border-box;padding:0 8px;line-height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#91a0b4}
+.ng-tl-name{flex:0 0 190px;width:190px;box-sizing:border-box;padding:0 8px;line-height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#91a0b4}
+#ngTlRows .ng-tl-name{cursor:pointer}
+#ngTlRows .ng-tl-name:hover{color:#fff}
+.ng-tl-name b{font-weight:normal;color:#f472b6}
 .ng-tl-lane{position:relative;flex:1 1 auto;min-width:0}
 .ng-tl-top{position:sticky;top:0;z-index:3;background:#16202c}
 #ngTlRuler{cursor:ew-resize;touch-action:none}
 #ngTlRuler:focus-visible{outline:2px solid #39c98a;outline-offset:-2px}
 .ng-tl-tick{position:absolute;bottom:0;height:7px;border-left:1px solid #4a5b70;pointer-events:none}
 .ng-tl-tick span{position:absolute;bottom:6px;left:0;transform:translateX(-50%);font-size:9px;color:#7f8fa3}
-.ng-tl-over{position:absolute;left:130px;right:10px;top:0;bottom:0;pointer-events:none;z-index:4}
+.ng-tl-over{position:absolute;left:190px;right:10px;top:0;bottom:0;pointer-events:none;z-index:4}
 .ng-tl-cursor{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#39c98a}
 .ng-tl-cursor::before{content:'';position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:#39c98a}
 .ng-tl-key{position:absolute;top:50%;width:11px;height:11px;margin:-6px 0 0 -6px;padding:0;background:#f472b6;border:1px solid #fff;border-radius:2px;transform:rotate(45deg);cursor:grab;touch-action:none;z-index:1}

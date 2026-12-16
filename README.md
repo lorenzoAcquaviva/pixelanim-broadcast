@@ -525,15 +525,17 @@ FastAPI's interactive documentation is available at `/docs`.
 
 Below the editor is the **timeline**: drag the cursor on the ruler to move through all the frames of the graph, and the preview shows the selected one (▶/⏸ resumes or stops playback). From the keyboard, with the ruler focused: arrows ±1 frame, Shift+arrows ±10, Home, End, Space. ▾ collapses the bar to its controls row.
 
-To animate a **Value** node:
+You can animate the **Value** node and every connectable input of the other nodes (those with a blue port: X, Y, Width, Radius, A/B of Math…):
 
-1. move the cursor to the starting frame and press **◆** next to the node's field: the value is tied to that frame;
+1. move the cursor to the starting frame and press **◆** next to the field: the value is tied to that frame;
 2. move to another frame and enter a different value: the second keyframe is created automatically;
 3. the values in between are computed linearly. Before the first keyframe and after the last one the value holds still.
 
-Each node with keyframes has a row in the timeline: click a ◆ to go to its frame, drag it to move it (it replaces any other keyframe on the same frame), double-click to delete it. The node's ◆ button also removes the keyframe on the current frame.
+If an input with keyframes is connected to another node, the connection wins; disconnect it and the keyframes are active again. The **Text** input is not interpolated: each text stays until the next keyframe (for a running number, connect a Value node). Integer inputs are rounded to the pixel.
 
-**Total frames** sets the cycle length; **Auto** lets the nodes determine it. The cycle may end up longer than the number entered: it always reaches at least the last connected keyframe and contains a whole number of repetitions of the other movements. Keyframes and length are stored in seconds: if the playlist uses a different FPS from the editor, the movement lasts the same. Maximum 200 keyframes per node.
+Each input with keyframes has a row in the timeline (click its name to select the node): click a ◆ to go to its frame, drag it to move it (it replaces any other keyframe on the same frame), double-click to delete it. The node's ◆ button also removes the keyframe on the current frame.
+
+**Total frames** sets the cycle length; **Auto** lets the nodes determine it. The cycle may end up longer than the number entered: it always reaches at least the last connected keyframe and contains a whole number of repetitions of the other movements. Keyframes and length are stored in seconds: if the playlist uses a different FPS from the editor, the movement lasts the same. Maximum 200 keyframes per input.
 
 ### Bitmap node
 

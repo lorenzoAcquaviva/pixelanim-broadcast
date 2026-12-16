@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.13.0] - 2026-12-16
+
+- Nodi: i **keyframe** si possono usare su tutti gli ingressi collegabili dei nodi (X, Y, misure, raggio, angoli, operandi di Matematica, ingressi dell'Algoritmico…), non solo nel nodo Valore: pulsante ◆ accanto al campo e una riga per ingresso nella timeline. Se l'ingresso è collegato a un altro nodo vale il collegamento. Nell'ingresso Testo il testo cambia a ogni keyframe.
+- Nodi: l'ingresso **Spessore** del nodo Linea ora segue il nodo collegato (prima il collegamento veniva ignorato).
+- Chrome non propone più le password salvate sul campo FPS dell'editor dei grafi.
+
 ## [0.12.0] - 2026-12-16
 
 - Nodi: nuova **timeline** sotto l'editor, riducibile, con un cursore per spostarsi su tutti i frame, riproduzione e pausa, e il campo **Frame totali** per scegliere la durata del ciclo.

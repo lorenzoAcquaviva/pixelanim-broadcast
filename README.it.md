@@ -540,15 +540,17 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 Sotto l'editor c'è la **timeline**: trascinando il cursore sul righello ci si sposta su tutti i frame del grafo e l'anteprima mostra quello scelto (▶/⏸ riprende o ferma la riproduzione). Dalla tastiera, con il righello selezionato: frecce ±1 frame, Maiusc+frecce ±10, Inizio, Fine, Spazio. Con ▾ la barra si riduce alla sola riga dei comandi.
 
-Per animare un nodo **Valore**:
+Si possono animare il nodo **Valore** e tutti gli ingressi collegabili degli altri nodi (quelli con la porta blu: X, Y, Largh., Raggio, A/B di Matematica…):
 
-1. porta il cursore sul frame di partenza e premi **◆** accanto al campo del nodo: il valore resta associato a quel frame;
+1. porta il cursore sul frame di partenza e premi **◆** accanto al campo: il valore resta associato a quel frame;
 2. spostati su un altro frame e scrivi un valore diverso: il secondo keyframe viene creato da solo;
 3. i valori intermedi sono calcolati in modo lineare. Prima del primo keyframe e dopo l'ultimo il valore resta fermo.
 
-Ogni nodo con keyframe ha una riga nella timeline: clic su un ◆ per andare al suo frame, trascinamento per spostarlo (se ne trova un altro sullo stesso frame lo sostituisce), doppio clic per eliminarlo. Anche il pulsante ◆ del nodo toglie il keyframe del frame corrente.
+Se un ingresso con keyframe viene collegato a un altro nodo vale il collegamento; scollegandolo i keyframe tornano attivi. L'ingresso **Testo** non si interpola: ogni testo resta fino al keyframe successivo (per un numero che scorre collega un nodo Valore). Gli ingressi interi vengono arrotondati al pixel.
 
-**Frame totali** imposta la durata del ciclo; **Auto** la lascia calcolare ai nodi. Il ciclo può risultare più lungo del valore scritto: arriva sempre almeno all'ultimo keyframe collegato e contiene un numero intero di ripetizioni degli altri movimenti. Keyframe e durata sono salvati in secondi: se il palinsesto usa FPS diversi dall'editor, il movimento dura uguale. Massimo 200 keyframe per nodo.
+Ogni ingresso con keyframe ha una riga nella timeline (clic sul nome per selezionare il nodo): clic su un ◆ per andare al suo frame, trascinamento per spostarlo (se ne trova un altro sullo stesso frame lo sostituisce), doppio clic per eliminarlo. Anche il pulsante ◆ del nodo toglie il keyframe del frame corrente.
+
+**Frame totali** imposta la durata del ciclo; **Auto** la lascia calcolare ai nodi. Il ciclo può risultare più lungo del valore scritto: arriva sempre almeno all'ultimo keyframe collegato e contiene un numero intero di ripetizioni degli altri movimenti. Keyframe e durata sono salvati in secondi: se il palinsesto usa FPS diversi dall'editor, il movimento dura uguale. Massimo 200 keyframe per ingresso.
 
 ### Nodo Bitmap
 

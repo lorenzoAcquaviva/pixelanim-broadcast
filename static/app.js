@@ -1221,7 +1221,7 @@ function startRename(n,ttl,t){
 }
 function nextNodeId(){return 'n'+(1+Math.max(0,...ng.graph.nodes.map(n=>parseInt(String(n.id).slice(1),10)||0)))}
 
-function nodeSummary(n){ const s=nodeSummaryBase(n); return n.name?`${n.name} — ${s}`:s; }
+function nodeSummary(n){ const s=nodeSummaryBase(n)+(n.type!=='value'&&kfPorts(n).length?' ◆':''); return n.name?`${n.name} — ${s}`:s; }
 function nodeSummaryBase(n){
   // Il riepilogo contiene testi dell'utente (nomi, testo, chiavi): è escluso dalla traduzione automatica
   // e viene generato già nella lingua corrente (rigenerato al cambio lingua da refreshNodeLabels).
@@ -1823,6 +1823,7 @@ function buildNode(n){
     }
     i.oninput=()=>{n.params[k]=i.value;ngChanged()};
     const f=mkField(lb,i,true);
+    if(t.bind&&t.bind.includes(k)&&!boundLink) kfField(n,k,i,f);
     if(boundLink){
       const lbl=f.querySelector('label');lbl.style.display='flex';lbl.style.alignItems='center';lbl.style.justifyContent='space-between';
       const btn=document.createElement('button');btn.type='button';btn.className='unbind';btn.textContent='✕';btn.title='Scollega';
@@ -1880,7 +1881,7 @@ function buildNode(n){
     }
     i.onchange=()=>{ const raw=t.float?parseFloat(i.value):parseInt(i.value,10); const v=Math.min(max,Math.max(min,raw||0)); i.value=v;n.params[k]=v;ngChanged(); if(n.type==='algo') refreshAlgoInfo(n.id); };
     const f=mkField(lb,i,true);
-    if(n.type==='value' && k==='v') kfField(n,i,f);
+    if((n.type==='value' && k==='v') || (t.bind && t.bind.includes(k) && !boundLink)) kfField(n,k,i,f);
     if(k==='color_start' || k==='color_step'){
       f.classList.add('color-param');
       if(n.type==='repeat' && n.params.color_mode==='original') f.classList.add('hidden-param');
@@ -2502,12 +2503,21 @@ if($('ngPalLock'))$('ngPalLock').onchange=e=>{
   renderNodes();renderGraphPalette();ngChanged();
 };
 /* ── Timeline e keyframe ────────────────────────────────────────────────────
-   I keyframe del nodo Valore stanno in params.kf = [{t, v}], con t in SECONDI: il movimento dura uguale
-   anche se il palinsesto usa FPS diversi. Nella timeline si ragiona in frame, agli FPS dell'anteprima
+   Ogni ingresso collegabile può avere i suoi keyframe: params.kf = {porta: [{t, v}]}; nel nodo Valore, che ha
+   un solo campo, params.kf è direttamente la lista. Se la porta è collegata a un nodo vince il collegamento.
+   t è in SECONDI: il movimento dura uguale anche se il palinsesto usa FPS diversi. Nella timeline si ragiona in frame, agli FPS dell'anteprima
    (ngFpsCur). La durata scelta con «Frame totali» è graph.length, anch'essa in secondi. */
 const NG_TL_KEY='pixelanim.ngTimelineCollapsed', KF_MAX=200;
 let tlDrag=null;                       // keyframe che si sta trascinando
-function kfOf(n){return Array.isArray(n.params?.kf)?n.params.kf:[]}
+function kfOf(n,port='v'){const kf=n.params?.kf,l=n.type==='value'?kf:kf?.[port];return Array.isArray(l)?l:[]}
+// Porte del nodo animate dai keyframe (quelle collegate a un altro nodo seguono il collegamento).
+function kfPorts(n){
+  const ports=n.type==='value'?['v']:(NG_TYPES[n.type]?.bind||[]);
+  return ports.filter(p=>kfOf(n,p).length&&!ng.graph?.links.some(l=>l.to===n.id&&l.to_port===p));
+}
+function kfPortLabel(n,port){const t=NG_TYPES[n.type];return [...(t.txt||[]),...(t.num||[])].find(x=>x[0]===port)?.[1]||port}
+// Valore come si vede nel campo: gli ingressi interi vengono arrotondati, come fa il render.
+function kfShown(n,v){return typeof v==='string'?v:String(NG_TYPES[n.type].float?kfRound(v):bindShown(v,false))}
 function kfSec(k,fps){return Math.round(k/fps*1e6)/1e6}
 function kfFrame(key,fps){return Math.round(key.t*fps)}
 function kfEval(kf,t){                 // come _eval_keyframes nel backend
@@ -2515,7 +2525,7 @@ function kfEval(kf,t){                 // come _eval_keyframes nel backend
   for(let i=1;i<kf.length;i++){
     const a=kf[i-1],b=kf[i];
     if(Math.abs(t-b.t)<1e-4)return b.v;
-    if(t<b.t)return a.v+(b.v-a.v)*(t-a.t)/(b.t-a.t);
+    if(t<b.t)return typeof a.v==='string'?a.v:a.v+(b.v-a.v)*(t-a.t)/(b.t-a.t);
   }
   return kf[kf.length-1].v;
 }
@@ -2523,7 +2533,7 @@ function kfEval(kf,t){                 // come _eval_keyframes nel backend
 function kfWithout(kf,k,fps){return kf.filter(x=>kfFrame(x,fps)!==k)}
 function kfWith(kf,k,v,fps){return [...kfWithout(kf,k,fps),{t:kfSec(k,fps),v}].sort((a,b)=>a.t-b.t)}
 function kfMove(kf,from,to,fps){const x=kf.find(y=>kfFrame(y,fps)===from);return x&&from!==to?kfWith(kfWithout(kf,from,fps),to,x.v,fps):kf}
-const kfRound=v=>Math.round(v*1000)/1000;
+const kfRound=v=>typeof v==='string'?v:Math.round(v*1000)/1000;
 
 const tlCount=()=>Math.max(1,ngFrames.length);
 const tlK=()=>Math.max(0,Math.min(tlCount()-1,ngK));
@@ -2537,39 +2547,51 @@ function tlSeek(k){
   if(document.activeElement?.dataset?.kf)document.activeElement.blur();   // conferma il valore sul frame di partenza
   ngPaused=true;ngK=Math.max(0,Math.min(tlCount()-1,Math.round(k)));drawFrame();if(trMode())$('ngTrScrub').value=String(ngK);
 }
-function kfSave(n,kf){
-  if(kf.length>KF_MAX){ngStatus('Troppi keyframe in questo nodo.');return}
-  if(kf.length)n.params.kf=kf;else delete n.params.kf;
+function kfSave(n,port,kf){
+  if(kf.length>KF_MAX){ngStatus('Troppi keyframe in questo ingresso.');return}
+  if(n.type==='value'){if(kf.length)n.params.kf=kf;else delete n.params.kf}
+  else{
+    const all={...n.params.kf};
+    if(kf.length)all[port]=kf;else delete all[port];
+    if(Object.keys(all).length)n.params.kf=all;else delete n.params.kf;
+  }
   ngChanged();refreshNodeLabels();tlRender();
 }
-function kfToggle(n){
+function kfToggle(n,port){
   tlPlay(false);
-  const kf=kfOf(n),k=tlK(),cur=kf.length?kfRound(kfEval(kf,k/ngFpsCur)):(Number(n.params.v)||0);
+  const kf=kfOf(n,port),k=tlK(),fixed=n.params[port];
+  const cur=kf.length?kfRound(kfEval(kf,k/ngFpsCur)):port==='text'?String(fixed??''):(Number(fixed)||0);
   if(kf.some(x=>kfFrame(x,ngFpsCur)===k)){
     const rest=kfWithout(kf,k,ngFpsCur);
-    if(!rest.length)n.params.v=cur;    // tolto l'ultimo, il nodo torna a un valore fisso
-    kfSave(n,rest);
-  }else kfSave(n,kfWith(kf,k,cur,ngFpsCur));
+    if(!rest.length)n.params[port]=port==='text'?cur:Number(kfShown(n,cur));    // tolto l'ultimo, l'ingresso torna a un valore fisso
+    kfSave(n,port,rest);
+  }else kfSave(n,port,kfWith(kf,k,cur,ngFpsCur));
 }
-// Campo del nodo Valore: ◆ aggiunge o toglie il keyframe sul frame del cursore. Se il nodo ha già
-// keyframe, scrivere un valore lo assegna al frame del cursore.
-function kfField(n,inp,field){
+// Campo di un ingresso collegabile (o del nodo Valore): ◆ aggiunge o toglie il keyframe sul frame del cursore.
+// Se l'ingresso ha già keyframe, scrivere un valore lo assegna al frame del cursore.
+function kfField(n,port,inp,field){
   inp.dataset.kf=n.id;
-  inp.addEventListener('focus',()=>{if(kfOf(n).length&&!ngPaused)tlPlay(false)});
-  const plain=inp.onchange;
-  inp.onchange=()=>{
-    if(!kfOf(n).length){plain();return}
-    const v=Math.max(-1e6,Math.min(1e6,parseFloat(inp.value)||0));
-    inp.value=v;kfSave(n,kfWith(kfOf(n),tlK(),v,ngFpsCur));
+  inp.addEventListener('focus',()=>{if(kfOf(n,port).length&&!ngPaused)tlPlay(false)});
+  const isText=inp.type==='text',ev=isText?'oninput':'onchange',plain=inp[ev];
+  inp[ev]=()=>{
+    if(!kfOf(n,port).length){plain();return}
+    let v=inp.value;                   // letto prima della pausa, che riscrive il campo (rotella del mouse senza focus)
+    if(!isText){
+      v=(NG_TYPES[n.type].float?parseFloat(v):parseInt(v,10))||0;
+      v=Math.max(Number(inp.min),Math.min(Number(inp.max),v));
+    }
+    if(!ngPaused)tlPlay(false);
+    if(!isText)inp.value=v;
+    kfSave(n,port,kfWith(kfOf(n,port),tlK(),v,ngFpsCur));
   };
   const lbl=field.querySelector('label');
   lbl.style.cssText='display:flex;align-items:center;justify-content:space-between';
-  const b=document.createElement('button');b.type='button';b.className='kf-btn';b.dataset.kfBtn=n.id;b.textContent='◆';
+  const b=document.createElement('button');b.type='button';b.className='kf-btn';b.dataset.kfBtn=n.id;b.dataset.kfPort=port;b.textContent='◆';
   b.title='Aggiungi o togli un keyframe sul frame del cursore';
-  b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();kfToggle(n)};
+  b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();kfToggle(n,port)};
   lbl.appendChild(b);
 }
-function tlUpdate(){                   // a ogni frame: cursore, contatore e campi dei nodi Valore
+function tlUpdate(){                   // a ogni frame: cursore, contatore e campi con keyframe
   if(!ng.graph)return;
   const k=tlK(),n=tlCount(),r=$('ngTlRuler');
   $('ngTlHead').style.left=tlPct(k);
@@ -2577,11 +2599,11 @@ function tlUpdate(){                   // a ogni frame: cursore, contatore e cam
   r.setAttribute('aria-valuemax',n);r.setAttribute('aria-valuenow',k+1);
   const ic=ngPaused?'▶':'⏸';if($('ngTlPlay').textContent!==ic)$('ngTlPlay').textContent=ic;
   document.querySelectorAll('#ngInner input[data-kf]').forEach(i=>{
-    const nd=tlNode(i.dataset.kf);if(!nd||!kfOf(nd).length||i===document.activeElement)return;   // non toccare ciò che si sta scrivendo
-    const v=String(kfRound(kfEval(kfOf(nd),k/ngFpsCur)));if(i.value!==v)i.value=v;
+    const nd=tlNode(i.dataset.kf);const kf=nd?kfOf(nd,i.dataset.port):[];if(!kf.length||i===document.activeElement)return;   // non toccare ciò che si sta scrivendo
+    const v=kfShown(nd,kfEval(kf,k/ngFpsCur));if(i.value!==v)i.value=v;
   });
   document.querySelectorAll('#ngInner [data-kf-btn]').forEach(b=>{
-    const nd=tlNode(b.dataset.kfBtn),kf=nd?kfOf(nd):[];
+    const nd=tlNode(b.dataset.kfBtn),kf=nd?kfOf(nd,b.dataset.kfPort):[];
     b.classList.toggle('has',kf.length>0);
     b.classList.toggle('on',kf.some(x=>kfFrame(x,ngFpsCur)===k));
   });
@@ -2595,12 +2617,15 @@ function tlRender(){                   // righello, righe dei nodi e keyframe
     const tk=document.createElement('div');tk.className='ng-tl-tick';tk.style.left=tlPct(f-1);
     const s=document.createElement('span');s.textContent=f;s.dataset.noTranslate='1';tk.appendChild(s);ruler.appendChild(tk);
   }
-  const keyed=ng.graph.nodes.filter(n=>n.type==='value'&&kfOf(n).length);
-  rows.replaceChildren(...keyed.map(n=>{
+  const keyed=ng.graph.nodes.flatMap(n=>kfPorts(n).map(port=>[n,port]));
+  rows.replaceChildren(...keyed.map(([n,port])=>{
     const row=document.createElement('div');row.className='ng-tl-row';
-    const nm=document.createElement('span');nm.className='ng-tl-name';nm.textContent=nodeLabel(n);if(n.name)nm.dataset.noTranslate='1';
+    const nm=document.createElement('span');nm.className='ng-tl-name';nm.title='Seleziona il nodo';
+    const nn=document.createElement('span');nn.textContent=nodeLabel(n);if(n.name)nn.dataset.noTranslate='1';nm.appendChild(nn);
+    if(n.type!=='value'){const pn=document.createElement('b');pn.textContent=kfPortLabel(n,port);nm.append(' · ',pn)}
+    nm.onclick=()=>setSelection([n.id]);
     const lane=document.createElement('div');lane.className='ng-tl-lane';
-    kfOf(n).forEach(x=>lane.appendChild(tlKey(n,x,lane)));
+    kfOf(n,port).forEach(x=>lane.appendChild(tlKey(n,port,x,lane)));
     row.append(nm,lane);return row;
   }));
   $('ngTlHint').classList.toggle('hidden',keyed.length>0);
@@ -2613,7 +2638,7 @@ function tlFrameAt(el,clientX){
   const r=el.getBoundingClientRect();
   return Math.max(0,Math.min(tlCount()-1,Math.floor((clientX-r.left)/Math.max(1,r.width)*tlCount())));
 }
-function tlKey(n,x,lane){
+function tlKey(n,port,x,lane){
   const from=kfFrame(x,ngFpsCur),d=document.createElement('div');
   d.className='ng-tl-key';d.style.left=tlPct(from);
   d.title='Clic: vai al frame · trascina: sposta · doppio clic: elimina';
@@ -2626,10 +2651,10 @@ function tlKey(n,x,lane){
   const end=ok=>{
     if(!tlDrag)return;
     const to=tlDrag.to;tlDrag=null;
-    if(ok&&to!==from){tlSeek(to);kfSave(n,kfMove(kfOf(n),from,to,ngFpsCur))}else if(d.classList.contains('drag'))tlRender();
+    if(ok&&to!==from){tlSeek(to);kfSave(n,port,kfMove(kfOf(n,port),from,to,ngFpsCur))}else if(d.classList.contains('drag'))tlRender();
   };
   d.onpointerup=()=>end(true);d.onpointercancel=()=>end(false);
-  d.ondblclick=()=>{tlSeek(from);kfToggle(n)};
+  d.ondblclick=()=>{tlSeek(from);kfToggle(n,port)};
   return d;
 }
 function tlCollapse(on){
@@ -3952,7 +3977,7 @@ function fmtDate(ts){return ts?new Date(ts*1000).toLocaleString(getAppLanguage()
 async function openUsersSection(){
   closeUserForm();closeMyPasswordForm();setUserMsg('usersStatus','');setUserMsg('myAccountStatus','');
   if(!me)await loadMe();
-  if(me){$('myUserName').textContent=me.username;$('myUserRole').textContent=userRoles[me.role]||me.role}
+  if(me){$('myUserName').textContent=me.username;$('myPwUser').value=me.username;$('myUserRole').textContent=userRoles[me.role]||me.role}
   $('usersSection').classList.toggle('hidden',!isAdmin());
   if(isAdmin())loadUsers();
 }
@@ -4026,6 +4051,9 @@ async function logout(){
 }
 $('logoutBtn').onclick=logout;
 $('newUser').onclick=()=>openUserForm();
+// I campi password stanno in <form> propri: senza, Chrome unisce tutti i campi della pagina in un solo modulo e
+// propone le password su quello che li precede (era l'FPS dell'editor). Si salva sempre con i pulsanti.
+['myPasswordForm','userForm','deviceForm'].forEach(id=>$(id).addEventListener('submit',e=>e.preventDefault()));
 $('saveUser').onclick=saveUser;
 $('cancelUser').onclick=closeUserForm;
 $('changeMyPassword').onclick=openMyPasswordForm;

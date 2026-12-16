@@ -775,12 +775,13 @@ def _eval_random(p, k):
     return max(lo, min(hi, v))
 
 
-MAX_KEYFRAMES = 200          # keyframe per nodo
+MAX_KEYFRAMES = 200          # keyframe per ingresso
 MAX_GRAPH_LENGTH = 3600.0    # durata massima (s) della timeline di un grafo
 
 
-def _norm_keyframes(raw):
-    """Keyframe puliti: [{"t": secondi, "v": valore}] in ordine di tempo, uno solo per istante."""
+def _norm_keyframes(raw, text=False):
+    """Keyframe puliti: [{"t": secondi, "v": valore}] in ordine di tempo, uno solo per istante.
+    Con text=True i valori sono testi (porta Testo)."""
     by_t = {}
     for kf in raw if isinstance(raw, list) else []:
         if not isinstance(kf, dict):
@@ -788,18 +789,60 @@ def _norm_keyframes(raw):
         t = _pf(kf, "t", -1.0)
         if not 0 <= t <= MAX_GRAPH_LENGTH:       # esclude anche NaN
             continue
-        by_t[round(t, 6)] = _algo_num(_pf(kf, "v", 0.0))
+        by_t[round(t, 6)] = str(kf.get("v", ""))[:120] if text else _algo_num(_pf(kf, "v", 0.0))
+    if len(by_t) > MAX_KEYFRAMES:
+        raise HTTPException(400, f"Troppi keyframe in un ingresso (massimo {MAX_KEYFRAMES})")
     return [{"t": t, "v": by_t[t]} for t in sorted(by_t)]
 
 
+def _kf_ports(node_type):
+    """Ingressi (porte blu) di un tipo di nodo che possono avere keyframe propri."""
+    if node_type == "repeat":
+        return GRAPH_REPEAT_BIND_PORTS
+    if node_type in GRAPH_DERIVED_TYPES:
+        return GRAPH_MATH_BIND_PORTS
+    if node_type in GRAPH_DRAW_TYPES:
+        return (GRAPH_BIND_PORTS | (GRAPH_ALGO_BIND_PORTS if node_type == "algo" else set())
+                | (GRAPH_TEXT_BIND_PORTS if node_type == "text" else set()))
+    return set()
+
+
+def _expand_keyframes(graph):
+    """Grafo in cui ogni ingresso con keyframe (params.kf = {porta: [...]}) è collegato a un nodo Valore
+    aggiunto al volo: da lì in poi vale tutto ciò che vale per un collegamento normale (durata del ciclo,
+    movimento fluido, ordine di calcolo). Se la porta è già collegata vince il collegamento.
+    Il grafo originale non viene modificato."""
+    links = [l for l in graph.get("links", []) if isinstance(l, dict)]
+    taken = {(l.get("to"), l.get("to_port", "x")) for l in links}
+    new_nodes, new_links = [], []
+    for n in graph.get("nodes", []):
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str):
+            continue
+        kf = (n.get("params") or {}).get("kf")
+        if not isinstance(kf, dict):
+            continue
+        for port, keys in kf.items():
+            if not keys or (n["id"], port) in taken or port not in _kf_ports(n.get("type")):
+                continue
+            vid = f"~kf:{port}:{n['id']}"
+            new_nodes.append({"id": vid, "type": "value", "params": {"kf": keys}})
+            new_links.append({"from": vid, "to": n["id"], "to_port": port})
+    if not new_nodes:
+        return graph
+    return {**graph, "nodes": list(graph["nodes"]) + new_nodes, "links": links + new_links}
+
+
 def _eval_keyframes(kfs, t_sec):
-    """Valore all'istante t: fermo prima del primo e dopo l'ultimo keyframe, lineare in mezzo."""
+    """Valore all'istante t: fermo prima del primo e dopo l'ultimo keyframe, lineare in mezzo
+    (i testi non si interpolano: ognuno resta fino al keyframe successivo)."""
     if t_sec <= kfs[0]["t"]:
         return kfs[0]["v"]
     for a, b in zip(kfs, kfs[1:]):
         if abs(t_sec - b["t"]) < 1e-4:
             return b["v"]                        # sul keyframe il valore è esatto
         if t_sec < b["t"]:
+            if isinstance(a["v"], str):
+                return a["v"]
             return a["v"] + (b["v"] - a["v"]) * (t_sec - a["t"]) / (b["t"] - a["t"])
     return kfs[-1]["v"]
 
@@ -1167,10 +1210,15 @@ def check_graph(graph):
             vp = n.setdefault("params", {})
             vp["v"] = _algo_num(_pf(vp, "v", 0.0))
             kfs = _norm_keyframes(vp.pop("kf", None))
-            if len(kfs) > MAX_KEYFRAMES:
-                raise HTTPException(400, f"Troppi keyframe in un nodo (massimo {MAX_KEYFRAMES})")
             if kfs:
                 vp["kf"] = kfs
+        elif isinstance(n.get("params"), dict) and "kf" in n["params"]:
+            raw = n["params"].pop("kf")
+            kf = {port: _norm_keyframes(raw[port], text=port == "text")
+                  for port in sorted(_kf_ports(n["type"])) if port in raw} if isinstance(raw, dict) else {}
+            kf = {port: keys for port, keys in kf.items() if keys}
+            if kf:
+                n["params"]["kf"] = kf
         if n["type"] == "math":
             n.setdefault("params", {})["op"] = n["params"].get("op") if n["params"].get("op") in GRAPH_MATH_OPS else "add"
         if n["type"] == "progress":
@@ -1557,7 +1605,11 @@ def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
     if loops and node.get("id") in loops:
         periods.append(max(1, loops[node["id"]]))
     if t == "text" and p.get("mode") == "scroll":
-        text_len = 120 if binds_for_node.get("text") else len(text_columns(str(p.get("text", ""))))
+        src_kf = ((time_nodes.get(binds_for_node.get("text")) or {}).get("params") or {}).get("kf")
+        if src_kf and isinstance(src_kf[0]["v"], str):      # testo con keyframe: conta il più lungo
+            text_len = max(len(text_columns(kf["v"])) for kf in src_kf)
+        else:
+            text_len = 120 if binds_for_node.get("text") else len(text_columns(str(p.get("text", ""))))
         periods.append(text_len + width)
     elif t == "clock":
         part, blink = p.get("part", "HH:MM"), p.get("blink", True)
@@ -1773,7 +1825,7 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
     elif t == "line":
         x2 = _resolve(p, "x2", time_values, binds_for_node, -256, 256, 7) + ox
         y2 = _resolve(p, "y2", time_values, binds_for_node, -256, 256, 7) + oy
-        thick = _pi(p, "th", 1, 16, 1)
+        thick = _resolve(p, "th", time_values, binds_for_node, 1, 16, 1)
         nx, ny = _pi(p, "nx", 1, 32, 1), _pi(p, "ny", 1, 32, 1)
         ddx, ddy = _pi(p, "dx", -256, 256, 4), _pi(p, "dy", -256, 256, 4)
         for j in range(ny):
@@ -2769,6 +2821,7 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
     if _depth == 0:
         _cs_reset(gpalette)
     tr = _tr_prepare(transition) if (transition and _depth == 0) else None
+    graph = _expand_keyframes(graph)
     layers = graph_layers(graph)
     time_nodes = graph_time_nodes(graph)
     calc_nodes = graph_calc_nodes(graph)
