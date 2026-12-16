@@ -21,7 +21,7 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 ## How it works
 
 ```
-┌────────────┐  HTTP: animation and frame list   ┌────────────────────┐
+┌────────────┐  HTTP: animation and frame list    ┌────────────────────┐
 │  PixelAnim │◄───────────────────────────────────│                    │
 │  (:9900)   │                                    │  PixelAnim         │
 │            │◄──── WebSocket /api/esp/stream ────│  Broadcast (:9910) │
