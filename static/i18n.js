@@ -32,7 +32,7 @@
     [/^Grafi \((\d+)\)$/u, {it:'Grafi ($1)',en:'Graphs ($1)'}],
     [/^Transizioni \((\d+)\)$/u, {it:'Transizioni ($1)',en:'Transitions ($1)'}],
     // Testi composti generati da app.js. Un template può essere una funzione (match, tr) dove tr traduce un pezzo.
-    [/^(\d+) frame per ciclo \(anteprima dei primi 400\)$/u, {en:'$1 frames per cycle (previewing the first 400)'}],
+    [/^(\d+) frame per ciclo \(anteprima dei primi (\d+)\)$/u, {en:'$1 frames per cycle (previewing the first $2)'}],
     [/^(\d+) frame$/u, {en:m => m[1] === '1' ? '1 frame' : `${m[1]} frames`}],
     [/^(\d+) righe$/u, {en:m => m[1] === '1' ? '1 line' : `${m[1]} lines`}],
     [/^(\d+) colori scelti tra quelli degli elementi\.$/u, {en:'$1 colors picked from those of the elements.'}],

@@ -775,10 +775,45 @@ def _eval_random(p, k):
     return max(lo, min(hi, v))
 
 
+MAX_KEYFRAMES = 200          # keyframe per nodo
+MAX_GRAPH_LENGTH = 3600.0    # durata massima (s) della timeline di un grafo
+
+
+def _norm_keyframes(raw):
+    """Keyframe puliti: [{"t": secondi, "v": valore}] in ordine di tempo, uno solo per istante."""
+    by_t = {}
+    for kf in raw if isinstance(raw, list) else []:
+        if not isinstance(kf, dict):
+            continue
+        t = _pf(kf, "t", -1.0)
+        if not 0 <= t <= MAX_GRAPH_LENGTH:       # esclude anche NaN
+            continue
+        by_t[round(t, 6)] = _algo_num(_pf(kf, "v", 0.0))
+    return [{"t": t, "v": by_t[t]} for t in sorted(by_t)]
+
+
+def _eval_keyframes(kfs, t_sec):
+    """Valore all'istante t: fermo prima del primo e dopo l'ultimo keyframe, lineare in mezzo."""
+    if t_sec <= kfs[0]["t"]:
+        return kfs[0]["v"]
+    for a, b in zip(kfs, kfs[1:]):
+        if abs(t_sec - b["t"]) < 1e-4:
+            return b["v"]                        # sul keyframe il valore è esatto
+        if t_sec < b["t"]:
+            return a["v"] + (b["v"] - a["v"]) * (t_sec - a["t"]) / (b["t"] - a["t"])
+    return kfs[-1]["v"]
+
+
+def _sec_frames(sec, fps):
+    """Secondi → numero di frame, arrotondato come nell'editor (0,5 per eccesso)."""
+    return int(math.floor(sec * max(1, fps) + 0.5))
+
+
 def _eval_value(node, k, fps):
     p = node.get("params") or {}
     if node.get("type") == "value":
-        return _algo_num(_pf(p, "v", 0.0))      # Valore: costante, uguale in ogni frame
+        # Valore: costante, oppure interpolato tra i suoi keyframe.
+        return _eval_keyframes(p["kf"], k / max(1, fps)) if p.get("kf") else _algo_num(_pf(p, "v", 0.0))
     return _eval_random(p, k) if node.get("type") == "random" else _eval_time(p, k / max(1, fps))
 
 
@@ -1131,6 +1166,11 @@ def check_graph(graph):
         if n["type"] == "value":
             vp = n.setdefault("params", {})
             vp["v"] = _algo_num(_pf(vp, "v", 0.0))
+            kfs = _norm_keyframes(vp.pop("kf", None))
+            if len(kfs) > MAX_KEYFRAMES:
+                raise HTTPException(400, f"Troppi keyframe in un nodo (massimo {MAX_KEYFRAMES})")
+            if kfs:
+                vp["kf"] = kfs
         if n["type"] == "math":
             n.setdefault("params", {})["op"] = n["params"].get("op") if n["params"].get("op") in GRAPH_MATH_OPS else "add"
         if n["type"] == "progress":
@@ -1203,6 +1243,12 @@ def check_graph(graph):
     else:
         graph.pop("palette_mode", None)
         graph.pop("palette", None)
+    # Durata della timeline in secondi ("Frame totali" nell'editor); assente = automatica.
+    length = _pf(graph, "length", 0.0)
+    if 0 < length <= MAX_GRAPH_LENGTH:
+        graph["length"] = round(length, 6)
+    else:
+        graph.pop("length", None)
     out = graph.get("out")
     if isinstance(out, dict):
         _clamp_pos(out, "x", GRAPH_CANVAS_W - 200, 620, -GRAPH_CANVAS_OX)
@@ -2852,9 +2898,17 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
     linked = {l.get("from") for l in graph.get("links", []) if isinstance(l, dict)}
     once = [_time_once_frames(tn.get("params") or {}, fps) for tid, tn in time_nodes.items()
             if tid in linked and tn.get("type") == "time" and (tn.get("params") or {}).get("mode") == "once"]
+    # Anche i keyframe non si ripetono: il ciclo arriva almeno al frame dell'ultimo.
+    once += [_sec_frames(tn["params"]["kf"][-1]["t"], fps) + 1 for tid, tn in time_nodes.items()
+             if tid in linked and tn.get("type") == "value" and (tn.get("params") or {}).get("kf")]
+    min_cycle = min(max_frames, max(16, fps * 2))
+    length = _pf(graph, "length", 0.0)
+    if length > 0:                     # durata scelta nella timeline: può anche essere sotto i 2 secondi
+        n_len = max(1, _sec_frames(length, fps))
+        once.append(n_len)
+        min_cycle = min(min_cycle, n_len)
     if once and max(once) > cycle:
         cycle *= math.ceil(max(once) / cycle)
-    min_cycle = min(max_frames, max(16, fps * 2))
     if cycle < min_cycle:
         # Il ciclo va allungato per MULTIPLI del periodo: se non lo è, al giro successivo
         # l'animazione riparte dal frame 0 invece che dal frame giusto e si vede uno strappo.
@@ -2896,8 +2950,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 time_values[tid] = 0
             elif tn.get("type") == "progress":
                 time_values[tid] = _eval_progress(tn.get("params") or {}, k, cycle, width, height)
-            elif tn.get("type") == "time" and frac:
-                time_values[tid] = _eval_time(tn.get("params") or {}, (k + frac) / max(1, fps))
+            elif tn.get("type") in ("time", "value") and frac:
+                time_values[tid] = _eval_value(tn, k + frac, fps)
             else:
                 time_values[tid] = _eval_value(tn, k, fps)
         for eid, en in external_nodes.items():
@@ -2954,10 +3008,11 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
 
 
 def _graph_moves(nodes, time_nodes, graph):
-    """True se nel grafo c'è qualcosa che si muove nel tempo (nodo Tempo collegato, Muovi, Ruota, Scala):
+    """True se nel grafo c'è qualcosa che si muove nel tempo (Tempo o keyframe collegati, Muovi, Ruota, Scala):
     solo allora il movimento fluido serve."""
     linked = {l.get("from") for l in graph.get("links", []) if isinstance(l, dict)}
-    if any(tid in linked and tn.get("type") == "time" for tid, tn in time_nodes.items()):
+    if any(tid in linked and (tn.get("type") == "time" or (tn.get("params") or {}).get("kf"))
+           for tid, tn in time_nodes.items()):
         return True
     return any(n.get("type") in ("move", "rotate", "scale") for n in nodes.values())
 

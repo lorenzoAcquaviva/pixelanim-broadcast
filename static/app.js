@@ -829,6 +829,7 @@ let graphs=[], ng={id:null,name:'Nuovo grafo',graph:null,dirty:false};
 let ngAlgoErr={}, algoEditId=null;
 let ngFrames=[],ngW=8,ngH=8,ngPal=[],ngK=0,ngLoop=null,ngPrevT=null,ngMinute=null,ngSecLoop=null;
 let ngTickerHandle=null, ngTimeOrigin=0, ngCycleSec=0;
+let ngPaused=false, ngFpsCur=8;   // riproduzione ferma sul cursore; FPS con cui sono stati calcolati i frame in ngFrames
 let ngExternalPoll=null, ngExternalRevision=-1, ngExternalSignature=null, ngExternalSpecs=[], ngExternalPollBusy=false;
 let ngVals={};
 function valueAt(id){const a=ngVals[id];return a&&a.length?a[ngK%a.length]:undefined}
@@ -947,6 +948,7 @@ function evalValueJS(n, tSec, fps, width=8, height=8){
     return Math.max(lo, Math.min(hi, v));
   };
   if(n.type === 'value'){
+    if(kfOf(n).length) return kfEval(kfOf(n), ngK/ngFpsCur);   // keyframe: segue il frame mostrato nell'anteprima
     const v = parseFloat(p.v);
     return Number.isFinite(v) ? Math.max(-1e6, Math.min(1e6, v)) : 0;
   }
@@ -1041,7 +1043,7 @@ function startTick(){
   if(!ngTimeOrigin || ngTimeOrigin<=0) ngTimeOrigin=performance.now();
   const step=()=>{
     if($('nodesView').classList.contains('hidden')){ngTickerHandle=null;return}
-    const t=(performance.now()-ngTimeOrigin)/1000;
+    const t=ngPaused ? ngK/ngFpsCur : (performance.now()-ngTimeOrigin)/1000;
     updateBindInputs(t);
     updateRangeIndicators(t);
     ngTickerHandle=requestAnimationFrame(step);
@@ -1157,7 +1159,7 @@ function defaultGraph(){
 function setGraph(id,name,graph){
   graph.out=graph.out||{x:620,y:30};graph.links=graph.links||[];
   ng={id,name,graph,dirty:false};ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
-  ngTimeOrigin=performance.now(); ngCycleSec=0;
+  ngTimeOrigin=performance.now(); ngCycleSec=0; ngPaused=false; ngK=0;
   ngPushRecent(id);
   $('ngName').value=name;$('ngDirty').textContent='';fillGraphSelect();renderNodes();applyKindUI();renderGraphPalette();schedulePreview();
 }
@@ -1239,7 +1241,7 @@ function nodeSummaryBase(n){
   if (n.type === 'circle')    return ((Number(p.ry) > 0 && Number(p.ry) !== Number(p.r ?? 4)) ? `${L('Ellisse','Ellipse')} ${p.r ?? 4}×${p.ry}` : `${L('Cerchio','Circle')} r=${p.r ?? 4}`) + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'bitmap')    return `Bitmap ${p.w || 8}×${p.h || 8} · ${(p.frames||[]).length || 1} frame` + rng;
-  if (n.type === 'value')     return `${L('Valore','Value')} ${p.v ?? 0}` + rng;
+  if (n.type === 'value')     return `${L('Valore','Value')} ${kfOf(n).length ? `◆${kfOf(n).length}` : (p.v ?? 0)}` + rng;
   if (n.type === 'time')      return `${L('Tempo','Time')} ${p.mode === 'once' ? L('una volta','once') + (Number(p.delay) > 0 ? ` +${p.delay}s` : '') + (Number(p.hold) > 0 ? ` ⏸${p.hold}s` : '') : (p.mode || 'linear')} ${p.period || 4}s [${p.min ?? 0}..${p.max ?? 31}]` + rng;
   if (n.type === 'random')    return `${L('Casuale','Random')} [${p.min ?? 0}..${p.max ?? 31}] ${L('ogni','every')} ${p.step ?? 1} fr` + rng;
   if (n.type === 'animation') return `${L('Animazione','Animation')}: ${p.anim_name || '—'} (${mono ? L('monocromatico','monochrome') : 'palette'}${Number(p.hold) > 1 ? ', ×' + p.hold : ''})` + rng;
@@ -1293,6 +1295,7 @@ function renderNodes(){
   layoutPorts(); drawWires(); applySelection();
   // Mantieni la palette coerente con il tipo di grafo anche dopo aggiunta/rimozione nodi.
   if(typeof applyKindUI==='function') applyKindUI();
+  tlRender();
   if(!$('nodesView').classList.contains('hidden')) startTick();
 }
 function mkField(label,el,wide){
@@ -1877,6 +1880,7 @@ function buildNode(n){
     }
     i.onchange=()=>{ const raw=t.float?parseFloat(i.value):parseInt(i.value,10); const v=Math.min(max,Math.max(min,raw||0)); i.value=v;n.params[k]=v;ngChanged(); if(n.type==='algo') refreshAlgoInfo(n.id); };
     const f=mkField(lb,i,true);
+    if(n.type==='value' && k==='v') kfField(n,i,f);
     if(k==='color_start' || k==='color_step'){
       f.classList.add('color-param');
       if(n.type==='repeat' && n.params.color_mode==='original') f.classList.add('hidden-param');
@@ -2497,10 +2501,181 @@ if($('ngPalLock'))$('ngPalLock').onchange=e=>{
   }else{delete ng.graph.palette_mode;delete ng.graph.palette}
   renderNodes();renderGraphPalette();ngChanged();
 };
+/* ── Timeline e keyframe ────────────────────────────────────────────────────
+   I keyframe del nodo Valore stanno in params.kf = [{t, v}], con t in SECONDI: il movimento dura uguale
+   anche se il palinsesto usa FPS diversi. Nella timeline si ragiona in frame, agli FPS dell'anteprima
+   (ngFpsCur). La durata scelta con «Frame totali» è graph.length, anch'essa in secondi. */
+const NG_TL_KEY='pixelanim.ngTimelineCollapsed', KF_MAX=200;
+let tlDrag=null;                       // keyframe che si sta trascinando
+function kfOf(n){return Array.isArray(n.params?.kf)?n.params.kf:[]}
+function kfSec(k,fps){return Math.round(k/fps*1e6)/1e6}
+function kfFrame(key,fps){return Math.round(key.t*fps)}
+function kfEval(kf,t){                 // come _eval_keyframes nel backend
+  if(t<=kf[0].t)return kf[0].v;
+  for(let i=1;i<kf.length;i++){
+    const a=kf[i-1],b=kf[i];
+    if(Math.abs(t-b.t)<1e-4)return b.v;
+    if(t<b.t)return a.v+(b.v-a.v)*(t-a.t)/(b.t-a.t);
+  }
+  return kf[kf.length-1].v;
+}
+// Liste nuove a ogni modifica: gli altri keyframe restano intatti, quello sul frame k viene sostituito.
+function kfWithout(kf,k,fps){return kf.filter(x=>kfFrame(x,fps)!==k)}
+function kfWith(kf,k,v,fps){return [...kfWithout(kf,k,fps),{t:kfSec(k,fps),v}].sort((a,b)=>a.t-b.t)}
+function kfMove(kf,from,to,fps){const x=kf.find(y=>kfFrame(y,fps)===from);return x&&from!==to?kfWith(kfWithout(kf,from,fps),to,x.v,fps):kf}
+const kfRound=v=>Math.round(v*1000)/1000;
+
+const tlCount=()=>Math.max(1,ngFrames.length);
+const tlK=()=>Math.max(0,Math.min(tlCount()-1,ngK));
+const tlPct=k=>((k+.5)/tlCount()*100)+'%';
+const tlNode=id=>ng.graph?.nodes.find(x=>x.id===id);
+function tlPlay(on){
+  if(on&&ngPaused)ngTimeOrigin=performance.now()-tlK()/ngFpsCur*1000;
+  ngPaused=!on;ngK=tlK();drawFrame();
+}
+function tlSeek(k){
+  if(document.activeElement?.dataset?.kf)document.activeElement.blur();   // conferma il valore sul frame di partenza
+  ngPaused=true;ngK=Math.max(0,Math.min(tlCount()-1,Math.round(k)));drawFrame();if(trMode())$('ngTrScrub').value=String(ngK);
+}
+function kfSave(n,kf){
+  if(kf.length>KF_MAX){ngStatus('Troppi keyframe in questo nodo.');return}
+  if(kf.length)n.params.kf=kf;else delete n.params.kf;
+  ngChanged();refreshNodeLabels();tlRender();
+}
+function kfToggle(n){
+  tlPlay(false);
+  const kf=kfOf(n),k=tlK(),cur=kf.length?kfRound(kfEval(kf,k/ngFpsCur)):(Number(n.params.v)||0);
+  if(kf.some(x=>kfFrame(x,ngFpsCur)===k)){
+    const rest=kfWithout(kf,k,ngFpsCur);
+    if(!rest.length)n.params.v=cur;    // tolto l'ultimo, il nodo torna a un valore fisso
+    kfSave(n,rest);
+  }else kfSave(n,kfWith(kf,k,cur,ngFpsCur));
+}
+// Campo del nodo Valore: ◆ aggiunge o toglie il keyframe sul frame del cursore. Se il nodo ha già
+// keyframe, scrivere un valore lo assegna al frame del cursore.
+function kfField(n,inp,field){
+  inp.dataset.kf=n.id;
+  inp.addEventListener('focus',()=>{if(kfOf(n).length&&!ngPaused)tlPlay(false)});
+  const plain=inp.onchange;
+  inp.onchange=()=>{
+    if(!kfOf(n).length){plain();return}
+    const v=Math.max(-1e6,Math.min(1e6,parseFloat(inp.value)||0));
+    inp.value=v;kfSave(n,kfWith(kfOf(n),tlK(),v,ngFpsCur));
+  };
+  const lbl=field.querySelector('label');
+  lbl.style.cssText='display:flex;align-items:center;justify-content:space-between';
+  const b=document.createElement('button');b.type='button';b.className='kf-btn';b.dataset.kfBtn=n.id;b.textContent='◆';
+  b.title='Aggiungi o togli un keyframe sul frame del cursore';
+  b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();kfToggle(n)};
+  lbl.appendChild(b);
+}
+function tlUpdate(){                   // a ogni frame: cursore, contatore e campi dei nodi Valore
+  if(!ng.graph)return;
+  const k=tlK(),n=tlCount(),r=$('ngTlRuler');
+  $('ngTlHead').style.left=tlPct(k);
+  $('ngTlPos').textContent=`Frame ${k+1} / ${n} · ${(k/ngFpsCur).toFixed(2)} s`;
+  r.setAttribute('aria-valuemax',n);r.setAttribute('aria-valuenow',k+1);
+  const ic=ngPaused?'▶':'⏸';if($('ngTlPlay').textContent!==ic)$('ngTlPlay').textContent=ic;
+  document.querySelectorAll('#ngInner input[data-kf]').forEach(i=>{
+    const nd=tlNode(i.dataset.kf);if(!nd||!kfOf(nd).length||i===document.activeElement)return;   // non toccare ciò che si sta scrivendo
+    const v=String(kfRound(kfEval(kfOf(nd),k/ngFpsCur)));if(i.value!==v)i.value=v;
+  });
+  document.querySelectorAll('#ngInner [data-kf-btn]').forEach(b=>{
+    const nd=tlNode(b.dataset.kfBtn),kf=nd?kfOf(nd):[];
+    b.classList.toggle('has',kf.length>0);
+    b.classList.toggle('on',kf.some(x=>kfFrame(x,ngFpsCur)===k));
+  });
+}
+function tlRender(){                   // righello, righe dei nodi e keyframe
+  if(!ng.graph||tlDrag)return;
+  const total=tlCount(),ruler=$('ngTlRuler'),rows=$('ngTlRows');
+  const step=[1,2,5,10,20,25,50,100,200,500].find(s=>total/s<=20)||1000;
+  ruler.replaceChildren();
+  for(let f=1;f<=total;f+=(f===1&&step>1?step-1:step)){
+    const tk=document.createElement('div');tk.className='ng-tl-tick';tk.style.left=tlPct(f-1);
+    const s=document.createElement('span');s.textContent=f;s.dataset.noTranslate='1';tk.appendChild(s);ruler.appendChild(tk);
+  }
+  const keyed=ng.graph.nodes.filter(n=>n.type==='value'&&kfOf(n).length);
+  rows.replaceChildren(...keyed.map(n=>{
+    const row=document.createElement('div');row.className='ng-tl-row';
+    const nm=document.createElement('span');nm.className='ng-tl-name';nm.textContent=nodeLabel(n);if(n.name)nm.dataset.noTranslate='1';
+    const lane=document.createElement('div');lane.className='ng-tl-lane';
+    kfOf(n).forEach(x=>lane.appendChild(tlKey(n,x,lane)));
+    row.append(nm,lane);return row;
+  }));
+  $('ngTlHint').classList.toggle('hidden',keyed.length>0);
+  const len=$('ngTlLen');if(len!==document.activeElement)len.value=total;
+  $('ngTlAuto').disabled=!ng.graph.length;
+  $('ngTlLenBox').classList.toggle('hidden',trMode());     // una transizione ha già la sua durata
+  tlUpdate();
+}
+function tlFrameAt(el,clientX){
+  const r=el.getBoundingClientRect();
+  return Math.max(0,Math.min(tlCount()-1,Math.floor((clientX-r.left)/Math.max(1,r.width)*tlCount())));
+}
+function tlKey(n,x,lane){
+  const from=kfFrame(x,ngFpsCur),d=document.createElement('div');
+  d.className='ng-tl-key';d.style.left=tlPct(from);
+  d.title='Clic: vai al frame · trascina: sposta · doppio clic: elimina';
+  d.onpointerdown=e=>{if(e.button)return;e.preventDefault();d.setPointerCapture(e.pointerId);tlDrag={x0:e.clientX,to:from,moved:false};tlSeek(from)};
+  d.onpointermove=e=>{
+    if(!tlDrag)return;
+    if(!tlDrag.moved&&Math.abs(e.clientX-tlDrag.x0)<4)return;
+    tlDrag.moved=true;d.classList.add('drag');tlDrag.to=tlFrameAt(lane,e.clientX);d.style.left=tlPct(tlDrag.to);
+  };
+  const end=ok=>{
+    if(!tlDrag)return;
+    const to=tlDrag.to;tlDrag=null;
+    if(ok&&to!==from){tlSeek(to);kfSave(n,kfMove(kfOf(n),from,to,ngFpsCur))}else if(d.classList.contains('drag'))tlRender();
+  };
+  d.onpointerup=()=>end(true);d.onpointercancel=()=>end(false);
+  d.ondblclick=()=>{tlSeek(from);kfToggle(n)};
+  return d;
+}
+function tlCollapse(on){
+  $('ngTl').classList.toggle('collapsed',on);
+  $('ngTlToggle').textContent=on?'▸':'▾';$('ngTlToggle').setAttribute('aria-expanded',String(!on));
+}
+{
+  const ruler=$('ngTlRuler');let seeking=false;
+  ruler.onpointerdown=e=>{
+    if(e.button)return;
+    e.preventDefault();ruler.focus();  // conferma prima il valore che si stava scrivendo, sul frame di partenza
+    seeking=true;ruler.setPointerCapture(e.pointerId);tlSeek(tlFrameAt(ruler,e.clientX));
+  };
+  ruler.onpointermove=e=>{if(seeking)tlSeek(tlFrameAt(ruler,e.clientX))};
+  ruler.onpointerup=ruler.onpointercancel=()=>{seeking=false};
+  ruler.onkeydown=e=>{
+    const d={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1,PageDown:-10,PageUp:10}[e.key];
+    if(d)tlSeek(tlK()+d*(e.shiftKey?10:1));
+    else if(e.key==='Home')tlSeek(0);
+    else if(e.key==='End')tlSeek(tlCount()-1);
+    else if(e.key===' ')tlPlay(ngPaused);
+    else return;
+    e.preventDefault();
+  };
+  $('ngTlFirst').onclick=()=>tlSeek(0);
+  $('ngTlPrev').onclick=()=>tlSeek(tlK()-1);
+  $('ngTlNext').onclick=()=>tlSeek(tlK()+1);
+  $('ngTlPlay').onclick=()=>tlPlay(ngPaused);
+  $('ngTlLen').onchange=()=>{
+    const v=parseInt($('ngTlLen').value,10);
+    if(!(v>0)){$('ngTlLen').value=tlCount();return}
+    ng.graph.length=kfSec(Math.min(2000,v),ngFpsCur);$('ngTlLen').blur();ngChanged();
+  };
+  $('ngTlAuto').onclick=()=>{delete ng.graph.length;ngChanged()};
+  let off=false;try{off=localStorage.getItem(NG_TL_KEY)==='1'}catch{}
+  tlCollapse(off);
+  $('ngTlToggle').onclick=()=>{
+    const on=!$('ngTl').classList.contains('collapsed');tlCollapse(on);
+    try{localStorage.setItem(NG_TL_KEY,on?'1':'0')}catch{}
+  };
+}
+
 /* ── Transizioni ────────────────────────────────────────────────────────────
    Un grafo con kind:'transition' usa lo stesso editor e lo stesso motore dei grafi, con in più i nodi
    Da (frame uscente), A (frame entrante), Progresso e Mix. L'anteprima li alimenta con due sorgenti di prova. */
-let ngTrSrc={from:'p:checker',to:'p:circle'}, ngTrPaused=false;
+let ngTrSrc={from:'p:checker',to:'p:circle'};
 const trMode=()=>!!(ng.graph&&ng.graph.kind==='transition');
 function trSrcBody(v){return String(v).startsWith('g:')?{kind:'graph',id:Number(String(v).slice(2))}:{kind:'pattern',name:String(v).slice(2)}}
 function fillTrSources(){
@@ -2532,15 +2707,16 @@ function ngTrLoopStart(fps){
   const len=ngFrames.length,hold=Math.max(2,Math.round(fps*0.6)),sc=$('ngTrScrub');
   if(sc)sc.max=String(Math.max(0,len-1));
   const show=()=>{const keep=ngK;ngK=Math.min(keep,len-1);drawFrame();if(sc)sc.value=String(ngK);ngK=keep};
-  ngTrPaused=false;ngK=0;show();
-  if(len>1)ngLoop=setInterval(()=>{if(ngTrPaused)return;ngK=(ngK+1)%(len+hold);show()},1000/fps);
+  if(!ngPaused)ngK=0;
+  show();
+  if(len>1)ngLoop=setInterval(()=>{if(ngPaused)return;ngK=(ngK+1)%(len+hold);show()},1000/fps);
 }
 if($('ngTrFrom')){
   $('ngTrFrom').onchange=()=>{ngTrSrc.from=$('ngTrFrom').value;schedulePreview()};
   $('ngTrTo').onchange=()=>{ngTrSrc.to=$('ngTrTo').value;schedulePreview()};
   $('ngTrDur').onchange=()=>{if(!trMode())return;const v=trDur($('ngTrDur').value);$('ngTrDur').value=v;ng.graph.duration=v;ngChanged()};
-  $('ngTrScrub').oninput=()=>{ngTrPaused=true;ngK=Number($('ngTrScrub').value)||0;drawFrame()};
-  $('ngTrPlay').onclick=()=>{ngTrPaused=false};
+  $('ngTrScrub').oninput=()=>tlSeek(Number($('ngTrScrub').value)||0);
+  $('ngTrPlay').onclick=()=>tlPlay(true);
 }
 if($('ngNewTr')){
   Object.entries(NG_TR_PRESETS).forEach(([k,p])=>{const o=document.createElement('option');o.value=k;o.textContent=p.name;$('ngNewTr').appendChild(o)});
@@ -2562,7 +2738,11 @@ async function loadGraphPreview(){
     const d=isTr
       ? await api('/api/transitions/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps,duration:Number(ng.graph.duration)||1.5,from_src:trSrcBody(ngTrSrc.from),to_src:trSrcBody(ngTrSrc.to)})})
       : await api('/api/graphs/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps})});
-    ngFrames=d.frames;ngW=d.width;ngH=d.height;ngPal=d.palette;ngK=0;ngVals=d.values||{};renderGraphPalette();
+    // In pausa il cursore resta dov'è; se sono cambiati gli FPS resta allo stesso istante.
+    ngK=ngPaused?Math.max(0,Math.min(d.frames.length-1,Math.round(ngK*fps/ngFpsCur))):0;
+    ngFpsCur=fps;
+    ngFrames=d.frames;ngW=d.width;ngH=d.height;ngPal=d.palette;ngVals=d.values||{};renderGraphPalette();
+    tlRender();
     ngExternalRevision=d.external_revision??ngExternalRevision;
     ngExternalSpecs=d.external_specs||[];
     const externalSignature=(inputs)=>JSON.stringify(ngExternalSpecs.map(spec=>{
@@ -2585,18 +2765,19 @@ async function loadGraphPreview(){
     }else if(!ngExternalSpecs.length && ngExternalPoll){clearInterval(ngExternalPoll);ngExternalPoll=null;ngExternalRevision=-1;ngExternalSignature=null;ngExternalSpecs=[];}
     ngAlgoErr=d.algo_errors||{};refreshAlgoStatus();
     ngCycleSec=d.cycle_sec||0;
-    $('ngInfo').textContent=(isTr?`${d.total} frame · ${trDur(ng.graph.duration)} s`:`${d.total} frame per ciclo`+(d.total>400?' (anteprima dei primi 400)':''))+' · anteprima a colori'
+    $('ngInfo').textContent=(isTr?`${d.total} frame · ${trDur(ng.graph.duration)} s`:`${d.total} frame per ciclo`+(d.total>ngFrames.length?` (anteprima dei primi ${ngFrames.length})`:''))+' · anteprima a colori'
       +(d.warnings&&d.warnings.length?' · ⚠ '+d.warnings.join('; '):'');
     clearInterval(ngLoop); drawFrame();
     if(isTr)ngTrLoopStart(fps);
-    else if(ngFrames.length>1)ngLoop=setInterval(()=>{ngK=(ngK+1)%ngFrames.length;drawFrame()},1000/fps);
+    else if(ngFrames.length>1)ngLoop=setInterval(()=>{if(ngPaused)return;ngK=(ngK+1)%ngFrames.length;drawFrame()},1000/fps);
     if(graphHasSeconds()){
       if(!ngSecLoop)ngSecLoop=setInterval(loadGraphPreview,1000);
     }else if(ngSecLoop){ clearInterval(ngSecLoop);ngSecLoop=null; }
   }catch(e){$('ngInfo').textContent='Anteprima non disponibile: '+e.message;if(algoEditId)setAlgoMsg('Anteprima non disponibile: '+e.message,true)}
 }
 function drawFrame(){ paintFrame($('ngPreview'),Math.max(160,($('ngPreviewPanel').clientWidth||268)-30));   // segue la larghezza del pannello
-  if(algoEditId) paintFrame($('algoPrev'),270); }
+  if(algoEditId) paintFrame($('algoPrev'),270);
+  tlUpdate(); }
 function paintFrame(cv,maxPx){
   if(!ngFrames.length||!cv||!cv.getContext)return;
   const ctx=cv.getContext('2d');if(!ctx)return;

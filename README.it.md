@@ -394,7 +394,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 
 | Nodo | Colore | Cosa produce |
 |---|---|---|
-| **Valore** | rosa | Numero fisso (anche decimale). Serve a condividere lo stesso valore tra più nodi: si cambia in un solo punto |
+| **Valore** | rosa | Numero fisso (anche decimale). Serve a condividere lo stesso valore tra più nodi: si cambia in un solo punto. Può cambiare nel tempo con i keyframe (vedi [Timeline e keyframe](#timeline-e-keyframe)) |
 | **Tempo** | viola | Valore che cambia nel tempo: cresce, avanti/indietro, sinusoide oppure **una volta** (va da min a max in un periodo, dopo un eventuale **ritardo**, poi resta fermo fino alla fine del ciclo del grafo; **Poi fermo per** allunga il ciclo di quei secondi); periodo, min, max, passo |
 | **Casuale** | giallo | Valore casuale tra min e max, cambia ogni N frame; con seed e passo |
 | **Larghezza** | azzurro | Misura in pixel ciò che gli arriva (testo, bitmap o qualsiasi nodo) |
@@ -524,9 +524,9 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 - Dimensioni board accettate nelle Impostazioni: larghezza 8/16/32, altezza 8/16. Il firmware disegna correttamente solo 8×8, 32×8 e 16×16.
 - Palinsesto: max 100 elementi. Grafo: max 100 nodi, 200 KB, al massimo 3 livelli di grafi incorporati. Coda messaggi: 20 per board.
-- L'anteprima dei grafi mostra al massimo i primi 400 frame; il ciclo di rendering è limitato a 4000 frame.
+- L'anteprima dei grafi mostra al massimo i primi 2000 frame; il ciclo di rendering è limitato a 4000 frame.
 - Animazioni PixelAnim nei grafi: max 1000 frame e 64×64 pixel ciascuna.
-- Un solo utente alla volta è il caso d'uso previsto: non ci sono account né permessi.
+- Un solo utente alla volta è il caso d'uso previsto: gli account servono solo a limitare l'accesso e hanno tutti il ruolo di amministratore.
 
 ---
 
@@ -536,6 +536,20 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 - Per aggiungere una dimensione di board supportata dal firmware, aggiorna `FIRMWARE_DIMS` in `core.py`.
 - Per aggiungere un tipo di nodo servono due modifiche: la definizione lato server (`GRAPH_*_TYPES`, validazione in `check_graph` e rendering) e la voce in `NG_TYPES` del frontend, più il pulsante nel menu **Aggiungi**.
 - Il canvas dei nodi ha le stesse dimensioni nel frontend (`NG_CW`, `NG_CH`) e nel backend (`GRAPH_CANVAS_W`, `GRAPH_CANVAS_H`): se le cambi, cambiale in entrambi.
+### Timeline e keyframe
+
+Sotto l'editor c'è la **timeline**: trascinando il cursore sul righello ci si sposta su tutti i frame del grafo e l'anteprima mostra quello scelto (▶/⏸ riprende o ferma la riproduzione). Dalla tastiera, con il righello selezionato: frecce ±1 frame, Maiusc+frecce ±10, Inizio, Fine, Spazio. Con ▾ la barra si riduce alla sola riga dei comandi.
+
+Per animare un nodo **Valore**:
+
+1. porta il cursore sul frame di partenza e premi **◆** accanto al campo del nodo: il valore resta associato a quel frame;
+2. spostati su un altro frame e scrivi un valore diverso: il secondo keyframe viene creato da solo;
+3. i valori intermedi sono calcolati in modo lineare. Prima del primo keyframe e dopo l'ultimo il valore resta fermo.
+
+Ogni nodo con keyframe ha una riga nella timeline: clic su un ◆ per andare al suo frame, trascinamento per spostarlo (se ne trova un altro sullo stesso frame lo sostituisce), doppio clic per eliminarlo. Anche il pulsante ◆ del nodo toglie il keyframe del frame corrente.
+
+**Frame totali** imposta la durata del ciclo; **Auto** la lascia calcolare ai nodi. Il ciclo può risultare più lungo del valore scritto: arriva sempre almeno all'ultimo keyframe collegato e contiene un numero intero di ripetizioni degli altri movimenti. Keyframe e durata sono salvati in secondi: se il palinsesto usa FPS diversi dall'editor, il movimento dura uguale. Massimo 200 keyframe per nodo.
+
 ### Nodo Bitmap
 
 Il nodo Bitmap supporta immagini pixel-art a colori da 1×1 fino a 128×128 pixel e fino a 5 frame. I nuovi frame sono vuoti. Nell'editor sono disponibili pennello continuo, gomma, linea, cerchio, rettangolo, triangolo e onion skin dei frame adiacenti. Il nodo Bitmap può essere collegato direttamente a una Viewport per selezionare la porzione da visualizzare sulla board.

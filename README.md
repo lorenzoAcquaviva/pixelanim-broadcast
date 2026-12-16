@@ -378,7 +378,7 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 
 | Node | Colour | Output |
 |---|---|---|
-| **Value** | pink | Fixed number (decimals allowed). Use it to share one value between several nodes and change it in a single place |
+| **Value** | pink | Fixed number (decimals allowed). Use it to share one value between several nodes and change it in a single place. It can change over time with keyframes (see [Timeline and keyframes](#timeline-and-keyframes)) |
 | **Time** | purple | Value that changes over time: increasing, forward/backward, sine wave or **once** (goes from min to max over one period, after an optional **delay**, then holds until the end of the graph cycle; **Then hold for** extends the cycle by that many seconds); period, min, max, step |
 | **Random** | yellow | Random value between min and max, changes every N frames; with seed and step |
 | **Width** | light blue | Measures the pixel width of its input (text, bitmap or any node) |
@@ -509,9 +509,9 @@ FastAPI's interactive documentation is available at `/docs`.
 
 - Board dimensions accepted in Settings: width 8/16/32, height 8/16. The firmware correctly draws only 8×8, 32×8 and 16×16.
 - Playlist: max. 100 items. Graph: max. 100 nodes, 200 KB and up to 3 levels of embedded graphs. Message queue: 20 per board.
-- Graph preview displays at most the first 400 frames; the rendering cycle is limited to 4000 frames.
+- Graph preview displays at most the first 2000 frames; the rendering cycle is limited to 4000 frames.
 - PixelAnim animations inside graphs: max. 1000 frames and 64×64 pixels each.
-- The intended use case is one user at a time: there are no accounts or permissions.
+- The intended use case is one user at a time: accounts only restrict access and all have the administrator role.
 
 ---
 
@@ -521,6 +521,20 @@ FastAPI's interactive documentation is available at `/docs`.
 - To add a board dimension supported by the firmware, update `FIRMWARE_DIMS` in `core.py`.
 - Adding a node type requires two changes: the server-side definition (`GRAPH_*_TYPES`, validation in `check_graph` and rendering) and the entry in the frontend's `NG_TYPES`, plus the button in the **Add** menu.
 - The node canvas has the same dimensions in the frontend (`NG_CW`, `NG_CH`) and backend (`GRAPH_CANVAS_W`, `GRAPH_CANVAS_H`): if you change them, update both.
+### Timeline and keyframes
+
+Below the editor is the **timeline**: drag the cursor on the ruler to move through all the frames of the graph, and the preview shows the selected one (▶/⏸ resumes or stops playback). From the keyboard, with the ruler focused: arrows ±1 frame, Shift+arrows ±10, Home, End, Space. ▾ collapses the bar to its controls row.
+
+To animate a **Value** node:
+
+1. move the cursor to the starting frame and press **◆** next to the node's field: the value is tied to that frame;
+2. move to another frame and enter a different value: the second keyframe is created automatically;
+3. the values in between are computed linearly. Before the first keyframe and after the last one the value holds still.
+
+Each node with keyframes has a row in the timeline: click a ◆ to go to its frame, drag it to move it (it replaces any other keyframe on the same frame), double-click to delete it. The node's ◆ button also removes the keyframe on the current frame.
+
+**Total frames** sets the cycle length; **Auto** lets the nodes determine it. The cycle may end up longer than the number entered: it always reaches at least the last connected keyframe and contains a whole number of repetitions of the other movements. Keyframes and length are stored in seconds: if the playlist uses a different FPS from the editor, the movement lasts the same. Maximum 200 keyframes per node.
+
 ### Bitmap node
 
 The Bitmap node supports full-colour pixel art from 1×1 up to 128×128 pixels and up to 5 frames. New frames are blank. Its editor includes continuous brush drawing, eraser, line, circle, rectangle, triangle, and onion skin for adjacent frames. Connect a Bitmap directly to a Viewport to select the portion displayed on the board.

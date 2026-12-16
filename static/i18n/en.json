@@ -607,7 +607,6 @@
   "Ricerca segnale…": "Searching for signal…",
   "Scegli una board…": "Choose a board…",
   "Automatica": "Automatic",
-  "(anteprima dei primi 400)": "(previewing the first 400)",
   "Anteprima in corso…": "Rendering preview…",
   "Anteprima non disponibile:": "Preview not available:",
   "Attenzione:": "Warning:",
@@ -942,5 +941,19 @@
   "Sì": "Yes",
   "No": "No",
   "Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.": "Smooth motion: when an item moves by fractions of a pixel, the neighbouring LEDs light up at partial brightness instead of jumping a whole pixel. Graphs only, colour boards only.",
-  "Sulle board monocromatiche i LED sono solo accesi o spenti: il movimento fluido non è disponibile.": "On monochrome boards LEDs are only on or off: smooth motion is not available."
+  "Sulle board monocromatiche i LED sono solo accesi o spenti: il movimento fluido non è disponibile.": "On monochrome boards LEDs are only on or off: smooth motion is not available.",
+  "Riduci o espandi la timeline": "Collapse or expand the timeline",
+  "Frame precedente": "Previous frame",
+  "Frame successivo": "Next frame",
+  "Riproduci o metti in pausa": "Play or pause",
+  "FRAME TOTALI": "TOTAL FRAMES",
+  "Durata del ciclo del grafo. Può risultare più lunga se i nodi richiedono più frame.": "Length of the graph cycle. It may end up longer if the nodes need more frames.",
+  "Durata automatica, calcolata dai nodi": "Automatic length, computed from the nodes",
+  "Frame corrente": "Current frame",
+  "Trascina per spostarti tra i frame (frecce, Inizio, Fine; Spazio: riproduci o pausa)": "Drag to move between frames (arrows, Home, End; Space: play or pause)",
+  "Nessun keyframe. Porta il cursore su un frame e premi ◆ in un nodo Valore; poi spostati e cambia il valore. Per avere più frame aumenta «Frame totali».": "No keyframes. Move the cursor to a frame and press ◆ in a Value node; then move on and change the value. For more frames, raise “Total frames”.",
+  "Nella timeline in basso il nodo Valore si anima con i keyframe: ◆ associa il valore al frame del cursore, i valori intermedi sono calcolati in modo lineare.": "In the timeline below, the Value node is animated with keyframes: ◆ ties the value to the cursor's frame, and the values in between are computed linearly.",
+  "Troppi keyframe in questo nodo.": "Too many keyframes in this node.",
+  "Aggiungi o togli un keyframe sul frame del cursore": "Add or remove a keyframe on the cursor's frame",
+  "Clic: vai al frame · trascina: sposta · doppio clic: elimina": "Click: go to frame · drag: move · double click: delete"
 }

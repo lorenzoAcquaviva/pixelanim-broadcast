@@ -969,7 +969,7 @@ async def render_graph_preview(req: GraphRenderRequest):
         result = await _render_in_pool(
             req.graph, req.width, req.height, req.fps,
             max_frames=2000,    # ciclo massimo dimezzato rispetto a play
-            max_out=400,        # il client mostra solo i primi 400 frame
+            max_out=2000,       # tutti: la timeline dell'editor deve poter raggiungere ogni frame
             timeout=30.0,
         )
     except PlayError as e:

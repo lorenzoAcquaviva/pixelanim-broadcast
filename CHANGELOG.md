@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.12.0] - 2026-12-16
+
+- Nodi: nuova **timeline** sotto l'editor, riducibile, con un cursore per spostarsi su tutti i frame, riproduzione e pausa, e il campo **Frame totali** per scegliere la durata del ciclo.
+- Nodi: il nodo **Valore** si anima con i **keyframe**: si associa un valore a un frame, ci si sposta e se ne scrive un altro; i valori intermedi sono calcolati in modo lineare. Nella timeline i keyframe si trascinano e si eliminano con un doppio clic.
+- Nodi: l'anteprima del grafo mostra fino a 2000 frame (prima 400).
+
 ## [0.11.0] - 2026-12-15
 
 - Palinsesto: nuova opzione **Subpixel** (movimento fluido) sulle righe Grafo, anche nei palinsesti API e nel riquadro *Per tutte le righe*: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel intero. Solo board a colori.
