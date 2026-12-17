@@ -735,9 +735,9 @@ async function clearMessageQueue(){
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
 const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
-const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix','if'];
-const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress','if'];
-const NG_CALC_TYPES=['width','math','algo','if'];   // valori calcolati dal backend, non in JS
+const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix','if','for'];
+const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress','if','for'];
+const NG_CALC_TYPES=['width','math','algo','if','for'];   // valori calcolati dal backend, non in JS
 const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
   line:{title:'Linea',num:[['x','X1',-256,256],['y','Y1',-256,256],['x2','X2',-256,256],['y2','Y2',-256,256],['th','Spessore',1,16]],bind:['x','y','x2','y2'],rep:true,color:true,def:{x:0,y:0,x2:7,y2:7,th:1,color:1,nx:1,ny:1,dx:4,dy:4}},
@@ -761,8 +761,10 @@ const NG_TYPES={
   repeat:{title:'Ripetizioni',sel:[['color_mode','Colore',[['override','Cambia colore'],['original','Mantieni colore']]]],num:[['x','X',-256,256],['y','Y',-256,256],['nx','N.x',1,32],['ny','N.y',1,32],['dx','Δx',-256,256],['dy','Δy',-256,256],['color_start','Colore iniz.',0,15],['color_step','Passo colore',-15,15]],bind:['x','y','dx','dy','nx','ny'],ins:['in'],def:{x:0,y:0,nx:3,ny:3,dx:8,dy:8,color_mode:'override',color_start:1,color_step:1}},
   // Se: grafica dall'ingresso «sì» o «no», e un numero (uscita verde chiaro) dal valore se vera o se falsa.
   if:{title:'Se (IF)',txt:[['cond','Condizione',200]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000],['vy','Valore se vera',-1000000,1000000],['vn','Valore se falsa',-1000000,1000000]],bind:['va','vb','vy','vn'],ins:['si','no'],float:true,def:{cond:'A > B',va:0,vb:0,vy:1,vn:0}},
+  // Per: ridisegna l'ingresso per ogni valore di i (Da → A con Passo) e sovrappone i risultati; i esce dalla porta verde chiaro.
+  for:{title:'Per (FOR)',num:[['inizio','Da',-1000000,1000000],['fine','A',-1000000,1000000],['passo','Passo',-1000000,1000000]],bind:['inizio','fine','passo'],ins:['in'],float:true,def:{inizio:0,fine:7,passo:1}},
   combine:{title:'Combina',sel:[['modo','Operazione',[['unione','Unione'],['sottrai','Sottrai'],['intersezione','Intersezione'],['xor','Xor']]]],ins:['a','b'],def:{modo:'sottrai'}},
-  color:{title:'Colora',num:[['col','Colore',0,15]],ins:['in'],def:{col:2}},
+  color:{title:'Colora',num:[['col','Colore',0,15]],bind:['col'],ins:['in'],def:{col:2}},
   move:{title:'Muovi',num:[['vx','Velocità X',-10,10],['vy','Velocità Y',-10,10],['x0','Offset X',-256,256],['y0','Offset Y',-256,256],['px','Periodo X',0,256],['py','Periodo Y',0,256]],sel:[['modo','Modo',[['ciclo','Ciclo'],['rimbalzo','Rimbalzo']]]],ins:['in'],def:{vx:1,vy:0,x0:0,y0:0,modo:'ciclo',px:0,py:0}},
   rotate:{title:'Ruota',num:[['a0','Angolo iniz.',0,360],['vel','Velocità',-30,30],['range','Ampiezza',0,360],['cx','Centro X',-256,256],['cy','Centro Y',-256,256]],sel:[['modo','Modo',[['continuo','Continuo'],['pendolo','Pendolo']]]],ins:['in'],def:{a0:0,vel:15,modo:'continuo',range:360,cx:4,cy:4}},
   scale:{title:'Scala',num:[['s0','Scala iniz.',0.1,5],['vel','Velocità',-1,1],['range','Ampiezza',0,5],['cx','Centro X',-256,256],['cy','Centro Y',-256,256]],sel:[['modo','Modo',[['rimbalzo','Rimbalzo'],['continuo','Continuo']]]],ins:['in'],def:{s0:0.5,vel:0.1,modo:'rimbalzo',range:1,cx:4,cy:4}},
@@ -1006,6 +1008,7 @@ function updateBindInputs(t){
   for(const id in valueNodes){
     if(valueNodes[id].type==='algo'){values[id+'.1']=valueAt(id+'.1');values[id+'.2']=valueAt(id+'.2')}
     else if(valueNodes[id].type==='if')values[id+'.v']=valueAt(id+'.v');
+    else if(valueNodes[id].type==='for')values[id+'.i']=valueAt(id+'.i');
     else values[id]=(NG_CALC_TYPES.includes(valueNodes[id].type)||valueNodes[id].type==='external')?valueAt(id):evalValueJS(valueNodes[id], t, fps, w, h);
   }
   document.querySelectorAll('#ngInner input[data-bind]').forEach(inp=>{
@@ -1257,6 +1260,7 @@ function nodeSummaryBase(n){
   if (n.type === 'viewport')  return `Viewport X:${p.x ?? 0} Y:${p.y ?? 0}${p.free ? L(' · libero',' · free') : ''}` + ((Number(p.cw) || Number(p.ch)) ? ` · ${L('tela','canvas')} ${Number(p.cw) || 'auto'}×${Number(p.ch) || 'auto'}` : '') + rng;
   if (n.type === 'algo')      return `${L('Algoritmico','Algorithmic')} ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
   if (n.type === 'if')        return `${L('Se','If')} ${p.cond || '—'}` + rng;
+  if (n.type === 'for')       return `${L('Per','For')} i = ${p.inizio ?? 0} → ${p.fine ?? 7}${Number(p.passo ?? 1) !== 1 ? ` ${L('passo','step')} ${p.passo}` : ''}` + rng;
   if (n.type === 'math')      return `${L('Matematica','Math')} (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
   if (n.type === 'width')     return `${L('Larghezza','Width')} (${p.misura === 'box' ? L('ingombro','bounding box') : L('pixel accesi','lit pixels')})` + rng;
   if (n.type === 'external')  return `Input: ${p.key || '—'} (default ${p.default ?? 0})` + rng;
@@ -1798,10 +1802,11 @@ function buildNode(n){
   else{ port.className='port o'; port.title='Trascina sull\'Uscita o su una porta'; port.ondblclick=()=>toggleLink(n.id); }
   port.onpointerdown=e=>startLink(e,n.id);
   el.appendChild(port);
-  if(n.type==='if'){                   // uscita numerica, sotto quella grafica
-    const op=document.createElement('div');op.className='port o algo-value-out if-value-out';op.dataset.port='v';
-    op.title='Uscita numerica: valore se vera o se falsa · trascina sulle porte blu';op.style.top='34px';
-    op.onpointerdown=e=>startLink(e,n.id,'v');el.appendChild(op);
+  if(n.type==='if'||n.type==='for'){   // uscita numerica, sotto quella grafica
+    const vp=n.type==='if'?'v':'i';
+    const op=document.createElement('div');op.className='port o algo-value-out if-value-out';op.dataset.port=vp;
+    op.title=n.type==='if'?'Uscita numerica: valore se vera o se falsa · trascina sulle porte blu':'Uscita i: il valore del giro in corso · trascinala sulle porte blu dei nodi da ripetere';op.style.top='34px';
+    op.onpointerdown=e=>startLink(e,n.id,vp);el.appendChild(op);
   }
   if(n.type==='algo'){
     ['1','2'].forEach((outPort,idx)=>{
@@ -1821,6 +1826,14 @@ function buildNode(n){
       const s=document.createElement('span');s.textContent=txt;r.appendChild(s);rows.appendChild(r);
     });
     const o=document.createElement('div');o.className='if-outrow';o.dataset.outrow='v';o.textContent='uscita numerica';rows.appendChild(o);
+    bd.appendChild(rows);
+  }
+  if(n.type==='for'){                  // righe a cui si allineano l'ingresso grafico e l'uscita i
+    const rows=document.createElement('div');rows.className='if-rows for-rows wide';
+    const r=document.createElement('div');r.dataset.inrow='in';
+    const b=document.createElement('b');b.textContent='in';r.append(b,' ');
+    const sp=document.createElement('span');sp.textContent='grafica da ripetere';r.appendChild(sp);rows.appendChild(r);
+    const o=document.createElement('div');o.className='if-outrow';o.dataset.outrow='i';o.textContent='i = giro in corso';rows.appendChild(o);
     bd.appendChild(rows);
   }
   if(t.readout){
@@ -1987,7 +2000,7 @@ function buildNode(n){
     pp.className='port i dyn inport';
     pp.style.top=(16 + inportIdx*22) + 'px';
     pp.dataset.for=n.id;pp.dataset.port=pname;
-    pp.title=n.type==='if'?(pname==='si'?'Grafica se la condizione è vera':'Grafica se la condizione è falsa'):`Ingresso ${pname.toUpperCase()}`;
+    pp.title=n.type==='if'?(pname==='si'?'Grafica se la condizione è vera':'Grafica se la condizione è falsa'):n.type==='for'?'Grafica da ridisegnare a ogni giro (collega la i ai suoi parametri)':`Ingresso ${pname.toUpperCase()}`;
     if(ng.graph.links.some(l=>l.to===n.id && l.to_port===pname)) pp.classList.add('bound');
     pp.addEventListener('pointerdown',ev=>{ev.stopPropagation();bringToFront(el)});
     pp.ondblclick=()=>{
@@ -2216,13 +2229,16 @@ function drawWires(){
     drawPath(p,from,to);svg.appendChild(p);
   });
 }
-function linkMakesCycle(fromId,toId){
+// L'uscita i del nodo Per non conta: per costruzione pilota i nodi che stanno nel suo stesso ingresso.
+const isForILink=l=>l.from_port==='i'&&ng.graph.nodes.find(x=>x.id===l.from)?.type==='for';
+function linkMakesCycle(fromId,toId,fromPort=null){
   if(fromId===toId) return true;
+  if(fromPort==='i'&&ng.graph.nodes.find(x=>x.id===fromId)?.type==='for') return false;
   const seen=new Set(), st=[toId];
   while(st.length){
     const c=st.pop(); if(c===fromId) return true;
     if(seen.has(c)) continue; seen.add(c);
-    ng.graph.links.forEach(l=>{ if(l.from===c && l.to!=='out') st.push(l.to); });
+    ng.graph.links.forEach(l=>{ if(l.from===c && l.to!=='out' && !isForILink(l)) st.push(l.to); });
   }
   return false;
 }
@@ -2250,7 +2266,7 @@ function startLink(e,fromId,fromPort=null){
     const portEl=hit.closest('.port.i.dyn');
     if(portEl){
       const toId=portEl.dataset.for,port=portEl.dataset.port;
-      if(linkMakesCycle(fromId,toId)){ ngStatus('Collegamento non valido: creerebbe un anello.'); return; }
+      if(linkMakesCycle(fromId,toId,fromPort)){ ngStatus(fromId===toId&&src.type==='for'?'La i del nodo Per non può pilotare i suoi Da, A e Passo.':'Collegamento non valido: creerebbe un anello.'); return; }
       if(['in','a','b','m','si','no'].includes(port)){
         const dst=ng.graph.nodes.find(x=>x.id===toId);
         if(fromPort||(!NG_DRAW_TYPES.includes(src.type) && !NG_MOD_TYPES.includes(src.type))){
@@ -2264,6 +2280,7 @@ function startLink(e,fromId,fromPort=null){
         }
         if(src.type==='algo'&&!fromPort){ngStatus('Per collegare un valore usa la porta viola numerata 1 o 2.');return}
         if(src.type==='if'&&!fromPort){ngStatus('Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).');return}
+        if(src.type==='for'&&!fromPort){ngStatus('Per collegare la i usa la porta verde chiaro del nodo Per (riga «i = giro in corso»).');return}
         ng.graph.links=ng.graph.links.filter(l=>!(l.to===toId&&l.to_port===port));
         ng.graph.links.push({from:fromId,to:toId,to_port:port,...(fromPort?{from_port:fromPort}:{})}); relinked();
       }
@@ -3925,7 +3942,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix','if'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix','if','for'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';

@@ -383,7 +383,8 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 | **Ripetizioni** | Replica l'ingresso su una griglia, con colore iniziale e passo colore. Le copie includono anche le parti dell'ingresso fuori dal bordo del display (per i nodi di disegno, Grafo, Animazione e Algoritmico; un modificatore in ingresso arriva già ritagliato) |
 | **Combina** | Unione, sottrazione, intersezione o XOR di due ingressi (A e B) |
 | **Se (IF)** | Sceglie in base a una condizione scritta nel nodo. In uscita (porta verde) c'è la grafica collegata all'ingresso **sì** se la condizione è vera, quella su **no** se è falsa; dall'uscita numerica (porta verde chiaro, riga *uscita numerica*) esce *Valore se vera* o *Valore se falsa*. Vedi sotto |
-| **Colora** | Cambia colore |
+| **Per (FOR)** | Ripete la grafica collegata all'ingresso **in** per ogni valore di **i**, da **Da** ad **A** (inclusi) con **Passo**, e sovrappone i disegni. L'uscita numerica *i* (porta verde chiaro, riga *i = giro in corso*) va collegata alle porte blu dei nodi da ripetere (per esempio X di un Pixel, raggio di un Cerchio, anche tramite Matematica). Vedi sotto |
+| **Colora** | Cambia colore. Il **Colore** (indice della palette) si può collegare a un valore: oltre 15 riparte da 1, 0 è spento |
 | **Muovi** | Scorrimento continuo o a rimbalzo, con velocità e periodo per asse |
 | **Ruota** | Rotazione continua o a pendolo attorno a un centro |
 | **Scala** | Ingrandisce/rimpicciolisce attorno a un centro |
@@ -420,6 +421,8 @@ Ogni nodo ha anche un intervallo **DA/A (secondi)** per limitarne l'attività ne
 **Entra e resta.** Un nodo **Tempo** *Una volta* (periodo 2 s, min −20, max 8, **Poi fermo per** 28 s) sulla **X** di una Bitmap e un nodo **Ora** con **DA** = 2 s: l'immagine entra da sinistra in 2 secondi e si ferma, poi compare l'orologio; il ciclo dura 30 s.
 
 **Condizioni (nodo Se).** La condizione usa **A** e **B** (porte blu: valore fisso, collegamento o keyframe), **t** (secondi dall'inizio del ciclo) e **k** (frame, da 0); si scrivono confronti (`>`, `<`, `>=`, `<=`, `==` o `=`, `!=`), operazioni (`+ - * / %`), `and`/`or`/`not` (anche `e`/`o`/`non`) e `abs`, `min`, `max`, `round`. Esempi: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Sotto il campo si vede se in quel momento la condizione è vera. Collegando un **Input esterno** su A si mostra un'icona diversa secondo il valore ricevuto (per esempio la temperatura); con `t >= 3` si passa da un disegno a un altro dopo 3 secondi.
+
+**Cicli (nodo Per).** *i* va da *Da* ad *A* compresi, a salti di *Passo* (preso in valore assoluto; la direzione è data da Da → A, quindi 7 → 0 conta all'indietro). Con Passo 0 si fa un solo giro; i giri sono al massimo 64. Esempi: un Pixel con X = i e Per 0 → 14 passo 2 accende le colonne pari; tre Cerchi concentrici con raggio = i × 2 tramite Matematica; due Per annidati (uno sulle X, uno sulle Y) disegnano una griglia. Per dare a ogni giro un colore diverso, metti un nodo **Colora** tra la grafica e il Per e collega la *i* al suo **Colore**. Da, A e Passo si possono collegare o animare con i keyframe, ma non alla *i* dello stesso nodo. Fuori dal ciclo *i* vale *Da*; i nodi Algoritmico collegati a *i* non vengono ricalcolati a ogni giro.
 
 **Metà della larghezza.** Larghezza → **Matematica** (A ÷ B, B = 2) → porta blu **X**: centra un elemento rispetto al testo misurato.
 

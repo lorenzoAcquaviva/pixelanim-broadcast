@@ -673,7 +673,7 @@ def clock_key_seconds():
 GRAPH_SOURCE_TYPES = {"time", "random", "progress", "value"}
 GRAPH_EXTERNAL_TYPES = {"external"}
 GRAPH_MEASURE_TYPES = {"width"}
-GRAPH_DERIVED_TYPES = {"math", "if"}
+GRAPH_DERIVED_TYPES = {"math", "if", "for"}
 # "algo" è insieme un nodo di disegno e una sorgente di valori (uscite 1 e 2: link con from_port "1"/"2")
 GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
@@ -683,7 +683,9 @@ GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitma
                     "tr_from", "tr_to"}
 # "if" (Se) è insieme un modificatore (sceglie tra gli ingressi grafici "si" e "no") e un nodo numerico
 # (uscita "v": il valore se vera o se falsa, link con from_port "v").
-GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix", "if"}
+# "for" (Per) ridisegna l'ingresso "in" per ogni valore di i da "inizio" a "fine" con "passo" e sovrappone i risultati;
+# i esce dalla porta numerica "i" (link con from_port "i") e può pilotare i nodi dentro il suo ingresso.
+GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix", "if", "for"}
 # Nodi disponibili solo nei grafi di tipo "transition" (effetti tra un elemento del palinsesto e il successivo):
 #   tr_from = frame uscente · tr_to = frame entrante · progress = avanzamento 0→1 · mix = miscela da/a
 GRAPH_TRANSITION_TYPES = {"tr_from", "tr_to", "progress", "mix"}
@@ -699,7 +701,10 @@ GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
 GRAPH_IF_BIND_PORTS = {"va", "vb", "vy", "vn"}      # A, B della condizione; valore se vera / se falsa
 GRAPH_IF_MAX_COND = 200
+GRAPH_FOR_BIND_PORTS = {"inizio", "fine", "passo"}
+GRAPH_FOR_MAX = 64                                     # giri al massimo per nodo Per
 GRAPH_TEXT_BIND_PORTS = {"text"}
+GRAPH_COLOR_BIND_PORTS = {"col"}                      # Colore del nodo Colora (indice della palette)
 MAX_GRAPH_NODES = 100
 GRAPH_CANVAS_W, GRAPH_CANVAS_H = 6000, 4000
 # Spazio della tela dell'editor anche a sinistra e sopra l'origine: i nodi possono avere X fino a -3000 e Y fino a -2000.
@@ -809,6 +814,10 @@ def _kf_ports(node_type):
         return GRAPH_REPEAT_BIND_PORTS
     if node_type == "if":
         return GRAPH_IF_BIND_PORTS
+    if node_type == "for":
+        return GRAPH_FOR_BIND_PORTS
+    if node_type == "color":
+        return GRAPH_COLOR_BIND_PORTS
     if node_type in GRAPH_DERIVED_TYPES:
         return GRAPH_MATH_BIND_PORTS
     if node_type in GRAPH_DRAW_TYPES:
@@ -953,13 +962,15 @@ def graph_time_binds(graph):
         port = link.get("to_port", "x")
         ok = (port in GRAPH_BIND_PORTS or port in GRAPH_REPEAT_BIND_PORTS or port in GRAPH_MATH_BIND_PORTS
               or (port in GRAPH_IF_BIND_PORTS and types.get(to) == "if")
+              or (port in GRAPH_FOR_BIND_PORTS and types.get(to) == "for")
+              or (port in GRAPH_COLOR_BIND_PORTS and types.get(to) == "color")
               or (port in GRAPH_ALGO_BIND_PORTS and types.get(to) == "algo")
               or (port in GRAPH_TEXT_BIND_PORTS and types.get(to) == "text"))
         if not ok:
             continue
-        if types[frm] in ("algo", "if"):    # uscite numeriche con nome: la chiave è "<id>.<1|2>" o "<id>.v"
+        if types[frm] in ("algo", "if", "for"):   # uscite numeriche con nome: "<id>.<1|2>", "<id>.v" o "<id>.i"
             fp = str(link.get("from_port", ""))
-            if fp not in (("1", "2") if types[frm] == "algo" else ("v",)):
+            if fp not in {"algo": ("1", "2"), "if": ("v",), "for": ("i",)}[types[frm]]:
                 continue
             frm = f"{frm}.{fp}"
         binds.setdefault(to, {})[port] = frm
@@ -1007,7 +1018,7 @@ def graph_calc_nodes(graph):
 
 
 GRAPH_INPUT_KEYS = ("repeat", "combine_a", "combine_b", "color", "move", "rotate",
-                    "scale", "mirror", "blink", "trail", "width", "viewport", "mix_a", "mix_b", "mix_m", "if_si", "if_no")
+                    "scale", "mirror", "blink", "trail", "width", "viewport", "mix_a", "mix_b", "mix_m", "if_si", "if_no", "for")
 
 
 def graph_inputs(nodes, links):
@@ -1090,10 +1101,15 @@ def _clamp_pos(d, key, hi, default, lo=0):
     d[key] = max(lo, min(hi, v))
 
 
-def _check_acyclic(links):
+def _check_acyclic(links, types=None):
+    """Un nodo non può dipendere da se stesso. Fa eccezione l'uscita i del nodo Per: per costruzione pilota
+    i nodi dentro il suo stesso ingresso (il valore è dato dal giro in corso, non da un calcolo circolare)."""
     edges = {}
+    types = types or {}
     for l in links:
         frm, to = l.get("from"), l.get("to")
+        if types.get(frm) == "for" and str(l.get("from_port")) == "i":
+            continue
         if to and to != "out":
             edges.setdefault(frm, []).append(to)
     state = {}
@@ -1252,6 +1268,10 @@ def check_graph(graph):
                 raise HTTPException(400, f"Condizione non valida nel nodo «{n.get('name') or 'Se'}»: {e}")
             for kk, dv in (("va", 0.0), ("vb", 0.0), ("vy", 1.0), ("vn", 0.0)):
                 ip[kk] = _algo_num(_pf(ip, kk, dv))
+        if n["type"] == "for":
+            fp_ = n.setdefault("params", {})
+            for kk, dv in (("inizio", 0.0), ("fine", 7.0), ("passo", 1.0)):
+                fp_[kk] = _algo_num(_pf(fp_, kk, dv))
         if n["type"] == "mix":
             mp = n.setdefault("params", {})
             mp["modo"] = mp.get("modo") if mp.get("modo") in GRAPH_MIX_MODES else "fade"
@@ -1291,13 +1311,17 @@ def check_graph(graph):
             raise HTTPException(400, "Un nodo Algoritmico si collega a una porta blu solo tramite le sue uscite 1 e 2")
         if frm_node["type"] == "if" and str(l.get("from_port")) != "v":
             raise HTTPException(400, "Un nodo Se si collega a una porta blu solo tramite la sua uscita numerica")
+        if frm_node["type"] == "for" and str(l.get("from_port")) != "i":
+            raise HTTPException(400, "Un nodo Per si collega a una porta blu solo tramite la sua uscita i")
+        if frm_node["type"] == "for" and frm == to:
+            raise HTTPException(400, "Il nodo Per non può usare la sua i per i propri Da, A e Passo")
         if to_node["type"] == "repeat":
             if port not in GRAPH_REPEAT_BIND_PORTS:
                 raise HTTPException(400, f"Porta '{port}' non valida per Ripetizioni")
         elif to_node["type"] in GRAPH_DRAW_TYPES:
             if port not in GRAPH_BIND_PORTS and not (to_node["type"] == "algo" and port in GRAPH_ALGO_BIND_PORTS) and not (to_node["type"] == "text" and port in GRAPH_TEXT_BIND_PORTS):
                 raise HTTPException(400, f"Porta '{port}' non valida")
-        elif to_node["type"] in GRAPH_DERIVED_TYPES:
+        elif to_node["type"] in GRAPH_DERIVED_TYPES or to_node["type"] == "color":
             if port not in _kf_ports(to_node["type"]):
                 raise HTTPException(400, f"Porta '{port}' non valida per {to_node['type']}")
         else:
@@ -1332,7 +1356,7 @@ def check_graph(graph):
         _clamp_pos(out, "y", GRAPH_CANVAS_H - 200, 30, -GRAPH_CANVAS_OY)
     elif out is not None:
         graph["out"] = {"x": 620, "y": 30}
-    _check_acyclic(links)
+    _check_acyclic(links, {nid: nn.get("type") for nid, nn in ids.items()})
     if len(json.dumps(graph)) > MAX_GRAPH_JSON:
         raise HTTPException(413, "Grafo troppo grande")
 
@@ -2107,6 +2131,47 @@ def _eval_if(node, k, ctx):
     tv[f"{nid}.v"] = _math_arg(p, "vy" if ok else "vn", ctx, nid)
 
 
+def _for_values(node, ctx):
+    """Valori di i del nodo Per: da «inizio» a «fine» compresa, a passi di |passo| nel verso che va da inizio a
+    fine. Passo 0 = un solo giro (i = inizio). Al massimo GRAPH_FOR_MAX giri."""
+    p, nid = node.get("params") or {}, node["id"]
+    a, b, step = _math_arg(p, "inizio", ctx, nid), _math_arg(p, "fine", ctx, nid), abs(_math_arg(p, "passo", ctx, nid))
+    if step < 1e-9:
+        return [int(round(a)) if abs(a - round(a)) < 1e-9 else round(a, 6)]
+    n = min(GRAPH_FOR_MAX, int(math.floor(abs(b - a) / step + 1e-9)) + 1)
+    sign = 1 if b >= a else -1
+    out = []
+    for j in range(n):
+        v = a + sign * j * step
+        out.append(int(round(v)) if abs(v - round(v)) < 1e-9 else round(v, 6))
+    return out
+
+
+def _eval_for(node, ctx):
+    """Valore di i fuori dal ciclo del nodo Per (per esempio in un nodo che non sta nel suo ingresso): il primo."""
+    ctx["time_values"][f"{node['id']}.i"] = _for_values(node, ctx)[0]
+
+
+def _eval_calc_in(cn, k, ctx):
+    """Ricalcola un nodo valore derivato (Matematica, Se, Larghezza, Per) nel contesto ctx: serve a ogni giro
+    del nodo Per per i nodi che dipendono dalla sua i. Gli Algoritmici collegati a i non vengono rifatti."""
+    t_sec, cid, tv = k / max(1, ctx["fps"]), cn["id"], ctx["time_values"]
+    typ = cn["type"]
+    if typ == "algo":
+        return
+    if typ == "if":
+        if _node_active_at(cn, t_sec):
+            _eval_if(cn, k, ctx)
+        else:
+            tv[f"{cid}.v"] = tv[f"{cid}.c"] = 0
+    elif typ == "for":
+        _eval_for(cn, ctx)
+    elif not _node_active_at(cn, t_sec):
+        tv[cid] = 0
+    else:
+        tv[cid] = _eval_math(cn, ctx) if typ == "math" else _eval_width(cn, k, ctx)
+
+
 def _eval_math(node, ctx):
     p, nid = node.get("params") or {}, node["id"]
     a, b = _math_arg(p, "va", ctx, nid), _math_arg(p, "vb", ctx, nid)
@@ -2705,6 +2770,23 @@ def _eval_node_matrix(node_id, k, ctx):
                         px, py = xx + tx, yy + ty
                         if 0 <= px < width and 0 <= py < height:
                             matrix[py][px] = target if target is not None else v
+    elif t == "for":
+        src = get_in("for")
+        if src:
+            deps = ctx.get("for_deps", {}).get(node_id, ())
+            for i in _for_values(n, ctx):
+                # ogni giro ha i suoi valori e una cache vuota: i nodi a valle di i cambiano da un giro all'altro
+                tv = dict(ctx["time_values"])
+                tv[f"{node_id}.i"] = i
+                sub = dict(ctx, time_values=tv, cache={}, vp_caches={})
+                for cid in deps:
+                    _eval_calc_in(ctx["nodes"][cid], k, sub)
+                src_mat = eval_node_matrix(src, k, sub)
+                for y in range(height):
+                    row, srow = matrix[y], src_mat[y]
+                    for x in range(width):
+                        if srow[x]:
+                            row[x] = srow[x]
     elif t == "if":
         chosen = get_in("if_si") if ctx["time_values"].get(f"{node_id}.c") else get_in("if_no")
         if chosen:
@@ -2756,7 +2838,17 @@ def _eval_node_matrix(node_id, k, ctx):
                     matrix[y][x] = c
     elif t == "color":
         inner_mat = eval_node_matrix(get_in("color"), k, ctx)
-        col = _cid(p.get("col"), 2)
+        src = ctx["binds"].get(node_id, {}).get("col")
+        if src:
+            # Colore collegato: indice arrotondato; oltre 15 riparte da 1 (0 resta spento),
+            # così la i di un Per dà un colore diverso a ogni giro senza finire nel nero.
+            try:
+                ci = int(math.floor(float(ctx["time_values"].get(src, 2)) + 0.5))
+            except (TypeError, ValueError, OverflowError):
+                ci = 2
+            col = _gid(0 if ci == 0 else (ci - 1) % 15 + 1)
+        else:
+            col = _cid(p.get("col"), 2)
         for y in range(height):
             for x in range(width):
                 if inner_mat[y][x]:
@@ -2917,6 +3009,16 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
              if isinstance(n, dict) and isinstance(n.get("id"), str)}
     inputs = graph_inputs(nodes, graph.get("links", []))
     calc_order = _value_order(nodes, inputs, binds, calc_nodes)
+    # Nodo Per: nodi valore che dipendono (anche attraverso altri) dalla sua i, in ordine di calcolo.
+    for_deps = {}
+    for fid, fn in calc_nodes.items():
+        if fn.get("type") != "for":
+            continue
+        dep, srcs = [], {f"{fid}.i"}
+        for cid in calc_order:
+            if cid != fid and any(src in srcs or _src_node(src) in dep for src in binds.get(cid, {}).values()):
+                dep.append(cid)
+        for_deps[fid] = dep
 
     def reach(roots):
         out, stack = [], list(roots)
@@ -3065,6 +3167,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 values_out[f"{cid}.1"], values_out[f"{cid}.2"] = [], []
             elif calc_nodes[cid]["type"] == "if":
                 values_out[f"{cid}.v"], values_out[f"{cid}.c"] = [], []
+            elif calc_nodes[cid]["type"] == "for":
+                values_out[f"{cid}.i"] = []
             else:
                 values_out[cid] = []
 
@@ -3137,6 +3241,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                         _eval_if(cn, pk, pctx)
                     else:
                         tv[f"{cid}.v"] = tv[f"{cid}.c"] = 0
+                elif cn["type"] == "for":
+                    _eval_for(cn, pctx)
                 elif not _node_active_at(cn, pt):
                     tv[cid] = 0
                 else:
@@ -3156,7 +3262,7 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                "cache": {}, "busy": set(), "mbusy": set(), "sub_frames": sub_frames, "anims": anims,
                "algo": algo_state, "algo_mat": {}, "warn": local_warn,
                "tr": tr, "prog": (k / (cycle - 1)) if (tr and cycle > 1) else 1.0, "sub": frac,
-               "si": si, "past": past_ctx, "past_memo": {}}
+               "si": si, "past": past_ctx, "past_memo": {}, "for_deps": for_deps}
         if reach_back:
             history[(k, si)] = (time_values, ctx["algo_mat"])
             history.pop((k - reach_back - 1, si), None)
@@ -3181,6 +3287,11 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 if values_out is not None and si == 0:
                     values_out[f"{cid}.v"].append(time_values[f"{cid}.v"])
                     values_out[f"{cid}.c"].append(time_values[f"{cid}.c"])
+                continue
+            if cn["type"] == "for":
+                _eval_for(cn, ctx)
+                if values_out is not None and si == 0:
+                    values_out[f"{cid}.i"].append(time_values[f"{cid}.i"])
                 continue
             if not _node_active_at(cn, t_sec):
                 time_values[cid] = 0

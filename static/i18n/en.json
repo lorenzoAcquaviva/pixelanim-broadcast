@@ -973,5 +973,15 @@
   "grafica se vera": "graphics if true",
   "grafica se falsa": "graphics if false",
   "uscita numerica": "number output",
-  "Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).": "To connect a value, use the light green port of the If node (“number output” row)."
+  "Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).": "To connect a value, use the light green port of the If node (“number output” row).",
+  "Per (FOR)": "For",
+  "Da": "From",
+  "A": "To",
+  "grafica da ripetere": "graphics to repeat",
+  "i = giro in corso": "i = current pass",
+  "Ridisegna l'ingresso per ogni valore di i da Da ad A con Passo": "Redraws the input for each value of i from From to To by Step",
+  "Uscita i: il valore del giro in corso · trascinala sulle porte blu dei nodi da ripetere": "Output i: the value of the current pass · drag it onto the blue ports of the nodes to repeat",
+  "Grafica da ridisegnare a ogni giro (collega la i ai suoi parametri)": "Graphics redrawn on every pass (bind i to its parameters)",
+  "La i del nodo Per non può pilotare i suoi Da, A e Passo.": "The i of a For node cannot drive its own From, To and Step.",
+  "Per collegare la i usa la porta verde chiaro del nodo Per (riga «i = giro in corso»).": "To bind i, use the light green port of the For node (row «i = current pass»)."
 }

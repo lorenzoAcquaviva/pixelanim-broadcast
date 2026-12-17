@@ -367,7 +367,8 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 | **Repeats** | Replicates the input on a grid, with starting colour and colour step. Copies also include the parts of the input beyond the display edge (for drawing nodes, Graph, Animation and Algorithmic; a modifier input arrives already cropped) |
 | **Combine** | Union, subtraction, intersection or XOR of two inputs (A and B) |
 | **If** | Chooses based on a condition written in the node. Its output (green port) carries the graphics connected to the **yes** input when the condition is true, or the one on **no** when it is false; its number output (light green port, *number output* row) gives *Value if true* or *Value if false*. See below |
-| **Colourize** | Changes colour |
+| **For** | Repeats the graphics connected to the **in** input for each value of **i**, from **From** to **To** (inclusive) by **Step**, overlaying the drawings. Connect the *i* number output (light green port, *i = current pass* row) to the blue ports of the nodes to repeat (for example a Pixel's X or a Circle's radius, also through Math). See below |
+| **Colourize** | Changes colour. Its **Colour** (palette index) can be connected to a value: above 15 it wraps back to 1, 0 is off |
 | **Move** | Continuous or bouncing movement, with speed and period per axis |
 | **Rotate** | Continuous or pendulum rotation around a centre |
 | **Scale** | Scales up/down around a centre |
@@ -404,6 +405,8 @@ Each node also has a **FROM/TO (seconds)** interval to limit its activity over t
 **Enter and stay.** A **Time** node in *Once* mode (period 2 s, min −20, max 8, **Then hold for** 28 s) on a Bitmap's **X** and a **Clock** node with **FROM** = 2 s: the image slides in from the left in 2 seconds and stops, then the clock appears; the cycle lasts 30 s.
 
 **Conditions (If node).** The condition uses **A** and **B** (blue ports: fixed value, connection or keyframes), **t** (seconds since the start of the cycle) and **k** (frame, from 0); you can write comparisons (`>`, `<`, `>=`, `<=`, `==` or `=`, `!=`), arithmetic (`+ - * / %`), `and`/`or`/`not` and `abs`, `min`, `max`, `round`. Examples: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Below the field you can see whether the condition is currently true. Connect an **External input** to A to show a different icon depending on the received value (a temperature, for instance); with `t >= 3` one drawing switches to another after 3 seconds.
+
+**Loops (For node).** *i* runs from *From* to *To* inclusive, in increments of *Step* (taken as an absolute value; the direction follows From → To, so 7 → 0 counts down). A Step of 0 makes a single pass; there are at most 64 passes. Examples: a Pixel with X = i and For 0 → 14 step 2 lights the even columns; three concentric Circles with radius = i × 2 through Math; two nested For nodes (one on X, one on Y) draw a grid. To give each pass a different colour, put a **Colourize** node between the graphics and the For node and connect *i* to its **Colour**. From, To and Step can be connected or animated with keyframes, but not to the *i* of the same node. Outside the loop *i* equals *From*; Algorithmic nodes connected to *i* are not recomputed on each pass.
 
 **Half the width.** Width → **Math** (A ÷ B, B = 2) → blue **X** port: centres an element relative to the measured text.
 

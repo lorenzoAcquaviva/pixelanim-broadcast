@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.16.0] - 2026-12-17
+
+- Nodi: nuovo nodo **Per (FOR)**. Ripete la grafica collegata all'ingresso per ogni valore di *i* da *Da* ad *A* con *Passo* (al massimo 64 giri) e sovrappone i disegni; l'uscita *i* si collega alle porte blu dei nodi da ripetere, per esempio per disegnare file di pixel, cerchi concentrici o griglie (con due Per annidati).
+- Nodi: il **Colore** del nodo **Colora** si può collegare a un valore (per esempio alla *i* di un Per, per un colore diverso a ogni giro); oltre 15 riparte da 1.
+
 ## [0.15.0] - 2026-12-17
 
 - Nodi: nuovo nodo **Se (IF)**. Una condizione scritta nel nodo (con A, B, il tempo `t` e il frame `k`, per esempio `A > B` o `t >= 3`) sceglie quale grafica passa tra gli ingressi *sì* e *no*, e quale numero esce tra *Valore se vera* e *Valore se falsa*. A e B si collegano ad altri nodi o si animano con i keyframe.
