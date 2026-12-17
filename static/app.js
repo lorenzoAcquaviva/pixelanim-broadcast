@@ -735,9 +735,9 @@ async function clearMessageQueue(){
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
 const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
-const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix'];
-const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress'];
-const NG_CALC_TYPES=['width','math','algo'];   // valori calcolati dal backend, non in JS
+const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix','if'];
+const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress','if'];
+const NG_CALC_TYPES=['width','math','algo','if'];   // valori calcolati dal backend, non in JS
 const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
   line:{title:'Linea',num:[['x','X1',-256,256],['y','Y1',-256,256],['x2','X2',-256,256],['y2','Y2',-256,256],['th','Spessore',1,16]],bind:['x','y','x2','y2'],rep:true,color:true,def:{x:0,y:0,x2:7,y2:7,th:1,color:1,nx:1,ny:1,dx:4,dy:4}},
@@ -759,6 +759,8 @@ const NG_TYPES={
   width:{title:'Larghezza',sel:[['misura','Misura',[['ink','Pixel accesi'],['box','Ingombro']]]],num:[['offset','Offset (px)',-256,256]],ins:['in'],readout:true,unit:'px',def:{misura:'ink',offset:0}},
   math:{title:'Matematica',sel:[['op','Operazione',[['add','A + B'],['sub','A − B'],['mul','A × B'],['div','A ÷ B']]]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000]],bind:['va','vb'],float:true,readout:true,unit:'',def:{op:'add',va:0,vb:1}},
   repeat:{title:'Ripetizioni',sel:[['color_mode','Colore',[['override','Cambia colore'],['original','Mantieni colore']]]],num:[['x','X',-256,256],['y','Y',-256,256],['nx','N.x',1,32],['ny','N.y',1,32],['dx','Δx',-256,256],['dy','Δy',-256,256],['color_start','Colore iniz.',0,15],['color_step','Passo colore',-15,15]],bind:['x','y','dx','dy','nx','ny'],ins:['in'],def:{x:0,y:0,nx:3,ny:3,dx:8,dy:8,color_mode:'override',color_start:1,color_step:1}},
+  // Se: grafica dall'ingresso «sì» o «no», e un numero (uscita verde chiaro) dal valore se vera o se falsa.
+  if:{title:'Se (IF)',txt:[['cond','Condizione',200]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000],['vy','Valore se vera',-1000000,1000000],['vn','Valore se falsa',-1000000,1000000]],bind:['va','vb','vy','vn'],ins:['si','no'],float:true,def:{cond:'A > B',va:0,vb:0,vy:1,vn:0}},
   combine:{title:'Combina',sel:[['modo','Operazione',[['unione','Unione'],['sottrai','Sottrai'],['intersezione','Intersezione'],['xor','Xor']]]],ins:['a','b'],def:{modo:'sottrai'}},
   color:{title:'Colora',num:[['col','Colore',0,15]],ins:['in'],def:{col:2}},
   move:{title:'Muovi',num:[['vx','Velocità X',-10,10],['vy','Velocità Y',-10,10],['x0','Offset X',-256,256],['y0','Offset Y',-256,256],['px','Periodo X',0,256],['py','Periodo Y',0,256]],sel:[['modo','Modo',[['ciclo','Ciclo'],['rimbalzo','Rimbalzo']]]],ins:['in'],def:{vx:1,vy:0,x0:0,y0:0,modo:'ciclo',px:0,py:0}},
@@ -1003,6 +1005,7 @@ function updateBindInputs(t){
   const values={};
   for(const id in valueNodes){
     if(valueNodes[id].type==='algo'){values[id+'.1']=valueAt(id+'.1');values[id+'.2']=valueAt(id+'.2')}
+    else if(valueNodes[id].type==='if')values[id+'.v']=valueAt(id+'.v');
     else values[id]=(NG_CALC_TYPES.includes(valueNodes[id].type)||valueNodes[id].type==='external')?valueAt(id):evalValueJS(valueNodes[id], t, fps, w, h);
   }
   document.querySelectorAll('#ngInner input[data-bind]').forEach(inp=>{
@@ -1014,6 +1017,10 @@ function updateBindInputs(t){
       }else shown=bindShown(values[vid], !!inp.dataset.float);
       if(inp.value!==String(shown)) inp.value=shown;
     }
+  });
+  document.querySelectorAll('#ngInner [data-cond]').forEach(el=>{
+    const c=valueAt(el.dataset.cond+'.c'),txt=c===undefined?'—':c?'✓ vera → sì':'✗ falsa → no';
+    if(el.textContent!==txt){el.textContent=txt;el.classList.toggle('on',!!c)}
   });
   document.querySelectorAll('#ngInner .wval[data-wid], #ngInner .hdval[data-wid]').forEach(el=>{
     const txt=readoutText(el.dataset.wid, el.dataset.unit);
@@ -1249,6 +1256,7 @@ function nodeSummaryBase(n){
   if (n.type === 'subgraph')  return `${L('Grafo','Graph')}: ${p.graph_name || '—'} (${p.size || '8x8'}, ${mono ? L('monocromatico','monochrome') : L('colori','colors')})` + rng;
   if (n.type === 'viewport')  return `Viewport X:${p.x ?? 0} Y:${p.y ?? 0}${p.free ? L(' · libero',' · free') : ''}` + ((Number(p.cw) || Number(p.ch)) ? ` · ${L('tela','canvas')} ${Number(p.cw) || 'auto'}×${Number(p.ch) || 'auto'}` : '') + rng;
   if (n.type === 'algo')      return `${L('Algoritmico','Algorithmic')} ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
+  if (n.type === 'if')        return `${L('Se','If')} ${p.cond || '—'}` + rng;
   if (n.type === 'math')      return `${L('Matematica','Math')} (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
   if (n.type === 'width')     return `${L('Larghezza','Width')} (${p.misura === 'box' ? L('ingombro','bounding box') : L('pixel accesi','lit pixels')})` + rng;
   if (n.type === 'external')  return `Input: ${p.key || '—'} (default ${p.default ?? 0})` + rng;
@@ -1273,7 +1281,12 @@ function layoutPorts(){
   document.querySelectorAll('#ngInner .node[data-id]').forEach(nodeEl=>{
     const collapsed=nodeEl.classList.contains('collapsed');
     const ins=[...nodeEl.querySelectorAll('.port.i.dyn.inport')];
-    ins.forEach((p,idx)=>{ p.style.top=(collapsed ? (ins.length===1 ? 8 : 2+idx*14) : 16+idx*22)+'px'; });
+    ins.forEach((p,idx)=>{
+      const row=!collapsed&&nodeEl.querySelector(`[data-inrow="${p.dataset.port}"]`);   // nodo Se: allineate alle loro righe
+      p.style.top=(row&&row.offsetParent ? row.offsetTop+row.offsetHeight/2-7 : collapsed ? (ins.length===1 ? 8 : 2+idx*14) : 16+idx*22)+'px';
+    });
+    const vo=nodeEl.querySelector('.if-value-out'),orow=nodeEl.querySelector('[data-outrow]');
+    if(vo)vo.style.top=(!collapsed&&orow&&orow.offsetParent ? orow.offsetTop+orow.offsetHeight/2-7 : 18)+'px';
     nodeEl.querySelectorAll('.port.i.dyn:not(.inport)').forEach(portEl=>{
       if(collapsed){      // nodo chiuso: restano visibili solo le porte già collegate, tutte nell'intestazione
         portEl.style.display=portEl.classList.contains('bound')?'':'none';
@@ -1735,6 +1748,7 @@ function buildNode(n){
   else if(n.type==='value') cls += ' value';
   else if(n.type==='width') cls += ' width';
   else if(n.type==='math') cls += ' math';
+  else if(n.type==='if') cls += ' if';
   else if(n.type==='external') cls += ' external';
   else if(n.type==='algo') cls += ' algo';
   else if(n.type==='progress') cls += ' time';
@@ -1784,6 +1798,11 @@ function buildNode(n){
   else{ port.className='port o'; port.title='Trascina sull\'Uscita o su una porta'; port.ondblclick=()=>toggleLink(n.id); }
   port.onpointerdown=e=>startLink(e,n.id);
   el.appendChild(port);
+  if(n.type==='if'){                   // uscita numerica, sotto quella grafica
+    const op=document.createElement('div');op.className='port o algo-value-out if-value-out';op.dataset.port='v';
+    op.title='Uscita numerica: valore se vera o se falsa · trascina sulle porte blu';op.style.top='34px';
+    op.onpointerdown=e=>startLink(e,n.id,'v');el.appendChild(op);
+  }
   if(n.type==='algo'){
     ['1','2'].forEach((outPort,idx)=>{
       const op=document.createElement('div');op.className='port o algo-value-out';op.dataset.port=outPort;
@@ -1794,6 +1813,16 @@ function buildNode(n){
   }
 
   const bd=document.createElement('div');bd.className='bd';
+  if(n.type==='if'){                   // righe a cui si allineano gli ingressi grafici e l'uscita numerica
+    const rows=document.createElement('div');rows.className='if-rows wide';
+    [['si','sì','grafica se vera'],['no','no','grafica se falsa']].forEach(([p,tag,txt])=>{
+      const r=document.createElement('div');r.dataset.inrow=p;
+      const b=document.createElement('b');b.textContent=tag;r.append(b,' ');
+      const s=document.createElement('span');s.textContent=txt;r.appendChild(s);rows.appendChild(r);
+    });
+    const o=document.createElement('div');o.className='if-outrow';o.dataset.outrow='v';o.textContent='uscita numerica';rows.appendChild(o);
+    bd.appendChild(rows);
+  }
   if(t.readout){
     const r=document.createElement('div');r.className='wval';r.dataset.wid=n.id;r.dataset.unit=t.unit||'';
     r.textContent=readoutText(n.id,t.unit);bd.appendChild(r);
@@ -1824,6 +1853,13 @@ function buildNode(n){
     }
     i.oninput=()=>{n.params[k]=i.value;ngChanged()};
     const f=mkField(lb,i,true);
+    if(n.type==='if'&&k==='cond'){
+      i.spellcheck=false;i.autocomplete='off';i.dataset.noTranslate='1';
+      const h=document.createElement('div');h.className='if-help';
+      h.textContent='A, B, t (secondi), k (frame) · es. A > B, t >= 3, A > 5 and B != 0';
+      const st=document.createElement('div');st.className='if-state';st.dataset.cond=n.id;st.textContent='—';
+      f.append(h,st);
+    }
     if(t.bind&&t.bind.includes(k)&&!boundLink) kfField(n,k,i,f);
     if(boundLink){
       const lbl=f.querySelector('label');lbl.style.display='flex';lbl.style.alignItems='center';lbl.style.justifyContent='space-between';
@@ -1951,7 +1987,7 @@ function buildNode(n){
     pp.className='port i dyn inport';
     pp.style.top=(16 + inportIdx*22) + 'px';
     pp.dataset.for=n.id;pp.dataset.port=pname;
-    pp.title=`Ingresso ${pname.toUpperCase()}`;
+    pp.title=n.type==='if'?(pname==='si'?'Grafica se la condizione è vera':'Grafica se la condizione è falsa'):`Ingresso ${pname.toUpperCase()}`;
     if(ng.graph.links.some(l=>l.to===n.id && l.to_port===pname)) pp.classList.add('bound');
     pp.addEventListener('pointerdown',ev=>{ev.stopPropagation();bringToFront(el)});
     pp.ondblclick=()=>{
@@ -2172,7 +2208,7 @@ function drawWires(){
       y:toNode.offsetTop  + portEl.offsetTop  + portEl.offsetHeight/2,
     };
     const p=document.createElementNS(SVGNS,'path');
-    if(['in','a','b'].includes(l.to_port)){
+    if(['in','a','b','m','si','no'].includes(l.to_port)){
       p.setAttribute('stroke','#ffa500'); p.setAttribute('stroke-width','2');
     }else{
       p.setAttribute('stroke','#2f8bff'); p.setAttribute('stroke-dasharray','4 3');
@@ -2215,9 +2251,9 @@ function startLink(e,fromId,fromPort=null){
     if(portEl){
       const toId=portEl.dataset.for,port=portEl.dataset.port;
       if(linkMakesCycle(fromId,toId)){ ngStatus('Collegamento non valido: creerebbe un anello.'); return; }
-      if(['in','a','b','m'].includes(port)){
+      if(['in','a','b','m','si','no'].includes(port)){
         const dst=ng.graph.nodes.find(x=>x.id===toId);
-        if(!NG_DRAW_TYPES.includes(src.type) && !NG_MOD_TYPES.includes(src.type)){
+        if(fromPort||(!NG_DRAW_TYPES.includes(src.type) && !NG_MOD_TYPES.includes(src.type))){
           ngStatus('Questa porta accetta solo nodi di disegno o modificatori.'); return;
         }
         ng.graph.links=ng.graph.links.filter(l=>!(l.to===toId&&l.to_port===port));
@@ -2227,6 +2263,7 @@ function startLink(e,fromId,fromPort=null){
           ngStatus('Solo un nodo numerico può essere collegato a una porta blu.'); return;
         }
         if(src.type==='algo'&&!fromPort){ngStatus('Per collegare un valore usa la porta viola numerata 1 o 2.');return}
+        if(src.type==='if'&&!fromPort){ngStatus('Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).');return}
         ng.graph.links=ng.graph.links.filter(l=>!(l.to===toId&&l.to_port===port));
         ng.graph.links.push({from:fromId,to:toId,to_port:port,...(fromPort?{from_port:fromPort}:{})}); relinked();
       }
@@ -2234,7 +2271,7 @@ function startLink(e,fromId,fromPort=null){
     }
     const outEl=hit.closest('.node.out');
     if(outEl){
-      if(NG_VALUE_TYPES.includes(src.type) && !NG_DRAW_TYPES.includes(src.type)){
+      if(fromPort||(NG_VALUE_TYPES.includes(src.type) && !NG_DRAW_TYPES.includes(src.type) && !NG_MOD_TYPES.includes(src.type))){
         ngStatus('Il nodo '+src.type+' non si collega all\'Uscita.'); return;
       }
       if(!ng.graph.links.some(l=>l.from===fromId&&l.to==='out')){
@@ -3888,7 +3925,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix','if'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';

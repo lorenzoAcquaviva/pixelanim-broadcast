@@ -272,7 +272,7 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPalette .ng-node-subgraph,#ngPalette .ng-node-animation{--node-bg:#d7d7d7;--node-icon:#b9b9b9}
 #ngPalette .ng-node-algo,#ngPalette .ng-node-math{--node-bg:#d9c9e8;--node-icon:#b29bc9}
 #ngPalette .ng-node-value,#ngPalette .ng-node-time,#ngPalette .ng-node-random,#ngPalette .ng-node-width,#ngPalette .ng-node-external{--node-bg:#a8d1da;--node-icon:#80b5c1}
-#ngPalette .ng-node-repeat,#ngPalette .ng-node-combine,#ngPalette .ng-node-color{--node-bg:#ead7a5;--node-icon:#d1b875}
+#ngPalette .ng-node-repeat,#ngPalette .ng-node-combine,#ngPalette .ng-node-if,#ngPalette .ng-node-color{--node-bg:#ead7a5;--node-icon:#d1b875}
 #ngPalette .ng-node-move,#ngPalette .ng-node-rotate,#ngPalette .ng-node-scale,#ngPalette .ng-node-mirror,#ngPalette .ng-node-blink,#ngPalette .ng-node-trail,#ngPalette .ng-node-viewport{--node-bg:#e4b9b9;--node-icon:#cb9292}
 #ngPalette .ngadd.filtered-out{display:none}
 #ngWrap{flex:1 1 0;min-width:0;margin:0}
@@ -559,3 +559,15 @@ body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
 .kf-btn{padding:0 6px;font-size:13px;line-height:18px;background:#222f40;color:#91a0b4;border:1px solid #39485c;border-radius:4px}
 .kf-btn.has{color:#f472b6}
 .kf-btn.on{background:#f472b6;color:#101720;border-color:#f472b6}
+
+/* Nodo Se (IF): modificatore con anche un'uscita numerica */
+.node.if{border-color:#ffa500}
+.node.if .hd{background:#3d2e1a}
+.port.o.if-value-out{background:#9be15d}
+.if-rows{display:grid;gap:2px;margin-bottom:4px;font-size:11px;color:#91a0b4}
+.if-rows>div{line-height:20px}
+.if-rows b{color:#ffa500}
+.if-outrow{text-align:right;color:#9be15d}
+.if-help{margin-top:4px;font-size:10px;color:#7f8fa3}
+.if-state{margin-top:4px;font-size:11px;font-weight:bold;color:#ff8a8a}
+.if-state.on{color:#9be15d}

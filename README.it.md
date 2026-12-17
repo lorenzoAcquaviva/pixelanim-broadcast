@@ -382,6 +382,7 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 |---|---|
 | **Ripetizioni** | Replica l'ingresso su una griglia, con colore iniziale e passo colore. Le copie includono anche le parti dell'ingresso fuori dal bordo del display (per i nodi di disegno, Grafo, Animazione e Algoritmico; un modificatore in ingresso arriva già ritagliato) |
 | **Combina** | Unione, sottrazione, intersezione o XOR di due ingressi (A e B) |
+| **Se (IF)** | Sceglie in base a una condizione scritta nel nodo. In uscita (porta verde) c'è la grafica collegata all'ingresso **sì** se la condizione è vera, quella su **no** se è falsa; dall'uscita numerica (porta verde chiaro, riga *uscita numerica*) esce *Valore se vera* o *Valore se falsa*. Vedi sotto |
 | **Colora** | Cambia colore |
 | **Muovi** | Scorrimento continuo o a rimbalzo, con velocità e periodo per asse |
 | **Ruota** | Rotazione continua o a pendolo attorno a un centro |
@@ -417,6 +418,8 @@ Ogni nodo ha anche un intervallo **DA/A (secondi)** per limitarne l'attività ne
 **Movimenti in sequenza.** Due nodi **Tempo** in modo *Una volta*: il primo (periodo 2 s) sulla **Y** di un Viewport, il secondo (ritardo 2 s, periodo 3 s) sulla **X**. Il contenuto sale per 2 secondi, resta fermo in verticale e poi scorre in orizzontale; il ciclo del grafo dura quanto il nodo più lungo (ritardo + periodo + «Poi fermo per»). Per due movimenti in sequenza sullo **stesso asse** (per esempio entra da sinistra ed esce a destra) somma i due nodi Tempo con un nodo **Matematica** (A + B): il primo va da −20 a 8, il secondo, con il ritardo, da 0 a 24.
 
 **Entra e resta.** Un nodo **Tempo** *Una volta* (periodo 2 s, min −20, max 8, **Poi fermo per** 28 s) sulla **X** di una Bitmap e un nodo **Ora** con **DA** = 2 s: l'immagine entra da sinistra in 2 secondi e si ferma, poi compare l'orologio; il ciclo dura 30 s.
+
+**Condizioni (nodo Se).** La condizione usa **A** e **B** (porte blu: valore fisso, collegamento o keyframe), **t** (secondi dall'inizio del ciclo) e **k** (frame, da 0); si scrivono confronti (`>`, `<`, `>=`, `<=`, `==` o `=`, `!=`), operazioni (`+ - * / %`), `and`/`or`/`not` (anche `e`/`o`/`non`) e `abs`, `min`, `max`, `round`. Esempi: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Sotto il campo si vede se in quel momento la condizione è vera. Collegando un **Input esterno** su A si mostra un'icona diversa secondo il valore ricevuto (per esempio la temperatura); con `t >= 3` si passa da un disegno a un altro dopo 3 secondi.
 
 **Metà della larghezza.** Larghezza → **Matematica** (A ÷ B, B = 2) → porta blu **X**: centra un elemento rispetto al testo misurato.
 

@@ -673,7 +673,7 @@ def clock_key_seconds():
 GRAPH_SOURCE_TYPES = {"time", "random", "progress", "value"}
 GRAPH_EXTERNAL_TYPES = {"external"}
 GRAPH_MEASURE_TYPES = {"width"}
-GRAPH_DERIVED_TYPES = {"math"}
+GRAPH_DERIVED_TYPES = {"math", "if"}
 # "algo" è insieme un nodo di disegno e una sorgente di valori (uscite 1 e 2: link con from_port "1"/"2")
 GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
@@ -681,7 +681,9 @@ GRAPH_ALGO_BIND_PORTS = {"in1", "in2"}
 GRAPH_MATH_OPS = {"add", "sub", "mul", "div"}
 GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc", "subgraph", "animation", "algo", "viewport",
                     "tr_from", "tr_to"}
-GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix"}
+# "if" (Se) è insieme un modificatore (sceglie tra gli ingressi grafici "si" e "no") e un nodo numerico
+# (uscita "v": il valore se vera o se falsa, link con from_port "v").
+GRAPH_MOD_TYPES = {"repeat", "combine", "color", "move", "rotate", "scale", "mirror", "blink", "trail", "viewport", "mix", "if"}
 # Nodi disponibili solo nei grafi di tipo "transition" (effetti tra un elemento del palinsesto e il successivo):
 #   tr_from = frame uscente · tr_to = frame entrante · progress = avanzamento 0→1 · mix = miscela da/a
 GRAPH_TRANSITION_TYPES = {"tr_from", "tr_to", "progress", "mix"}
@@ -695,6 +697,8 @@ GRAPH_TIME_MODES = {"linear", "pingpong", "sine", "once"}
 GRAPH_BIND_PORTS = {"x", "y", "w", "h", "scale", "r", "ry", "x2", "y2", "lati", "rot", "ri", "ang", "th"}
 GRAPH_REPEAT_BIND_PORTS = {"x", "y", "dx", "dy", "nx", "ny"}
 GRAPH_MATH_BIND_PORTS = {"va", "vb"}
+GRAPH_IF_BIND_PORTS = {"va", "vb", "vy", "vn"}      # A, B della condizione; valore se vera / se falsa
+GRAPH_IF_MAX_COND = 200
 GRAPH_TEXT_BIND_PORTS = {"text"}
 MAX_GRAPH_NODES = 100
 GRAPH_CANVAS_W, GRAPH_CANVAS_H = 6000, 4000
@@ -803,6 +807,8 @@ def _kf_ports(node_type):
     """Ingressi (porte blu) di un tipo di nodo che possono avere keyframe propri."""
     if node_type == "repeat":
         return GRAPH_REPEAT_BIND_PORTS
+    if node_type == "if":
+        return GRAPH_IF_BIND_PORTS
     if node_type in GRAPH_DERIVED_TYPES:
         return GRAPH_MATH_BIND_PORTS
     if node_type in GRAPH_DRAW_TYPES:
@@ -946,13 +952,14 @@ def graph_time_binds(graph):
             continue
         port = link.get("to_port", "x")
         ok = (port in GRAPH_BIND_PORTS or port in GRAPH_REPEAT_BIND_PORTS or port in GRAPH_MATH_BIND_PORTS
+              or (port in GRAPH_IF_BIND_PORTS and types.get(to) == "if")
               or (port in GRAPH_ALGO_BIND_PORTS and types.get(to) == "algo")
               or (port in GRAPH_TEXT_BIND_PORTS and types.get(to) == "text"))
         if not ok:
             continue
-        if types[frm] == "algo":            # sorgente a due uscite: la chiave è "<id>.<1|2>"
+        if types[frm] in ("algo", "if"):    # uscite numeriche con nome: la chiave è "<id>.<1|2>" o "<id>.v"
             fp = str(link.get("from_port", ""))
-            if fp not in ("1", "2"):
+            if fp not in (("1", "2") if types[frm] == "algo" else ("v",)):
                 continue
             frm = f"{frm}.{fp}"
         binds.setdefault(to, {})[port] = frm
@@ -1000,7 +1007,7 @@ def graph_calc_nodes(graph):
 
 
 GRAPH_INPUT_KEYS = ("repeat", "combine_a", "combine_b", "color", "move", "rotate",
-                    "scale", "mirror", "blink", "trail", "width", "viewport", "mix_a", "mix_b", "mix_m")
+                    "scale", "mirror", "blink", "trail", "width", "viewport", "mix_a", "mix_b", "mix_m", "if_si", "if_no")
 
 
 def graph_inputs(nodes, links):
@@ -1023,6 +1030,9 @@ def graph_inputs(nodes, links):
         elif t == "mix":
             if port in ("a", "b", "m"):
                 inputs["mix_" + port][to] = frm
+        elif t == "if":
+            if port in ("si", "no"):
+                inputs["if_" + port][to] = frm
         elif port == "in" and t in inputs:
             inputs[t][to] = frm
     return inputs
@@ -1034,6 +1044,8 @@ def _children(node, inputs):
         return [inputs["combine_a"].get(nid), inputs["combine_b"].get(nid)]
     if t == "mix":
         return [inputs["mix_a"].get(nid), inputs["mix_b"].get(nid), inputs["mix_m"].get(nid)]
+    if t == "if":
+        return [inputs["if_si"].get(nid), inputs["if_no"].get(nid)]
     if t in inputs:
         return [inputs[t].get(nid)]
     return []
@@ -1231,6 +1243,15 @@ def check_graph(graph):
             pp["curve"] = pp.get("curve") if pp.get("curve") in GRAPH_TR_CURVES else "linear"
             pp["da"] = max(-8.0, min(8.0, _pf(pp, "da", 0.0)))
             pp["a"] = max(-8.0, min(8.0, _pf(pp, "a", 1.0)))
+        if n["type"] == "if":
+            ip = n.setdefault("params", {})
+            ip["cond"] = str(ip.get("cond") or "")[:GRAPH_IF_MAX_COND]
+            try:
+                _if_compile(ip["cond"])
+            except ValueError as e:
+                raise HTTPException(400, f"Condizione non valida nel nodo «{n.get('name') or 'Se'}»: {e}")
+            for kk, dv in (("va", 0.0), ("vb", 0.0), ("vy", 1.0), ("vn", 0.0)):
+                ip[kk] = _algo_num(_pf(ip, kk, dv))
         if n["type"] == "mix":
             mp = n.setdefault("params", {})
             mp["modo"] = mp.get("modo") if mp.get("modo") in GRAPH_MIX_MODES else "fade"
@@ -1250,7 +1271,7 @@ def check_graph(graph):
             raise HTTPException(400, "Link verso un nodo inesistente")
         frm_node, to_node = ids[frm], ids[to]
         port = l.get("to_port", "x")
-        if port in ("in", "a", "b", "m"):
+        if port in ("in", "a", "b", "m", "si", "no"):
             if to_node["type"] not in GRAPH_MOD_TYPES | GRAPH_MEASURE_TYPES:
                 raise HTTPException(400, f"Il nodo {to_node['type']} non accetta input da disegno")
             if frm_node["type"] not in GRAPH_OUT_TYPES:
@@ -1259,13 +1280,17 @@ def check_graph(graph):
                 raise HTTPException(400, "Il nodo Combina accetta solo le porte 'a' e 'b'")
             if to_node["type"] == "mix" and port not in ("a", "b", "m"):
                 raise HTTPException(400, "Il nodo Mix accetta solo le porte 'a', 'b' e 'm'")
-            if to_node["type"] not in ("combine", "mix") and port != "in":
+            if to_node["type"] == "if" and port not in ("si", "no"):
+                raise HTTPException(400, "Il nodo Se accetta solo le porte 'si' e 'no'")
+            if to_node["type"] not in ("combine", "mix", "if") and port != "in":
                 raise HTTPException(400, f"Il nodo {to_node['type']} accetta solo la porta 'in'")
             continue
         if frm_node["type"] not in GRAPH_VALUE_TYPES:
             raise HTTPException(400, "Solo un nodo Valore, Tempo, Casuale, Input esterno, Larghezza, Matematica o Algoritmico può essere sorgente di un binding")
         if frm_node["type"] == "algo" and str(l.get("from_port")) not in ("1", "2"):
             raise HTTPException(400, "Un nodo Algoritmico si collega a una porta blu solo tramite le sue uscite 1 e 2")
+        if frm_node["type"] == "if" and str(l.get("from_port")) != "v":
+            raise HTTPException(400, "Un nodo Se si collega a una porta blu solo tramite la sua uscita numerica")
         if to_node["type"] == "repeat":
             if port not in GRAPH_REPEAT_BIND_PORTS:
                 raise HTTPException(400, f"Porta '{port}' non valida per Ripetizioni")
@@ -1273,7 +1298,7 @@ def check_graph(graph):
             if port not in GRAPH_BIND_PORTS and not (to_node["type"] == "algo" and port in GRAPH_ALGO_BIND_PORTS) and not (to_node["type"] == "text" and port in GRAPH_TEXT_BIND_PORTS):
                 raise HTTPException(400, f"Porta '{port}' non valida")
         elif to_node["type"] in GRAPH_DERIVED_TYPES:
-            if port not in GRAPH_MATH_BIND_PORTS:
+            if port not in _kf_ports(to_node["type"]):
                 raise HTTPException(400, f"Porta '{port}' non valida per {to_node['type']}")
         else:
             raise HTTPException(400, f"Il nodo {to_node['type']} non accetta binding")
@@ -2031,6 +2056,57 @@ def _math_arg(p, key, ctx, node_id):
     return max(-1e6, min(1e6, v)) if math.isfinite(v) else 0.0
 
 
+_IF_NODES = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.UAdd,
+             ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod, ast.Compare, ast.Eq, ast.NotEq,
+             ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Name, ast.Load, ast.Constant, ast.Call, ast.IfExp)
+_IF_NAMES = {"A", "B", "t", "k"}
+_IF_FUNCS = {"abs": abs, "min": min, "max": max, "round": round}
+_if_cache = {}
+
+
+def _if_compile(expr):
+    """Condizione del nodo Se → codice valutabile. Solo numeri, A, B, t, k, confronti, + − × ÷ %, and/or/not
+    e abs/min/max/round: nient'altro passa (niente attributi, niente potenze, niente altri nomi).
+    Sono accettati anche =, ≠, ≥, ≤ ed «e», «o», «non» al posto di ==, !=, >=, <=, and, or, not."""
+    if expr in _if_cache:
+        return _if_cache[expr]
+    src = expr.strip() or "False"
+    src = src.replace("≠", "!=").replace("≥", ">=").replace("≤", "<=").replace("<>", "!=")
+    src = re.sub(r"(?<![<>!=])=(?!=)", "==", src)
+    src = re.sub(r"\b(e)\b", "and", re.sub(r"\b(o)\b", "or", re.sub(r"\bnon\b", "not", src)))
+    try:
+        tree = ast.parse(src, mode="eval")
+    except SyntaxError:
+        raise ValueError(f"«{expr}» non è una condizione valida (es. A > B, t >= 3, A > 5 and B != 0)")
+    for node in ast.walk(tree):
+        if not isinstance(node, _IF_NODES):
+            raise ValueError(f"in «{expr}» non si può usare «{type(node).__name__}»")
+        if isinstance(node, ast.Name) and node.id not in _IF_NAMES and node.id not in _IF_FUNCS:
+            raise ValueError(f"«{node.id}» non è conosciuto: si possono usare A, B, t, k")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+            raise ValueError("si possono usare solo numeri")
+        if isinstance(node, ast.Call) and not (isinstance(node.func, ast.Name) and node.func.id in _IF_FUNCS
+                                              and not node.keywords):
+            raise ValueError("funzioni consentite: abs, min, max, round")
+    if len(_if_cache) > 500:
+        _if_cache.clear()
+    code = _if_cache[expr] = compile(tree, "<se>", "eval")
+    return code
+
+
+def _eval_if(node, k, ctx):
+    """Nodo Se: valuta la condizione al frame k; pubblica "<id>.c" (1 = vera) e "<id>.v" (valore scelto)."""
+    p, nid, tv = node.get("params") or {}, node["id"], ctx["time_values"]
+    names = {"A": _math_arg(p, "va", ctx, nid), "B": _math_arg(p, "vb", ctx, nid),
+             "t": (k + ctx.get("sub", 0)) / max(1, ctx["fps"]), "k": k, **_IF_FUNCS}
+    try:
+        ok = bool(eval(_if_compile(str(p.get("cond") or "")), {"__builtins__": {}}, names))
+    except Exception:                      # condizione non valida o divisione per zero: falsa
+        ok = False
+    tv[f"{nid}.c"] = 1 if ok else 0
+    tv[f"{nid}.v"] = _math_arg(p, "vy" if ok else "vn", ctx, nid)
+
+
 def _eval_math(node, ctx):
     p, nid = node.get("params") or {}, node["id"]
     a, b = _math_arg(p, "va", ctx, nid), _math_arg(p, "vb", ctx, nid)
@@ -2629,6 +2705,12 @@ def _eval_node_matrix(node_id, k, ctx):
                         px, py = xx + tx, yy + ty
                         if 0 <= px < width and 0 <= py < height:
                             matrix[py][px] = target if target is not None else v
+    elif t == "if":
+        chosen = get_in("if_si") if ctx["time_values"].get(f"{node_id}.c") else get_in("if_no")
+        if chosen:
+            src_mat = eval_node_matrix(chosen, k, ctx)
+            for y in range(height):
+                matrix[y][:] = src_mat[y]
     elif t == "combine":
         mat_a = eval_node_matrix(get_in("combine_a"), k, ctx)
         mat_b = eval_node_matrix(get_in("combine_b"), k, ctx)
@@ -2981,6 +3063,8 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
         for cid in calc_order:
             if calc_nodes[cid]["type"] == "algo":
                 values_out[f"{cid}.1"], values_out[f"{cid}.2"] = [], []
+            elif calc_nodes[cid]["type"] == "if":
+                values_out[f"{cid}.v"], values_out[f"{cid}.c"] = [], []
             else:
                 values_out[cid] = []
 
@@ -3048,6 +3132,11 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                         for port in ("1", "2"):
                             tv[f"{cid}.{port}"] = ctx["time_values"].get(f"{cid}.{port}", 0)
                         mats[cid] = ctx["algo_mat"].get(cid)
+                elif cn["type"] == "if":
+                    if _node_active_at(cn, pt):
+                        _eval_if(cn, pk, pctx)
+                    else:
+                        tv[f"{cid}.v"] = tv[f"{cid}.c"] = 0
                 elif not _node_active_at(cn, pt):
                     tv[cid] = 0
                 else:
@@ -3083,6 +3172,15 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                         values_out[f"{cid}.2"].append(time_values[f"{cid}.2"])
                 else:
                     time_values[f"{cid}.1"], time_values[f"{cid}.2"], ctx["algo_mat"][cid] = algo_saved[cid]
+                continue
+            if cn["type"] == "if":
+                if _node_active_at(cn, t_sec):
+                    _eval_if(cn, k, ctx)
+                else:
+                    time_values[f"{cid}.v"] = time_values[f"{cid}.c"] = 0
+                if values_out is not None and si == 0:
+                    values_out[f"{cid}.v"].append(time_values[f"{cid}.v"])
+                    values_out[f"{cid}.c"].append(time_values[f"{cid}.c"])
                 continue
             if not _node_active_at(cn, t_sec):
                 time_values[cid] = 0

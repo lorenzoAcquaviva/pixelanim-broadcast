@@ -958,5 +958,20 @@
   "Curva del tratto: clic per cambiarla": "Segment curve: click to change it",
   "Tutti i tratti della riga": "All segments in the row",
   "Aggiungi o togli un keyframe sul frame del cursore": "Add or remove a keyframe on the cursor's frame",
-  "Clic: vai al frame · trascina: sposta · doppio clic: elimina": "Click: go to frame · drag: move · double click: delete"
+  "Clic: vai al frame · trascina: sposta · doppio clic: elimina": "Click: go to frame · drag: move · double click: delete",
+  "Se (IF)": "If",
+  "Condizione": "Condition",
+  "Valore se vera": "Value if true",
+  "Valore se falsa": "Value if false",
+  "A, B, t (secondi), k (frame) · es. A > B, t >= 3, A > 5 and B != 0": "A, B, t (seconds), k (frame) · e.g. A > B, t >= 3, A > 5 and B != 0",
+  "✓ vera → sì": "✓ true → yes",
+  "✗ falsa → no": "✗ false → no",
+  "Grafica se la condizione è vera": "Graphics when the condition is true",
+  "Grafica se la condizione è falsa": "Graphics when the condition is false",
+  "Uscita numerica: valore se vera o se falsa · trascina sulle porte blu": "Number output: value if true or if false · drag onto blue ports",
+  "sì": "yes",
+  "grafica se vera": "graphics if true",
+  "grafica se falsa": "graphics if false",
+  "uscita numerica": "number output",
+  "Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).": "To connect a value, use the light green port of the If node (“number output” row)."
 }

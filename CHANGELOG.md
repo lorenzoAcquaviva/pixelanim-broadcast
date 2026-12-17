@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.15.0] - 2026-12-17
+
+- Nodi: nuovo nodo **Se (IF)**. Una condizione scritta nel nodo (con A, B, il tempo `t` e il frame `k`, per esempio `A > B` o `t >= 3`) sceglie quale grafica passa tra gli ingressi *sì* e *no*, e quale numero esce tra *Valore se vera* e *Valore se falsa*. A e B si collegano ad altri nodi o si animano con i keyframe.
+
 ## [0.14.0] - 2026-12-16
 
 - Nodi: **accelerazione e decelerazione** tra i keyframe. Nella timeline il tratto tra due ◆ mostra la sua curva e, cliccandolo, si sceglie tra *Lineare*, *Accelera*, *Rallenta* e *Dolce*, per il singolo tratto o per tutta la riga.

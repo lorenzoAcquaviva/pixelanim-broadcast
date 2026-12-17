@@ -366,6 +366,7 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 |---|---|
 | **Repeats** | Replicates the input on a grid, with starting colour and colour step. Copies also include the parts of the input beyond the display edge (for drawing nodes, Graph, Animation and Algorithmic; a modifier input arrives already cropped) |
 | **Combine** | Union, subtraction, intersection or XOR of two inputs (A and B) |
+| **If** | Chooses based on a condition written in the node. Its output (green port) carries the graphics connected to the **yes** input when the condition is true, or the one on **no** when it is false; its number output (light green port, *number output* row) gives *Value if true* or *Value if false*. See below |
 | **Colourize** | Changes colour |
 | **Move** | Continuous or bouncing movement, with speed and period per axis |
 | **Rotate** | Continuous or pendulum rotation around a centre |
@@ -401,6 +402,8 @@ Each node also has a **FROM/TO (seconds)** interval to limit its activity over t
 **Sequential movements.** Two **Time** nodes in *Once* mode: the first (period 2 s) on a Viewport's **Y**, the second (delay 2 s, period 3 s) on its **X**. The content rises for 2 seconds, holds vertically and then scrolls horizontally; the graph cycle lasts as long as the longest node (delay + period + «Then hold for»). For two moves in sequence on the **same axis** (for example enter from the left and leave to the right), add the two Time nodes with a **Math** node (A + B): the first goes from −20 to 8, the second, delayed, from 0 to 24.
 
 **Enter and stay.** A **Time** node in *Once* mode (period 2 s, min −20, max 8, **Then hold for** 28 s) on a Bitmap's **X** and a **Clock** node with **FROM** = 2 s: the image slides in from the left in 2 seconds and stops, then the clock appears; the cycle lasts 30 s.
+
+**Conditions (If node).** The condition uses **A** and **B** (blue ports: fixed value, connection or keyframes), **t** (seconds since the start of the cycle) and **k** (frame, from 0); you can write comparisons (`>`, `<`, `>=`, `<=`, `==` or `=`, `!=`), arithmetic (`+ - * / %`), `and`/`or`/`not` and `abs`, `min`, `max`, `round`. Examples: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Below the field you can see whether the condition is currently true. Connect an **External input** to A to show a different icon depending on the received value (a temperature, for instance); with `t >= 3` one drawing switches to another after 3 seconds.
 
 **Half the width.** Width → **Math** (A ÷ B, B = 2) → blue **X** port: centres an element relative to the measured text.
 
