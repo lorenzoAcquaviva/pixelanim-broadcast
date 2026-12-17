@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.17.0] - 2026-12-17
+
+- Nodi: **Annulla/Ripristina** anche nell'editor dei grafi (**Ctrl+Z**, **Ctrl+Y** o Ctrl+Maiusc+Z, fino a 100 passi): collegamenti e scollegamenti, nodi aggiunti, eliminati o spostati, parametri, keyframe e palette. Le modifiche ravvicinate, come la digitazione in un campo, contano come un solo passo.
+- Nodi: il **doppio clic sull'uscita** di un nodo ora scollega sempre tutti i collegamenti che partono da quella porta (anche le uscite numeriche) e non collega mai il nodo all'Uscita o a un altro nodo; un clic senza trascinare non crea collegamenti.
+- Editor pixel art: **Annulla/Ripristina** (Ctrl+Z / Ctrl+Y) non perde più la cronologia quando i nodi vengono ridisegnati (per esempio dopo aver collegato o aggiunto un nodo) e il frame aperto resta lo stesso; le scorciatoie funzionano anche con il mouse sopra l'editor senza doverci prima cliccare, e vengono ignorate a metà di un tratto.
+
 ## [0.16.0] - 2026-12-17
 
 - Nodi: nuovo nodo **Per (FOR)**. Ripete la grafica collegata all'ingresso per ogni valore di *i* da *Da* ad *A* con *Passo* (al massimo 64 giri) e sovrappone i disegni; l'uscita *i* si collega alle porte blu dei nodi da ripetere, per esempio per disegnare file di pixel, cerchi concentrici o griglie (con due Per annidati).

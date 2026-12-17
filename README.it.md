@@ -318,7 +318,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - Trascinando un nodo (o una selezione) vicino al bordo, la vista **scorre da sola**.
 - Su schermi larghi l'editor occupa tutta l'altezza della finestra, senza scorrere la pagina. La guida rapida (comandi e significato delle porte) si apre col pulsante **? Guida** nella barra in alto e si chiude con **×** o **Esc**.
 - **Selezione multipla**: Maiusc/Ctrl + clic sull'intestazione di un nodo lo aggiunge o lo toglie dalla selezione; Maiusc/Ctrl + trascinamento sullo sfondo disegna un rettangolo di selezione. Trascinando un nodo selezionato si sposta tutto il gruppo. Un clic sullo sfondo deseleziona.
-- **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo.
+- **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo, **Ctrl+Z** annulla l'ultima modifica e **Ctrl+Y** (o Ctrl+Maiusc+Z) la ripristina (fino a 100 passi, ricominciano da capo aprendo un altro grafo; sopra l'editor pixel art valgono per i pixel).
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
 - **⌖ Inquadra** mostra tutti i nodi.
 - Il pannello dell'**anteprima** a destra si allarga o si stringe trascinandone il bordo sinistro (doppio clic: larghezza normale); con **»** si riduce a una striscia per dare più spazio al grafo, con **«** si riapre.
@@ -332,7 +332,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 | Uscita → ingresso di un modificatore | arancione | Il modificatore lavora su quel nodo |
 | Nodo valore → **porta blu** di un parametro | blu tratteggiato | Il parametro segue il valore (campo in sola lettura, mostra il valore live) |
 
-Doppio clic su una porta per scollegarla. I collegamenti che creano **anelli** sono rifiutati.
+Doppio clic su una porta per scollegarla: su un ingresso toglie il suo collegamento, su un'uscita tutti quelli che partono da lì (il doppio clic non crea mai collegamenti). I collegamenti che creano **anelli** sono rifiutati.
 
 ### Nodi di disegno
 

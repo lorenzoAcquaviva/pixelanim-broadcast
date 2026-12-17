@@ -1168,15 +1168,46 @@ function defaultGraph(){
 }
 function setGraph(id,name,graph){
   graph.out=graph.out||{x:620,y:30};graph.links=graph.links||[];
-  ng={id,name,graph,dirty:false};ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
+  ng={id,name,graph,dirty:false};ngHistReset();ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
   ngTimeOrigin=performance.now(); ngCycleSec=0; ngPaused=false; ngK=0;
   tlMenuClose?.();
   ngPushRecent(id);
   $('ngName').value=name;$('ngDirty').textContent='';fillGraphSelect();renderNodes();applyKindUI();renderGraphPalette();schedulePreview();
 }
 function ngStatus(t){$('ngStatus').textContent=t}
-function ngChanged(){ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate';schedulePreview()}
-function ngDirtyOnly(){ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate'}   // solo aspetto: l'anteprima non cambia
+function ngChanged(){ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate';schedulePreview();ngHistTouch()}
+function ngDirtyOnly(){ng.dirty=true;$('ngDirty').textContent='● modifiche non salvate';ngHistTouch()}   // solo aspetto: l'anteprima non cambia
+/* Annulla/Ripristina del grafo (Ctrl+Z / Ctrl+Y): istantanee JSON dell'intero grafo.
+   Le modifiche ravvicinate (digitazione, trascinamenti) diventano un solo passo. */
+const NG_HIST_MAX=100, NG_HIST_MS=400;
+const ngHist={undo:[],redo:[],cur:null,timer:null,busy:false};
+function ngHistReset(){clearTimeout(ngHist.timer);ngHist.timer=null;ngHist.undo=[];ngHist.redo=[];ngHist.cur=ng.graph?JSON.stringify(ng.graph):null}
+function ngHistTouch(){if(ngHist.busy||!ng.graph)return;clearTimeout(ngHist.timer);ngHist.timer=setTimeout(ngHistCommit,NG_HIST_MS)}
+function ngHistCommit(){
+  clearTimeout(ngHist.timer);ngHist.timer=null;if(!ng.graph)return;
+  const now=JSON.stringify(ng.graph);if(now===ngHist.cur)return;
+  if(ngHist.cur!==null){ngHist.undo.push(ngHist.cur);if(ngHist.undo.length>NG_HIST_MAX)ngHist.undo.shift()}
+  ngHist.redo=[];ngHist.cur=now;
+}
+function ngHistApply(json){
+  // Riusa gli oggetti dei nodi con lo stesso id: così l'editor pixel art conserva lucchetto e cronologia propria.
+  const g=JSON.parse(json),old=new Map(ng.graph.nodes.map(n=>[n.id,n]));
+  g.nodes=g.nodes.map(n=>{const o=old.get(n.id);if(!o)return n;Object.keys(o).forEach(k=>delete o[k]);return Object.assign(o,n)});
+  Object.keys(ng.graph).forEach(k=>delete ng.graph[k]);Object.assign(ng.graph,g);
+  ngSel=new Set([...ngSel].filter(id=>id==='out'||ng.graph.nodes.some(n=>n.id===id)));
+  ngHist.busy=true;
+  try{renderNodes();renderGraphPalette();ngChanged()}finally{ngHist.busy=false}
+}
+function ngUndo(){
+  ngHistCommit();if(!ngHist.undo.length){ngStatus('Niente da annullare.');return}
+  ngHist.redo.push(ngHist.cur);ngHist.cur=ngHist.undo.pop();ngHistApply(ngHist.cur);
+  ngStatus(`Annullato · ${ngHist.undo.length} passi indietro disponibili`);
+}
+function ngRedo(){
+  ngHistCommit();if(!ngHist.redo.length){ngStatus('Niente da ripristinare.');return}
+  ngHist.undo.push(ngHist.cur);ngHist.cur=ngHist.redo.pop();ngHistApply(ngHist.cur);
+  ngStatus(`Ripristinato · ${ngHist.redo.length} passi avanti disponibili`);
+}
 function subgraphOptions(n){
   const cur=Number(n.params.graph_id)||0;
   const list=graphs.filter(g=>g.id!==ng.id).map(g=>[g.id,g.name]);
@@ -1368,6 +1399,8 @@ function colorPicker(n,field){
   return wrap;
 }
 const bmUnlockedNodes=new WeakSet();   // bitmap sbloccate (default: tutte bloccate); lo stato non viene salvato nel grafo
+// Cronologia annulla/ripristina e frame attivo per nodo: sopravvivono al ridisegno dei nodi (collegamenti, nodi aggiunti…)
+const bmHistory=new WeakMap();
 function createBitmapEditor(n){
   const p=n.params;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||a));
@@ -1385,9 +1418,11 @@ function createBitmapEditor(n){
   p.frames=p.frames.map(f=>String(f||'').toUpperCase().replace(/[^0-9A-F]/g,'').padEnd(p.w*p.h,'0').slice(0,p.w*p.h));
   if(!p.frames.length)p.frames=[blank()];
   p.frame_durations=Array.isArray(p.frame_durations)?p.frame_durations.slice(0,p.frames.length):[]; while(p.frame_durations.length<p.frames.length)p.frame_durations.push(100);
-  let active=0, tool='pen', onion=true, drawing=false, start=null, preview=null, strokeValue=1;
+  if(!bmHistory.has(n))bmHistory.set(n,{undo:[],redo:[],active:0});
+  const hist=bmHistory.get(n);
+  let active=Math.max(0,Math.min(hist.active||0,p.frames.length-1)), tool='pen', onion=true, drawing=false, start=null, preview=null, strokeValue=1;
   let zoom=1, ox=0, oy=0, spaceDown=false, panning=null, locked=!bmUnlockedNodes.has(n), rowsSync=[], editSnap=null, remapBusy=false;
-  const undoStack=[]; const redoStack=[]; const maxUndo=50; let strokeSnapshot=null; let focusMode=false;
+  const undoStack=hist.undo; const redoStack=hist.redo; const maxUndo=50; let strokeSnapshot=null; let focusMode=false;
   const root=document.createElement('div');root.className='bm-editor';
   const top=document.createElement('div');top.className='bm-toolbar';
   const dims=document.createElement('div');dims.className='bm-dimensions';
@@ -1458,16 +1493,22 @@ function createBitmapEditor(n){
   function pushUndo(snap=snapshot()){undoStack.push(snap);if(undoStack.length>maxUndo)undoStack.shift();redoStack.length=0;refreshUndo();}
   function restoreSnapshot(s){p.w=s.w;p.h=s.h;layoutCanvas();p.frames=s.frames.slice();p.frame_durations=(s.frame_durations||p.frames.map(()=>100)).slice();if(s.palette)p.palette=s.palette.slice();else delete p.palette;refreshColorBar();active=Math.max(0,Math.min(s.active,p.frames.length-1));wIn.value=p.w;hIn.value=p.h;canvas.style.aspectRatio=`${p.w}/${p.h}`;renderFrames();draw();ngChanged();}
   function refreshUndo(){undoBtn.disabled=!undoStack.length;redoBtn.disabled=!redoStack.length;undoBtn.title=undoStack.length?`Annulla (Ctrl+Z) · ${undoStack.length} disponibili`:'Nessuna modifica da annullare';redoBtn.title=redoStack.length?`Ripristina (Ctrl+Y) · ${redoStack.length} disponibili`:'Nessuna modifica da ripristinare';}
-  function undo(){if(locked||!undoStack.length)return;redoStack.push(snapshot());restoreSnapshot(undoStack.pop());refreshUndo();}
-  function redo(){if(locked||!redoStack.length)return;undoStack.push(snapshot());restoreSnapshot(redoStack.pop());refreshUndo();}
+  function settlePending(){if(editSnap){pushUndo(editSnap);editSnap=null}}   // modifica colore in corso: diventa un passo annullabile
+  function undo(){if(locked||drawing)return;settlePending();if(!undoStack.length)return;redoStack.push(snapshot());restoreSnapshot(undoStack.pop());refreshUndo();}
+  function redo(){if(locked||drawing||!redoStack.length)return;undoStack.push(snapshot());restoreSnapshot(redoStack.pop());refreshUndo();}
   undoBtn.onclick=undo;redoBtn.onclick=redo;
   let focusPlaceholder=null;
   function setFocusMode(on){if(on===focusMode)return;focusMode=on;if(on){focusPlaceholder=document.createComment('bitmap-editor-position');root.parentNode?.insertBefore(focusPlaceholder,root);document.body.appendChild(root);}else{root.classList.remove('bm-focus-mode');if(focusPlaceholder?.parentNode)focusPlaceholder.parentNode.insertBefore(root,focusPlaceholder);focusPlaceholder?.remove();focusPlaceholder=null;}root.classList.toggle('bm-focus-mode',focusMode);if(focusMode)root.focus({preventScroll:true});layoutCanvas();requestAnimationFrame(()=>{layoutCanvas();draw()});focusBtn.textContent=focusMode?'⤢':'⛶';focusBtn.title=focusMode?'Esci dall’editor a schermo intero':'Apri editor animazione a schermo intero';}
   const docKey=e=>{
     if(!root.isConnected){document.removeEventListener('keydown',docKey);return}
-    if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('.bm-import-modal'))return;
+    if(e.defaultPrevented||e.altKey||document.querySelector('.bm-import-modal'))return;
     const t=e.target;
     if(t instanceof HTMLInputElement||t instanceof HTMLTextAreaElement||t instanceof HTMLSelectElement||(t instanceof Element&&root.contains(t)))return; // dentro l’editor gestisce già il suo listener
+    if(e.ctrlKey||e.metaKey){   // Ctrl+Z / Ctrl+Y anche senza fuoco, con il mouse sopra l’editor (o a schermo intero)
+      const k=e.key.toLowerCase();if(k!=='z'&&k!=='y')return;
+      if(!focusMode&&!root.matches(':hover'))return;
+      e.preventDefault();e.stopPropagation();if(k==='y'||e.shiftKey)redo();else undo();return;
+    }
     if(e.key==='Escape'&&focusMode){e.preventDefault();setFocusMode(false);return}
     if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
     if(!focusMode&&!root.matches(':hover'))return; // nel nodo compatto: solo con il mouse sopra l’editor
@@ -1601,7 +1642,7 @@ function createBitmapEditor(n){
   canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',()=>{if(drawing||panning)finish()});
   function keepFocus(){if(!root.contains(document.activeElement))root.focus({preventScroll:true})}
   function goFrame(d){const n=Math.max(0,Math.min(p.frames.length-1,active+d));if(n===active)return;active=n;renderFrames();draw();keepFocus()}
-  function renderFrames(){framesBar.replaceChildren();inInput.max=outInput.max=p.frames.length;inInput.value=Math.min(Number(inInput.value)||1,p.frames.length);outInput.value=Math.min(Number(outInput.value)||p.frames.length,p.frames.length);
+  function renderFrames(){hist.active=active;framesBar.replaceChildren();inInput.max=outInput.max=p.frames.length;inInput.value=Math.min(Number(inInput.value)||1,p.frames.length);outInput.value=Math.min(Number(outInput.value)||p.frames.length,p.frames.length);
     const nav=document.createElement('div');nav.className='bm-frame-nav';
     const prev=document.createElement('button');prev.type='button';prev.textContent='◀';prev.className='bm-nav-arrow';prev.title='Frame precedente (←)';prev.disabled=active===0;prev.onclick=()=>goFrame(-1);nav.appendChild(prev);
     const count=document.createElement('small');count.className='bm-frame-count';count.textContent=`${active+1} / ${p.frames.length}`;nav.appendChild(count);
@@ -1799,20 +1840,24 @@ function buildNode(n){
   else if(n.type==='width'){ port.className='port o width-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='math'){ port.className='port o math-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='external'){ port.className='port o external-out'; port.title='Valore globale · trascina sulle porte blu'; }
-  else{ port.className='port o'; port.title='Trascina sull\'Uscita o su una porta'; port.ondblclick=()=>toggleLink(n.id); }
+  else{ port.className='port o'; port.title='Trascina sull\'Uscita o su una porta'; }
+  port.title+=' · doppio clic: scollega';
   port.onpointerdown=e=>startLink(e,n.id);
+  port.ondblclick=e=>{e.stopPropagation();unlinkOutput(n.id)};
   el.appendChild(port);
   if(n.type==='if'||n.type==='for'){   // uscita numerica, sotto quella grafica
     const vp=n.type==='if'?'v':'i';
     const op=document.createElement('div');op.className='port o algo-value-out if-value-out';op.dataset.port=vp;
     op.title=n.type==='if'?'Uscita numerica: valore se vera o se falsa · trascina sulle porte blu':'Uscita i: il valore del giro in corso · trascinala sulle porte blu dei nodi da ripetere';op.style.top='34px';
-    op.onpointerdown=e=>startLink(e,n.id,vp);el.appendChild(op);
+    op.title+=' · doppio clic: scollega';
+    op.onpointerdown=e=>startLink(e,n.id,vp);op.ondblclick=e=>{e.stopPropagation();unlinkOutput(n.id,vp)};el.appendChild(op);
   }
   if(n.type==='algo'){
     ['1','2'].forEach((outPort,idx)=>{
       const op=document.createElement('div');op.className='port o algo-value-out';op.dataset.port=outPort;
       op.title=`Uscita numerica out${outPort}`;op.style.top=(34+idx*22)+'px';op.style.background='#e879f9';
-      op.onpointerdown=e=>startLink(e,n.id,outPort);
+      op.title+=' · doppio clic: scollega';
+      op.onpointerdown=e=>startLink(e,n.id,outPort);op.ondblclick=e=>{e.stopPropagation();unlinkOutput(n.id,outPort)};
       const tag=document.createElement('span');tag.className='algo-port-label';tag.textContent=outPort;op.appendChild(tag);el.appendChild(op);
     });
   }
@@ -2043,7 +2088,7 @@ function buildOut(){
     const s=document.createElement('span');s.textContent=`${i+1}. ${nodeSummary(n)}`;s.dataset.nid=n.id;s.dataset.idx=i+1;s.dataset.noTranslate='1';
     const up=document.createElement('button');up.type='button';up.textContent='↑';up.onclick=()=>moveLayer(l,-1);
     const dn=document.createElement('button');dn.type='button';dn.textContent='↓';dn.onclick=()=>moveLayer(l,1);
-    const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Scollega';x.onclick=()=>toggleLink(l.from);
+    const x=document.createElement('button');x.type='button';x.textContent='✕';x.title='Scollega';x.onclick=()=>{ng.graph.links=ng.graph.links.filter(k=>k!==l);relinked()};
     r.append(s,up,dn,x);bd.appendChild(r);
   });
   el.append(hd,port,bd);dragNode(hd,o,el);
@@ -2242,8 +2287,14 @@ function linkMakesCycle(fromId,toId,fromPort=null){
   }
   return false;
 }
+let ngLastPortDown={key:'',t:0};
 function startLink(e,fromId,fromPort=null){
   e.preventDefault();e.stopPropagation();
+  if(e.button!==0)return;
+  // Secondo clic di un doppio clic sulla stessa porta: serve solo a scollegare, non avvia un collegamento
+  const key=fromId+'|'+(fromPort||''),now=performance.now(),second=ngLastPortDown.key===key&&now-ngLastPortDown.t<500;
+  ngLastPortDown={key,t:now};if(second)return;
+  const sx=e.clientX,sy=e.clientY;
   const fromEl=document.querySelector(`#ngInner .node[data-id="${fromId}"]`);
   bringToFront(fromEl);
   const inner=$('ngInner');
@@ -2259,6 +2310,7 @@ function startLink(e,fromId,fromPort=null){
     document.removeEventListener('pointermove',move);
     document.removeEventListener('pointerup',up);
     tmp.remove();
+    if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<6)return;   // clic senza trascinare: nessun collegamento
     const hit=document.elementFromPoint(ev.clientX,ev.clientY);
     if(!hit||!hit.closest)return;
     const src=ng.graph.nodes.find(x=>x.id===fromId);
@@ -2305,10 +2357,11 @@ function removeBind(toId,port){
   if(ng.graph.links.length!==before) relinked();
 }
 function relinked(){renderNodes();ngChanged()}
-function toggleLink(id){
-  const i=ng.graph.links.findIndex(l=>l.from===id&&l.to==='out');
-  if(i>=0)ng.graph.links.splice(i,1);else ng.graph.links.push({from:id,to:'out'});
-  relinked();
+// Doppio clic su un'uscita: toglie tutti i collegamenti che partono da quella porta (non ne crea mai)
+function unlinkOutput(id,fromPort=null){
+  const before=ng.graph.links.length;
+  ng.graph.links=ng.graph.links.filter(l=>!(l.from===id&&(l.from_port||null)===(fromPort||null)));
+  if(ng.graph.links.length!==before) relinked();
 }
 function moveLayer(link,d){
   const L=ng.graph.links,i=L.indexOf(link),outs=L.map((l,k)=>l.to==='out'?k:-1).filter(k=>k>=0);
@@ -3898,6 +3951,10 @@ document.addEventListener('keydown',e=>{
   if(mod&&key==='s'){ e.preventDefault(); saveGraph(); return; }        // Ctrl+S salva anche mentre si scrive in un campo
   const tg=e.target;
   if(tg instanceof Element && (tg.closest('input,textarea,select,[contenteditable="true"],.bm-editor,.ng-pick-pop')))return;
+  if(mod&&(key==='z'||key==='y')){
+    if(document.querySelector('.bm-editor:hover'))return;   // sopra l'editor pixel art vale il suo annulla
+    e.preventDefault(); if(key==='y'||e.shiftKey)ngRedo(); else ngUndo(); return;
+  }
   if(mod&&key==='a'){ e.preventDefault(); setSelection([...ng.graph.nodes.map(n=>n.id),'out']); }
   else if(mod&&key==='d'&&ngSel.size){ e.preventDefault(); duplicateSelected(); }
   else if((e.key==='Delete'||e.key==='Backspace')&&ngSel.size){ e.preventDefault(); deleteSelected(); }

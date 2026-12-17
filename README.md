@@ -302,7 +302,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - When you drag a node (or a selection) near the edge, the view **scrolls automatically**.
 - On wide screens the editor fills the whole window height, with no page scrolling. The quick help (controls and port meanings) opens with the **? Help** button in the top bar and closes with **×** or **Esc**.
 - **Multiple selection**: Shift/Ctrl + click on a node header adds it to or removes it from the selection; Shift/Ctrl + drag on the background draws a selection rectangle. Dragging a selected node moves the whole group. Clicking the background clears the selection.
-- **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph.
+- **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph, **Ctrl+Z** undoes the last change and **Ctrl+Y** (or Ctrl+Shift+Z) redoes it (up to 100 steps, reset when another graph is opened; over the pixel art editor they apply to the pixels).
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
 - **⌖ Frame all** displays all nodes.
 - The **preview** panel on the right can be widened or narrowed by dragging its left edge (double-click: default width); **»** collapses it to a thin strip to give the graph more room, **«** opens it again.
@@ -316,7 +316,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 | Output → modifier input | orange | The modifier operates on that node |
 | Value node → a parameter's **blue port** | dashed blue | The parameter follows the value (read-only field showing the live value) |
 
-Double-click a port to disconnect it. Connections that create **loops** are rejected.
+Double-click a port to disconnect it: on an input it removes its connection, on an output every connection starting there (a double-click never creates connections). Connections that create **loops** are rejected.
 
 ### Drawing nodes
 

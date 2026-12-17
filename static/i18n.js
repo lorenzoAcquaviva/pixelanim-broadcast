@@ -38,6 +38,8 @@
     [/^(\d+) colori scelti tra quelli degli elementi\.$/u, {en:'$1 colors picked from those of the elements.'}],
     [/^(\d+) caselle su 15 in uso\. Gli elementi si agganciano al colore più vicino\.$/u, {en:'$1 of 15 slots in use. Elements snap to the nearest color.'}],
     [/^(\d+) disponibili$/u, {en:'$1 available'}],
+    [/^(\d+) passi indietro disponibili$/u, {en:'$1 steps back available'}],
+    [/^(\d+) passi avanti disponibili$/u, {en:'$1 steps forward available'}],
     [/^Colore (\d+)$/u, {en:'Color $1'}],
     [/^Uscita numerica out(\d+)$/u, {en:'Numeric output out$1'}],
     [/^Ingresso (\S+)$/u, {en:'Input $1'}],

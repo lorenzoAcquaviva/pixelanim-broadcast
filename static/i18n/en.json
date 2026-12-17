@@ -414,7 +414,7 @@
   "Grafi": "Graphs",
   "Nessun grafo trovato.": "No graphs found.",
   "Eliminare {n} nodi selezionati?": "Delete {n} selected nodes?",
-  "Maiusc/Ctrl + clic o trascinamento sullo sfondo per selezionare; Canc elimina, Ctrl+D duplica, Esc deseleziona": "Shift/Ctrl + click, or drag on the background, to select; Del deletes, Ctrl+D duplicates, Esc clears the selection",
+  "Maiusc/Ctrl + clic o trascinamento sullo sfondo per selezionare; Canc elimina, Ctrl+D duplica, Ctrl+Z annulla, Esc deseleziona": "Shift/Ctrl + click, or drag on the background, to select; Del deletes, Ctrl+D duplicates, Ctrl+Z undoes, Esc clears the selection",
   "Una volta (poi resta fermo)": "Once (then holds)",
   "Ritardo (s, solo «Una volta»)": "Delay (s, «Once» only)",
   "Più in alto = più priorità": "Higher = higher priority",
@@ -983,5 +983,10 @@
   "Uscita i: il valore del giro in corso · trascinala sulle porte blu dei nodi da ripetere": "Output i: the value of the current pass · drag it onto the blue ports of the nodes to repeat",
   "Grafica da ridisegnare a ogni giro (collega la i ai suoi parametri)": "Graphics redrawn on every pass (bind i to its parameters)",
   "La i del nodo Per non può pilotare i suoi Da, A e Passo.": "The i of a For node cannot drive its own From, To and Step.",
-  "Per collegare la i usa la porta verde chiaro del nodo Per (riga «i = giro in corso»).": "To bind i, use the light green port of the For node (row «i = current pass»)."
+  "Per collegare la i usa la porta verde chiaro del nodo Per (riga «i = giro in corso»).": "To bind i, use the light green port of the For node (row «i = current pass»).",
+  "doppio clic: scollega": "double-click: disconnect",
+  "Annullato": "Undone",
+  "Ripristinato": "Redone",
+  "Niente da annullare.": "Nothing to undo.",
+  "Niente da ripristinare.": "Nothing to redo."
 }
