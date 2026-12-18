@@ -736,8 +736,9 @@ const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
 const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
 const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix','if','for'];
-const NG_VALUE_TYPES=['value','time','random','width','math','algo','external','progress','if','for'];
-const NG_CALC_TYPES=['width','math','algo','if','for'];   // valori calcolati dal backend, non in JS
+const NG_VALUE_TYPES=['value','time','random','width','math','fmt','algo','external','ha','progress','if','for'];
+const NG_EXTERNAL_TYPES=['external','ha'];   // valori che arrivano dal server (Input esterno, Home Assistant)
+const NG_CALC_TYPES=['width','math','fmt','algo','if','for'];   // valori calcolati dal backend, non in JS
 const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
   line:{title:'Linea',num:[['x','X1',-256,256],['y','Y1',-256,256],['x2','X2',-256,256],['y2','Y2',-256,256],['th','Spessore',1,16]],bind:['x','y','x2','y2'],rep:true,color:true,def:{x:0,y:0,x2:7,y2:7,th:1,color:1,nx:1,ny:1,dx:4,dy:4}},
@@ -752,11 +753,13 @@ const NG_TYPES={
   value:{title:'Valore',num:[['v','Valore',-1000000,1000000]],float:true,def:{v:0}},
   time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600],['hold','Poi fermo per (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0,hold:0}},
   random:{title:'Casuale',num:[['min','Min',-256,256],['max','Max',-256,256],['step','Cambia ogni N frame',1,256],['quantize','Passo',0,256],['seed','Seed',0,99999]],def:{min:0,max:7,step:1,quantize:1,seed:1}},  
+  ha:{title:'Home Assistant',sel:[['cred','Connessione',credentialOptions]],txt:[['entity','Entità',100],['attr','Attributo (facoltativo)',60],['map','Testo → numero (facoltativo)',300]],num:[['default','Valore predefinito',-1000000,1000000],['interval','Aggiorna ogni (s)',10,3600]],readout:true,unit:'',def:{cred:0,entity:'',attr:'',map:'',default:0,interval:60}},
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
   animation:{title:'Animazione',sel:[['anim_id','Animazione PixelAnim',animationOptions],['modo','Colori',[['color','Colori della palette'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256],['hold','Rallenta ×',1,60]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{anim_id:0,anim_name:'',modo:'color',hold:1,x:0,y:0,color:1}},
   subgraph:{title:'Grafo',sel:[['graph_id','Grafo salvato',subgraphOptions],['size','Dimensione del grafo',[['8x8','8×8'],['16x8','16×8'],['32x8','32×8'],['8x16','8×16'],['16x16','16×16'],['32x16','32×16']]],['modo','Colori',[['color','Colori del grafo'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{graph_id:0,graph_name:'',size:'8x8',modo:'color',x:0,y:0,color:1}},
   viewport:{title:'Viewport',num:[['x','X',-256,256],['y','Y',-256,256],['cw','Tela largh. (0 = auto)',0,512],['ch','Tela alt. (0 = auto)',0,256]],chk:[['free','Libero (anche X/Y negativi, fuori dai bordi)']],bind:['x','y'],ins:['in'],def:{x:0,y:0,cw:0,ch:0,free:true}},
   width:{title:'Larghezza',sel:[['misura','Misura',[['ink','Pixel accesi'],['box','Ingombro']]]],num:[['offset','Offset (px)',-256,256]],ins:['in'],readout:true,unit:'px',def:{misura:'ink',offset:0}},
+  fmt:{title:'Formato (printf)',txt:[['fmt','Formato',120]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000],['vc','C',-1000000,1000000]],bind:['va','vb','vc'],float:true,readout:true,unit:'',def:{fmt:'%d:%02d',va:0,vb:0,vc:0}},
   math:{title:'Matematica',sel:[['op','Operazione',[['add','A + B'],['sub','A − B'],['mul','A × B'],['div','A ÷ B']]]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000]],bind:['va','vb'],float:true,readout:true,unit:'',def:{op:'add',va:0,vb:1}},
   repeat:{title:'Ripetizioni',sel:[['color_mode','Colore',[['override','Cambia colore'],['original','Mantieni colore']]]],num:[['x','X',-256,256],['y','Y',-256,256],['nx','N.x',1,32],['ny','N.y',1,32],['dx','Δx',-256,256],['dy','Δy',-256,256],['color_start','Colore iniz.',0,15],['color_step','Passo colore',-15,15]],bind:['x','y','dx','dy','nx','ny'],ins:['in'],def:{x:0,y:0,nx:3,ny:3,dx:8,dy:8,color_mode:'override',color_start:1,color_step:1}},
   // Se: grafica dall'ingresso «sì» o «no», e un numero (uscita verde chiaro) dal valore se vera o se falsa.
@@ -837,9 +840,9 @@ let ngPaused=false, ngFpsCur=8;   // riproduzione ferma sul cursore; FPS con cui
 let ngExternalPoll=null, ngExternalRevision=-1, ngExternalSignature=null, ngExternalSpecs=[], ngExternalPollBusy=false;
 let ngVals={};
 function valueAt(id){const a=ngVals[id];return a&&a.length?a[ngK%a.length]:undefined}
-function fmtVal(v){return Number.isInteger(v)?String(v):String(Math.round(v*100)/100)}
+function fmtVal(v){if(typeof v==='string')return v===''?'«»':v.length>28?v.slice(0,27)+'…':v;return Number.isInteger(v)?String(v):String(Math.round(v*100)/100)}
 function readoutText(id,unit){const v=valueAt(id);return (v===undefined?'—':fmtVal(v))+(unit?' '+unit:'')}
-function bindShown(v,isFloat){return isFloat?v:Math.floor(v+0.5)}
+function bindShown(v,isFloat){return typeof v==='string'?v:isFloat?v:Math.floor(v+0.5)}
 let ngZTop=10;
 let ngSel=new Set();                 // nodi selezionati nell'editor ('out' = nodo Uscita)
 
@@ -1009,7 +1012,7 @@ function updateBindInputs(t){
     if(valueNodes[id].type==='algo'){values[id+'.1']=valueAt(id+'.1');values[id+'.2']=valueAt(id+'.2')}
     else if(valueNodes[id].type==='if')values[id+'.v']=valueAt(id+'.v');
     else if(valueNodes[id].type==='for')values[id+'.i']=valueAt(id+'.i');
-    else values[id]=(NG_CALC_TYPES.includes(valueNodes[id].type)||valueNodes[id].type==='external')?valueAt(id):evalValueJS(valueNodes[id], t, fps, w, h);
+    else values[id]=(NG_CALC_TYPES.includes(valueNodes[id].type)||NG_EXTERNAL_TYPES.includes(valueNodes[id].type))?valueAt(id):evalValueJS(valueNodes[id], t, fps, w, h);
   }
   document.querySelectorAll('#ngInner input[data-bind]').forEach(inp=>{
     const vid=inp.dataset.bind;
@@ -1208,6 +1211,65 @@ function ngRedo(){
   ngHist.undo.push(ngHist.cur);ngHist.cur=ngHist.redo.pop();ngHistApply(ngHist.cur);
   ngStatus(`Ripristinato · ${ngHist.redo.length} passi avanti disponibili`);
 }
+/* Home Assistant: connessioni (dalle Credenziali), suggerimenti delle entità e stato dell'ultima lettura */
+let credentials=[], credTypes={}, ngHaStatus={};
+async function loadCredentials(){
+  try{const d=await api('/api/credentials');credentials=d.credentials||[];credTypes=d.types||{}}
+  catch(e){credentials=[]}
+  return credentials;
+}
+function credentialOptions(n){
+  const cur=Number(n.params.cred)||0;
+  const list=credentials.filter(c=>c.type==='homeassistant').map(c=>[c.id,c.name]);
+  const opts=[[0,'— scegli una connessione —'],...list];
+  if(cur>0&&!list.some(([id])=>id===cur))opts.push([cur,'#'+cur+' (non trovata)']);
+  return opts;
+}
+const haEntCache={};
+function haEntities(credId){
+  credId=Number(credId)||0;if(!credId)return Promise.resolve([]);
+  const c=haEntCache[credId];
+  if(c&&Date.now()-c.t<60000)return c.p;
+  const p=api(`/api/credentials/${credId}/ha/entities`).then(d=>d.entities||[]).catch(e=>{delete haEntCache[credId];ngStatus('Home Assistant: '+e.message);return []});
+  haEntCache[credId]={t:Date.now(),p};return p;
+}
+function haFieldSetup(n,k,i,f){
+  i.spellcheck=false;i.autocomplete='off';i.autocapitalize='off';i.dataset.noTranslate='1';
+  if(k==='entity'||k==='attr'){
+    const dl=document.createElement('datalist');dl.id=`ngHa-${k}-${n.id}`;i.setAttribute('list',dl.id);f.appendChild(dl);
+    i.placeholder=k==='entity'?'sensor.temperatura_esterna':'vuoto = stato dell’entità';
+    i.addEventListener('focus',async()=>{
+      const list=await haEntities(n.params.cred);dl.replaceChildren();
+      if(k==='entity')list.forEach(e=>{const o=document.createElement('option');o.value=e.entity_id;o.label=[e.name,(e.state+' '+e.unit).trim()].filter(Boolean).join(' · ');dl.appendChild(o)});
+      else (list.find(e=>e.entity_id===n.params.entity)?.attrs||[]).forEach(a=>{const o=document.createElement('option');o.value=a;dl.appendChild(o)});
+    });
+  }else if(k==='map'){
+    i.placeholder='sunny=1, cloudy=2, rainy=3';
+    const h=document.createElement('div');h.className='ha-help';
+    h.textContent='Per gli stati di testo (per esempio il meteo): stato=numero, separati da virgole, decimali con il punto. on/off diventano già 1/0.';
+    f.appendChild(h);
+  }
+}
+function refreshHaState(id){
+  const el=document.querySelector(`#ngInner .ha-state[data-ha="${id}"]`);if(!el)return;
+  const en=(window.getAppLanguage?.()||'it')==='en',L=(it,e)=>en?e:it,st=ngHaStatus[id]||{};
+  el.dataset.noTranslate='1';el.classList.toggle('err',!!st.error);el.classList.toggle('on',!st.error&&!!st.state);
+  if(st.error)el.textContent='⚠ '+st.error;
+  else if(st.state){
+    const tm=st.ok_at?new Date(st.ok_at*1000).toLocaleTimeString(en?'en-GB':'it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+    const num=Number(st.value),conv=st.value!=null&&Number.isFinite(num)&&parseFloat(st.state)!==num;   // stato di testo convertito
+    el.textContent=`${L('Letto','Read')}: ${st.state}`+(conv?` → ${Math.round(num*1000)/1000}`:'')+(tm?` · ${tm}`:'');
+  }else el.textContent=L('In attesa della prima lettura…','Waiting for the first reading…');
+}
+function haStatusUpdate(byKey){        // da GET /api/inputs: stato per chiave → stato per nodo
+  let changed=false;
+  Object.entries(ngHaStatus).forEach(([id,st])=>{
+    const rec=st.key&&byKey[st.key];if(!rec)return;
+    if(rec.error!==st.error||rec.state!==st.state||rec.ok_at!==st.ok_at||rec.value!==st.value){Object.assign(st,rec);changed=true;refreshHaState(id)}
+  });
+  return changed;
+}
+window.addEventListener('pixelanim:languagechange',()=>Object.keys(ngHaStatus).forEach(refreshHaState));
 function subgraphOptions(n){
   const cur=Number(n.params.graph_id)||0;
   const list=graphs.filter(g=>g.id!==ng.id).map(g=>[g.id,g.name]);
@@ -1292,9 +1354,11 @@ function nodeSummaryBase(n){
   if (n.type === 'algo')      return `${L('Algoritmico','Algorithmic')} ${p.w ?? 8}×${p.h ?? 8}, ${p.frames ?? 32} fr` + rng;
   if (n.type === 'if')        return `${L('Se','If')} ${p.cond || '—'}` + rng;
   if (n.type === 'for')       return `${L('Per','For')} i = ${p.inizio ?? 0} → ${p.fine ?? 7}${Number(p.passo ?? 1) !== 1 ? ` ${L('passo','step')} ${p.passo}` : ''}` + rng;
+  if (n.type === 'fmt')       return `${L('Formato','Format')} «${p.fmt ?? ''}»` + rng;
   if (n.type === 'math')      return `${L('Matematica','Math')} (A ${({add:'+',sub:'−',mul:'×',div:'÷'})[p.op] || '+'} B)` + rng;
   if (n.type === 'width')     return `${L('Larghezza','Width')} (${p.misura === 'box' ? L('ingombro','bounding box') : L('pixel accesi','lit pixels')})` + rng;
   if (n.type === 'external')  return `Input: ${p.key || '—'} (default ${p.default ?? 0})` + rng;
+  if (n.type === 'ha')        return `HA: ${p.entity || '—'}${p.attr ? ' · ' + p.attr : ''}` + rng;
   if (n.type === 'repeat')    return `${L('Ripetizioni','Repeat')} ${p.nx || 3}×${p.ny || 3}` + rng;
   if (n.type === 'combine')   return `${L('Combina','Combine')} (${(en ? {unione:'union',sottrai:'subtract',intersezione:'intersection',xor:'xor'} : {unione:'unione',sottrai:'sottrai',intersezione:'intersezione',xor:'xor'})[p.modo || 'sottrai'] || p.modo})` + rng;
   if (n.type === 'tr_from')   return L('Da: frame uscente','From: outgoing frame') + rng;
@@ -1793,8 +1857,10 @@ function buildNode(n){
   else if(n.type==='value') cls += ' value';
   else if(n.type==='width') cls += ' width';
   else if(n.type==='math') cls += ' math';
+  else if(n.type==='fmt') cls += ' fmt';
   else if(n.type==='if') cls += ' if';
   else if(n.type==='external') cls += ' external';
+  else if(n.type==='ha') cls += ' ha';
   else if(n.type==='algo') cls += ' algo';
   else if(n.type==='progress') cls += ' time';
   else if(n.type==='tr_from'||n.type==='tr_to') cls += ' ' + n.type;
@@ -1829,7 +1895,7 @@ function buildNode(n){
   actions.append(tg, ren, dup, del); hd.append(ttl);
   if(t.readout){
     const hv=document.createElement('span');hv.className='hdval';hv.dataset.wid=n.id;hv.dataset.unit=t.unit||'';
-    hv.textContent=readoutText(n.id,t.unit);hd.appendChild(hv);
+    hv.dataset.noTranslate='1';hv.textContent=readoutText(n.id,t.unit);hd.appendChild(hv);
   }
   hd.appendChild(actions);
 
@@ -1839,7 +1905,9 @@ function buildNode(n){
   else if(n.type==='value'){ port.className='port o value-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='width'){ port.className='port o width-out'; port.title='Trascina sulle porte blu'; }
   else if(n.type==='math'){ port.className='port o math-out'; port.title='Trascina sulle porte blu'; }
+  else if(n.type==='fmt'){ port.className='port o fmt-out'; port.title='Testo · trascinalo sul Testo di un nodo Testo o su A, B, C di un altro Formato'; }
   else if(n.type==='external'){ port.className='port o external-out'; port.title='Valore globale · trascina sulle porte blu'; }
+  else if(n.type==='ha'){ port.className='port o external-out ha-out'; port.title='Valore del sensore · trascina sulle porte blu'; }
   else{ port.className='port o'; port.title='Trascina sull\'Uscita o su una porta'; }
   port.title+=' · doppio clic: scollega';
   port.onpointerdown=e=>startLink(e,n.id);
@@ -1883,7 +1951,7 @@ function buildNode(n){
   }
   if(t.readout){
     const r=document.createElement('div');r.className='wval';r.dataset.wid=n.id;r.dataset.unit=t.unit||'';
-    r.textContent=readoutText(n.id,t.unit);bd.appendChild(r);
+    r.dataset.noTranslate='1';r.textContent=readoutText(n.id,t.unit);bd.appendChild(r);
   }
   if(t.script){
     const w=document.createElement('div');w.className='wide';
@@ -1911,6 +1979,13 @@ function buildNode(n){
     }
     i.oninput=()=>{n.params[k]=i.value;ngChanged()};
     const f=mkField(lb,i,true);
+    if(n.type==='ha')haFieldSetup(n,k,i,f);
+    if(n.type==='fmt'&&k==='fmt'){
+      i.spellcheck=false;i.autocomplete='off';i.dataset.noTranslate='1';
+      const h=document.createElement('div');h.className='if-help';
+      h.textContent='%d intero · %.1f decimale · %02d con zeri · %s testo · %% = % · A, B, C nell’ordine (o %1$d, %2$d, %3$d)';
+      f.append(h);
+    }
     if(n.type==='if'&&k==='cond'){
       i.spellcheck=false;i.autocomplete='off';i.dataset.noTranslate='1';
       const h=document.createElement('div');h.className='if-help';
@@ -1951,7 +2026,14 @@ function buildNode(n){
         });}
       }
     };
-    bd.appendChild(mkField(lb,s,opts.length>2));
+    const sf=mkField(lb,s,opts.length>2);
+    if(n.type==='ha'&&k==='cred'){                 // la connessione viene prima di entità e attributo
+      s.querySelectorAll('option').forEach(o=>{if(o.value!=='0')o.dataset.noTranslate='1'});
+      bd.insertBefore(sf,bd.firstChild);
+      if(!credentials.some(c=>c.type==='homeassistant')){
+        const h=document.createElement('div');h.className='ha-help';h.textContent='Aggiungi una connessione Home Assistant in ⚙ Impostazioni → Credenziali.';sf.appendChild(h);
+      }
+    }else bd.appendChild(sf);
   });
   (t.num||[]).forEach(([k,lb,min,max])=>{
     const i=document.createElement('input');i.type='number';i.min=min;i.max=max;i.value=n.params[k]??0;
@@ -1966,10 +2048,11 @@ function buildNode(n){
         i.title='Controllato dal nodo '+boundLink.from;
         const vn=ng.graph.nodes.find(x=>x.id===boundLink.from);
         if(vn){
+          if(vn.type==='fmt') i.type='text';   // il Formato produce testo
           i.title='Controllato dal nodo '+nodeLabel(vn);
           const _fps = Math.min(30, Math.max(1, Number($('ngFps').value) || 8));
           const [_w,_h] = $('ngSize').value.split('x').map(Number);
-          const _v = (NG_CALC_TYPES.includes(vn.type)||vn.type==='external') ? valueAt(boundLink.from_port?`${vn.id}.${boundLink.from_port}`:vn.id) : evalValueJS(vn, (performance.now()-ngTimeOrigin)/1000, _fps, _w, _h);
+          const _v = (NG_CALC_TYPES.includes(vn.type)||NG_EXTERNAL_TYPES.includes(vn.type)) ? valueAt(boundLink.from_port?`${vn.id}.${boundLink.from_port}`:vn.id) : evalValueJS(vn, (performance.now()-ngTimeOrigin)/1000, _fps, _w, _h);
           if(_v!==undefined) i.value = bindShown(_v, !!t.float);
         }
       }
@@ -2007,6 +2090,8 @@ function buildNode(n){
     w.append(c,' '+lb);bd.appendChild(w);
   });
   if(n.type==='bitmap') bd.appendChild(mkField('PIXEL ART (max 128×128)', createBitmapEditor(n), true));
+  if(n.type==='ha'){   // ultima lettura o errore, aggiornato a ogni anteprima
+   const st=document.createElement('div');st.className='ha-state';st.dataset.ha=n.id;st.textContent='—';bd.appendChild(st);refreshHaState(n.id)}
   if(t.color){
     const cf=mkField(t.colorLabel||'COLORE (PALETTE)',colorPicker(n,'color'),true);
     if(n.type==='subgraph'||n.type==='animation'||n.type==='bitmap'){ cf.classList.add('color-param'); if((n.params.modo||'color')!=='mono') cf.classList.add('hidden-param'); }
@@ -2332,6 +2417,12 @@ function startLink(e,fromId,fromPort=null){
         }
         if(src.type==='algo'&&!fromPort){ngStatus('Per collegare un valore usa la porta viola numerata 1 o 2.');return}
         if(src.type==='if'&&!fromPort){ngStatus('Per collegare un valore usa la porta verde chiaro del nodo Se (riga «uscita numerica»).');return}
+        if(src.type==='fmt'){
+          const dst=ng.graph.nodes.find(x=>x.id===toId);
+          if(!dst||!((dst.type==='text'&&port==='text')||(dst.type==='fmt'&&['va','vb','vc'].includes(port)))){
+            ngStatus('Il Formato produce testo: collegalo al Testo di un nodo Testo o ad A, B, C di un altro Formato.');return;
+          }
+        }
         if(src.type==='for'&&!fromPort){ngStatus('Per collegare la i usa la porta verde chiaro del nodo Per (riga «i = giro in corso»).');return}
         ng.graph.links=ng.graph.links.filter(l=>!(l.to===toId&&l.to_port===port));
         ng.graph.links.push({from:fromId,to:toId,to_port:port,...(fromPort?{from_port:fromPort}:{})}); relinked();
@@ -2915,8 +3006,10 @@ if($('ngNewTr')){
   };
 }
 function schedulePreview(){clearTimeout(ngPrevT);ngPrevT=setTimeout(loadGraphPreview,250)}
+let ngPreviewSeq=0;   // vale solo la risposta dell'ultima richiesta: una più vecchia e lenta non deve sovrascriverla
 async function loadGraphPreview(){
   if(!ng.graph||$('nodesView').classList.contains('hidden'))return;
+  const seq=++ngPreviewSeq;
   const [w,h]=$('ngSize').value.split('x').map(Number);
   const fps=Math.min(30,Math.max(1,Number($('ngFps').value)||8));
   
@@ -2925,6 +3018,7 @@ async function loadGraphPreview(){
     const d=isTr
       ? await api('/api/transitions/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps,duration:Number(ng.graph.duration)||1.5,from_src:trSrcBody(ngTrSrc.from),to_src:trSrcBody(ngTrSrc.to)})})
       : await api('/api/graphs/render',{method:'POST',headers:JSONH,body:JSON.stringify({graph:ng.graph,width:w,height:h,fps})});
+    if(seq!==ngPreviewSeq)return;
     // In pausa il cursore resta dov'è; se sono cambiati gli FPS resta allo stesso istante.
     ngK=ngPaused?Math.max(0,Math.min(d.frames.length-1,Math.round(ngK*fps/ngFpsCur))):0;
     ngFpsCur=fps;
@@ -2932,6 +3026,7 @@ async function loadGraphPreview(){
     tlRender();
     ngExternalRevision=d.external_revision??ngExternalRevision;
     ngExternalSpecs=d.external_specs||[];
+    ngHaStatus=d.ha_status||{};Object.keys(ngHaStatus).forEach(refreshHaState);
     const externalSignature=(inputs)=>JSON.stringify(ngExternalSpecs.map(spec=>{
       const rec=inputs?.[spec.key], timeout=Math.max(0,Number(spec.timeout)||0), now=Date.now()/1000;
       const fresh=!!rec&&(timeout===0||now-Number(rec.updated_at||0)<=timeout);
@@ -2944,6 +3039,7 @@ async function loadGraphPreview(){
         ngExternalPollBusy=true;
         try{
           const state=await api('/api/inputs');
+          if(state.ha)haStatusUpdate(state.ha);
           const signature=externalSignature(state.inputs||{});
           if(state.revision!==ngExternalRevision || signature!==ngExternalSignature)schedulePreview();
           ngExternalRevision=state.revision; ngExternalSignature=signature;
@@ -2960,7 +3056,7 @@ async function loadGraphPreview(){
     if(graphHasSeconds()){
       if(!ngSecLoop)ngSecLoop=setInterval(loadGraphPreview,1000);
     }else if(ngSecLoop){ clearInterval(ngSecLoop);ngSecLoop=null; }
-  }catch(e){$('ngInfo').textContent='Anteprima non disponibile: '+e.message;if(algoEditId)setAlgoMsg('Anteprima non disponibile: '+e.message,true)}
+  }catch(e){if(seq!==ngPreviewSeq)return;$('ngInfo').textContent='Anteprima non disponibile: '+e.message;if(algoEditId)setAlgoMsg('Anteprima non disponibile: '+e.message,true)}
 }
 function drawFrame(){ paintFrame($('ngPreview'),Math.max(160,($('ngPreviewPanel').clientWidth||268)-30));   // segue la larghezza del pannello
   if(algoEditId) paintFrame($('algoPrev'),270);
@@ -3095,7 +3191,7 @@ async function stopOnBoard(){
   catch(e){ngStatus('Errore: '+e.message)}
 }
 async function openNodesView(){
-  await loadPalette();await loadGraphs();
+  await loadPalette();await loadGraphs();await loadCredentials();
   fillSelect($('ngBoard'),devices,$('ngBoard').value,'Scegli una board…');
   if(!ng.graph){
     if(graphs.length){try{const g=await api('/api/graphs/'+graphs[0].id);setGraph(g.id,g.name,g.graph)}catch{setGraph(null,'Nuovo grafo',defaultGraph())}}
@@ -3718,7 +3814,7 @@ function showView(name){
   document.body.classList.toggle('nodes-active', name==='nodes');
   $('ngPreviewPanel').classList.toggle('hidden', name!=='nodes');
   updateNav(name);
-  if(name==='settings'){closeForm();openUsersSection();$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
+  if(name==='settings'){closeForm();openUsersSection().then(openCredSection);$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
   if(name==='playlist')openPlaylistView();
   if(name==='api-playlists')openApiPlaylistsView();
   if(name==='nodes')openNodesView();
@@ -4202,6 +4298,85 @@ async function deleteUser(u){
   try{await api('/api/users/'+u.id,{method:'DELETE'});await loadUsers();setUserMsg('usersStatus','Utente eliminato.')}
   catch(e){setUserMsg('usersStatus','Errore: '+e.message,true)}
 }
+/* Credenziali per le fonti esterne: il segreto si scrive ma non torna mai dal server */
+let editingCred=null;
+const CRED_UI={
+  homeassistant:{url:'INDIRIZZO DI HOME ASSISTANT',urlPh:'http://homeassistant.local:8123',secret:'TOKEN DI ACCESSO A LUNGO TERMINE',fields:['url','tls'],
+    help:'Crea il token in Home Assistant: il tuo profilo → Sicurezza → Token di accesso a lungo termine. Poi usa il nodo Home Assistant nell’editor dei grafi.'},
+  http:{url:'INDIRIZZO (URL)',urlPh:'https://api.esempio.it/v1/dati',secret:'TOKEN O CHIAVE API',fields:['url','header','tls'],
+    help:'Il token viene inviato nell’intestazione indicata: con Authorization diventa «Authorization: Bearer token». Nessun nodo usa ancora le API HTTP: la credenziale è pronta per le prossime fonti.'},
+  database:{url:'HOST O STRINGA DI CONNESSIONE',urlPh:'192.168.1.10:5432/dati',secret:'PASSWORD',fields:['url','user'],
+    help:'Nessun nodo usa ancora i database: la credenziale è pronta per le prossime fonti.'},
+  other:{url:'INDIRIZZO',urlPh:'',secret:'SEGRETO',fields:['url','user'],help:''},
+};
+async function openCredSection(){
+  closeCredForm();setUserMsg('credStatus','');
+  $('credSection').classList.toggle('hidden',!isAdmin());
+  if(isAdmin()){await loadCredentials();renderCredentials()}
+}
+function renderCredentials(){
+  const box=$('credList');box.replaceChildren();
+  if(!credentials.length){const p=document.createElement('p');p.className='muted';p.textContent='Nessuna credenziale.';box.appendChild(p);return}
+  credentials.forEach(c=>{
+    const row=document.createElement('div');row.className='board user-row';
+    const txt=document.createElement('div');
+    const n=document.createElement('b');n.textContent=c.name;n.dataset.noTranslate='1';
+    const badge=document.createElement('span');badge.className='badge';badge.textContent=credTypes[c.type]||c.type;
+    const head=document.createElement('div');head.append(n,badge);
+    const info=document.createElement('span');info.className='muted';
+    const url=document.createElement('span');url.dataset.noTranslate='1';url.textContent=[c.url,c.username].filter(Boolean).join(' · ');
+    const sec=document.createElement('span');sec.textContent=c.has_secret?'segreto impostato':'nessun segreto';
+    info.append(url,url.textContent?' · ':'',sec);
+    txt.append(head,info);
+    const act=document.createElement('div');act.className='board-actions';
+    if(c.type==='homeassistant'||c.type==='http'){const t=document.createElement('button');t.type='button';t.className='small';t.textContent='Prova';t.onclick=()=>testCred(c,t);act.append(t)}
+    const ed=document.createElement('button');ed.type='button';ed.className='small';ed.textContent='Modifica';ed.onclick=()=>openCredForm(c);
+    const del=document.createElement('button');del.type='button';del.className='small danger';del.textContent='Elimina';del.onclick=()=>deleteCred(c);
+    act.append(ed,del);row.append(txt,act);box.appendChild(row);
+  });
+}
+function credApplyType(){
+  const ui=CRED_UI[$('credType').value]||CRED_UI.other;
+  document.querySelectorAll('#credForm .cred-f').forEach(el=>{
+    const f=[...el.classList].find(c=>c.startsWith('cred-')&&c!=='cred-f').slice(5);
+    el.classList.toggle('hidden',!ui.fields.includes(f));
+  });
+  $('credUrlLabel').textContent=ui.url;$('credUrl').placeholder=ui.urlPh;
+  $('credSecretLabel').textContent=ui.secret+(editingCred&&editingCred.has_secret?' (VUOTO = INVARIATO)':'');
+  $('credHelp').textContent=ui.help;
+}
+function openCredForm(c){
+  editingCred=c||null;
+  $('credFormTitle').textContent=c?'MODIFICA CREDENZIALE':'NUOVA CREDENZIALE';
+  const sel=$('credType');sel.replaceChildren();
+  Object.entries(credTypes).forEach(([k,label])=>{const o=document.createElement('option');o.value=k;o.textContent=label;sel.appendChild(o)});
+  sel.value=c?c.type:'homeassistant';sel.disabled=!!c;
+  $('credName').value=c?c.name:'';$('credUrl').value=c?c.url:'';$('credUser').value=c?c.username:'';
+  $('credHeader').value=c?c.header:'';$('credSecret').value='';$('credTls').checked=c?c.verify_tls!==false:true;
+  credApplyType();$('credForm').classList.remove('hidden');setUserMsg('credStatus','');$('credName').focus();
+}
+function closeCredForm(){$('credForm').classList.add('hidden');editingCred=null;$('credSecret').value=''}
+async function saveCred(){
+  const body={name:$('credName').value.trim(),type:$('credType').value,url:$('credUrl').value.trim(),username:$('credUser').value.trim(),
+    header:$('credHeader').value.trim(),verify_tls:$('credTls').checked,secret:$('credSecret').value};
+  try{
+    if(editingCred)await api('/api/credentials/'+editingCred.id,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
+    else await api('/api/credentials',{method:'POST',headers:JSONH,body:JSON.stringify(body)});
+    closeCredForm();await loadCredentials();renderCredentials();setUserMsg('credStatus','Credenziale salvata.');
+    Object.keys(haEntCache).forEach(k=>delete haEntCache[k]);
+  }catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
+}
+async function testCred(c,btn){
+  btn.disabled=true;setUserMsg('credStatus','Prova di «'+c.name+'» in corso…');
+  try{const r=await api(`/api/credentials/${c.id}/test`,{method:'POST'});setUserMsg('credStatus',`${c.name}: ${r.message}`,!r.ok)}
+  catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
+  finally{btn.disabled=false}
+}
+async function deleteCred(c){
+  if(!confirm(`Eliminare la credenziale "${c.name}"? I nodi che la usano torneranno al valore predefinito.`))return;
+  try{await api('/api/credentials/'+c.id,{method:'DELETE'});await loadCredentials();renderCredentials();setUserMsg('credStatus','Credenziale eliminata.')}
+  catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
+}
 function openMyPasswordForm(){['myPwCurrent','myPwNew','myPwNew2'].forEach(id=>$(id).value='');$('myPasswordForm').classList.remove('hidden');setUserMsg('myAccountStatus','');$('myPwCurrent').focus()}
 function closeMyPasswordForm(){$('myPasswordForm').classList.add('hidden')}
 async function saveMyPassword(){
@@ -4219,7 +4394,11 @@ $('logoutBtn').onclick=logout;
 $('newUser').onclick=()=>openUserForm();
 // I campi password stanno in <form> propri: senza, Chrome unisce tutti i campi della pagina in un solo modulo e
 // propone le password su quello che li precede (era l'FPS dell'editor). Si salva sempre con i pulsanti.
-['myPasswordForm','userForm','deviceForm'].forEach(id=>$(id).addEventListener('submit',e=>e.preventDefault()));
+['myPasswordForm','userForm','deviceForm','credForm'].forEach(id=>$(id).addEventListener('submit',e=>e.preventDefault()));
+$('newCred').onclick=()=>openCredForm();
+$('saveCred').onclick=saveCred;
+$('cancelCred').onclick=closeCredForm;
+$('credType').onchange=credApplyType;
 $('saveUser').onclick=saveUser;
 $('cancelUser').onclick=closeUserForm;
 $('changeMyPassword').onclick=openMyPasswordForm;

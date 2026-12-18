@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.18.0] - 2026-12-18
+
+- Nodi: nuovo nodo **Formato (printf)**. Compone un testo da un modello con le regole di printf (`%d`, `%.1f`, `%02d`, `%s`…) e i valori A, B e C, da collegare al Testo di un nodo Testo: per esempio `Temp %.1f°C` o `%02d:%02d`. Più Formato si concatenano collegandone uno ad A, B o C di un altro.
+- Nodi: nuovo nodo **Home Assistant**. Legge lo stato o un attributo di un'entità (sensore, meteo, porta…) e lo porta nel grafo come numero; gli stati di testo si convertono con una tabella (per esempio `sunny=1, rainy=2`). Il campo Entità propone le entità di Home Assistant e il nodo mostra l'ultimo valore letto o l'errore. Le letture avvengono dal server, solo per i grafi in uso, e l'anteprima e le board si aggiornano quando il valore cambia.
+- Impostazioni: nuova sezione **Credenziali** (solo amministratori) per gli accessi alle fonti esterne: Home Assistant, API HTTP, database. Token e password restano sul server in `data/credentials.json`, separato dal database, e non vengono mai rimandati al browser; con **Prova** si verifica la connessione.
+- Editor dei grafi: l'anteprima non torna più a dati vecchi quando una richiesta lenta risponde dopo una più recente (succedeva, per esempio, all'arrivo del primo valore di un sensore).
+
 ## [0.17.0] - 2026-12-17
 
 - Nodi: **Annulla/Ripristina** anche nell'editor dei grafi (**Ctrl+Z**, **Ctrl+Y** o Ctrl+Maiusc+Z, fino a 100 passi): collegamenti e scollegamenti, nodi aggiunti, eliminati o spostati, parametri, keyframe e palette. Le modifiche ravvicinate, come la digitazione in un campo, contano come un solo passo.

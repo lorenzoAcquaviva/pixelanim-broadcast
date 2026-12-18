@@ -12,6 +12,7 @@ Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board
 - Avvio automatico del palinsesto all'accensione
 - Importazione/esportazione dei grafi in JSON ed esportazione come GIF animata
 - Accesso con utente e password, gestione degli utenti dalle Impostazioni
+- Valori dei sensori di **Home Assistant** nei grafi (temperatura, meteo, stati) e credenziali per le fonti esterne custodite sul server
 
 ![Editor a nodi con il grafo Plasma e l'anteprima a colori](docs/screenshots/it/nodi-plasma.png)
 
@@ -55,6 +56,7 @@ Dipendenze Python: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `tzd
 ├── api.py               # endpoint REST
 ├── core.py              # renderer, grafi e gestione palinsesti
 ├── database.py          # accesso al database SQLite
+├── credentials.py       # credenziali delle fonti esterne (data/credentials.json)
 ├── VERSION              # versione installata (vedi CHANGELOG.md)
 ├── static/
 │   ├── index.html       # interfaccia web
@@ -163,6 +165,19 @@ curl -X POST http://localhost:9910/api/inputs \
 
 Il timeout è configurabile in ogni nodo: `0` significa nessuna scadenza. Quando il dato scade viene usato il valore predefinito. L'anteprima controlla gli aggiornamenti periodicamente; le board in riproduzione ricalcolano il grafo quando arriva un nuovo dato o quando un valore scade, mantenendo la fase temporale dell'animazione invece di ripartire dal primo frame. I grafi con input esterni non usano la cache dei render.
 
+## Home Assistant e credenziali
+
+Il nodo **Home Assistant** legge lo stato di un'entità (un sensore, il meteo, una porta…) e lo porta nel grafo come valore numerico, da collegare alle porte blu come un Input esterno: per esempio per scrivere la temperatura con un nodo Testo o per scegliere un'icona con un nodo Se.
+
+1. In **⚙ Impostazioni → Credenziali** crea una credenziale di tipo **Home Assistant**: indirizzo (per esempio `http://homeassistant.local:8123`) e **token di accesso a lungo termine** (in Home Assistant: il tuo profilo → Sicurezza → Token di accesso a lungo termine). Con **Prova** verifichi che la connessione funzioni.
+2. Nell'editor aggiungi il nodo **Home Assistant** (gruppo dei nodi valore), scegli la **Connessione** e scrivi l'**Entità**: il campo propone le entità di Home Assistant con nome e stato attuale.
+3. Facoltativi: **Attributo** legge un attributo invece dello stato (per esempio `temperature` di `weather.casa`; il campo propone gli attributi numerici dell'entità); **Testo → numero** converte gli stati di testo, per esempio `sunny=1, cloudy=2, rainy=3` per il meteo (separati da virgole, decimali con il punto). Gli stati `on`/`off` e simili (`home`/`not_home`, `open`/`closed`) valgono già 1 e 0.
+4. **Aggiorna ogni (s)** è la cadenza delle letture (da 10 a 3600 secondi, 60 di default). Sotto i campi il nodo mostra l'ultimo valore letto con l'ora, oppure l'errore (token non valido, entità non trovata, stato non numerico…).
+
+Broadcast interroga Home Assistant dal server, e solo per i nodi che servono: quelli di un grafo aperto nell'editor o in onda su una board (le letture si fermano 15 minuti dopo l'ultimo uso). Quando il valore cambia, l'anteprima e le board si aggiornano come per gli Input esterni; se non cambia non si ridisegna nulla. Se Home Assistant non risponde il nodo tiene l'ultimo valore per 3 letture (almeno 5 minuti), poi torna al **Valore predefinito**.
+
+Le **credenziali** possono essere anche di tipo *API HTTP* (indirizzo, intestazione e token), *Database* o *Altro*: per ora le usa solo il nodo Home Assistant, le altre sono pronte per le prossime fonti. Token e password stanno sul server in `data/credentials.json` (permessi 600, escluso da Git e dai backup del database) e non tornano mai al browser: in modifica il campo resta vuoto e, se non lo riempi, il segreto resta quello di prima. Le credenziali le vedono e le modificano solo gli amministratori.
+
 ## Configurazione
 
 Tutto si regola con variabili d'ambiente:
@@ -195,6 +210,7 @@ Il database contiene board, palinsesti, grafi e impostazioni (palette). Montare 
 Pagine e API richiedono l'accesso con utente e password. Al **primo avvio**, se non esiste nessun utente, la pagina di accesso chiede di creare l'**amministratore** (in alternativa lo crea all'avvio la coppia `ADMIN_USERNAME`/`ADMIN_PASSWORD`). Finché l'amministratore non è stato creato, chiunque raggiunga la pagina può farlo: crealo subito dopo l'installazione.
 
 - **⚙ Impostazioni → Il mio account**: cambio della propria password (le altre sessioni dello stesso utente vengono chiuse).
+- **⚙ Impostazioni → Credenziali** (solo amministratori): accessi alle fonti esterne, come Home Assistant (vedi [Home Assistant e credenziali](#home-assistant-e-credenziali)).
 - **⚙ Impostazioni → Utenti** (solo amministratori): crea, modifica, disattiva ed elimina utenti e reimposta le loro password. Deve restare sempre almeno un amministratore attivo; non puoi disattivare o eliminare il tuo utente.
 - Per ora c'è un solo ruolo, **Amministratore**, con accesso completo.
 - **Esci**, in alto a destra, chiude la sessione. La sessione dura `SESSION_TTL_DAYS` giorni dall'ultimo utilizzo.
@@ -401,6 +417,8 @@ Il nodo **Animazione** inserisce un'animazione di PixelAnim nel grafo, per esemp
 | **Casuale** | giallo | Valore casuale tra min e max, cambia ogni N frame; con seed e passo |
 | **Larghezza** | azzurro | Misura in pixel ciò che gli arriva (testo, bitmap o qualsiasi nodo) |
 | **Matematica** | verde | A + B, A − B, A × B, A ÷ B; A e B sono numeri o si legano ad altri nodi valore |
+| **Formato (printf)** | azzurro | Compone un **testo** da un modello printf con A, B e C (numeri, collegamenti o keyframe). L'uscita va al **Testo** di un nodo Testo o ad A, B, C di un altro Formato. Vedi sotto |
+| **Home Assistant** | azzurro | Stato o attributo di un'entità di Home Assistant (sensore, meteo…), convertito in numero; vedi [Home Assistant e credenziali](#home-assistant-e-credenziali) |
 
 **Larghezza.** Testo, Ora e Bitmap sono misurati sul contenuto (anche se più larghi della board, anche in modalità scorrevole). *Colora* e *Lampeggia* sono trasparenti. Per gli altri nodi conta il riquadro dei pixel accesi sulla board. Con **Misura** scegli *Pixel accesi* (dal primo all'ultimo pixel) oppure *Ingombro* (colonne vuote comprese; bitmap = 8 × scala). L'**Offset** viene sommato al risultato. Fuori dall'intervallo DA/A del nodo misurato la larghezza è 0.
 
@@ -423,6 +441,8 @@ Ogni nodo ha anche un intervallo **DA/A (secondi)** per limitarne l'attività ne
 **Condizioni (nodo Se).** La condizione usa **A** e **B** (porte blu: valore fisso, collegamento o keyframe), **t** (secondi dall'inizio del ciclo) e **k** (frame, da 0); si scrivono confronti (`>`, `<`, `>=`, `<=`, `==` o `=`, `!=`), operazioni (`+ - * / %`), `and`/`or`/`not` (anche `e`/`o`/`non`) e `abs`, `min`, `max`, `round`. Esempi: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Sotto il campo si vede se in quel momento la condizione è vera. Collegando un **Input esterno** su A si mostra un'icona diversa secondo il valore ricevuto (per esempio la temperatura); con `t >= 3` si passa da un disegno a un altro dopo 3 secondi.
 
 **Cicli (nodo Per).** *i* va da *Da* ad *A* compresi, a salti di *Passo* (preso in valore assoluto; la direzione è data da Da → A, quindi 7 → 0 conta all'indietro). Con Passo 0 si fa un solo giro; i giri sono al massimo 64. Esempi: un Pixel con X = i e Per 0 → 14 passo 2 accende le colonne pari; tre Cerchi concentrici con raggio = i × 2 tramite Matematica; due Per annidati (uno sulle X, uno sulle Y) disegnano una griglia. Per dare a ogni giro un colore diverso, metti un nodo **Colora** tra la grafica e il Per e collega la *i* al suo **Colore**. Da, A e Passo si possono collegare o animare con i keyframe, ma non alla *i* dello stesso nodo. Fuori dal ciclo *i* vale *Da*; i nodi Algoritmico collegati a *i* non vengono ricalcolati a ogni giro.
+
+**Testi composti (nodo Formato).** Il modello segue le regole di printf: `%d` intero, `%.1f` decimale con una cifra, `%02d` intero su due cifre con lo zero davanti, `%x` esadecimale, `%s` testo, `%%` per il simbolo %; A, B e C si usano nell'ordine, oppure per posizione con `%1$d`, `%2$d`, `%3$d`. Esempi: `Temp %.1f°C` con un Input esterno o Home Assistant su A; `%02d:%02d` con due nodi Tempo; `Giro %d di %d`. Per unire più di tre valori, o due testi, collega un Formato ad A, B o C di un altro (con `%s`). Il testo prodotto è lungo al massimo 120 caratteri.
 
 **Metà della larghezza.** Larghezza → **Matematica** (A ÷ B, B = 2) → porta blu **X**: centra un elemento rispetto al testo misurato.
 

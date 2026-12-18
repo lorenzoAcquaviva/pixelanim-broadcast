@@ -243,7 +243,9 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
           <button type="button" class="ngadd ng-node-random" data-type="random" data-icon="⚄" draggable="true">Casuale</button>
           <button type="button" class="ngadd ng-node-width" data-type="width" data-icon="↔" draggable="true">Larghezza</button>
           <button type="button" class="ngadd ng-node-math" data-type="math" data-icon="±" draggable="true">Matematica</button>
+          <button type="button" class="ngadd ng-node-fmt" data-type="fmt" data-icon="%" draggable="true" title="Compone un testo con le regole di printf (es. %.1f°C, %02d:%02d) da collegare al Testo di un nodo Testo">Formato (printf)</button>
           <button type="button" class="ngadd ng-node-external" data-type="external" data-icon="⇥" draggable="true">Input esterno</button>
+          <button type="button" class="ngadd ng-node-ha" data-type="ha" data-icon="⌂" draggable="true">Home Assistant</button>
         </div>
       </details>
       <details class="ng-palette-group" open>
@@ -380,6 +382,28 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <div class="actions"><button id="saveUser" type="button" class="small primary">Salva utente</button><button id="cancelUser" type="button" class="small">Annulla</button></div>
 </form>
 <p id="usersStatus" class="muted user-status" role="status"></p>
+</section>
+<section id="credSection" class="hidden">
+<h2>CREDENZIALI</h2>
+<p class="muted">Accessi alle fonti di dati esterne (Home Assistant, API, database). Token e password restano sul server, in un file separato dal database, e non vengono mai mostrati di nuovo.</p>
+<div id="credList"></div>
+<div class="actions" style="margin-top:12px"><button id="newCred" type="button" class="small">＋ Nuova credenziale</button></div>
+<form id="credForm" class="hidden">
+<h2 id="credFormTitle">NUOVA CREDENZIALE</h2>
+<input id="credFormUserHint" type="text" autocomplete="username" class="hidden" readonly tabindex="-1" aria-hidden="true">
+<div class="grid">
+<div><label for="credName">NOME</label><input id="credName" maxlength="60" autocomplete="off" placeholder="Home Assistant di casa"></div>
+<div><label for="credType">TIPO</label><select id="credType"></select></div>
+<div class="cred-f cred-url"><label for="credUrl" id="credUrlLabel">INDIRIZZO</label><input id="credUrl" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://homeassistant.local:8123"></div>
+<div class="cred-f cred-user"><label for="credUser">UTENTE</label><input id="credUser" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+<div class="cred-f cred-header"><label for="credHeader">INTESTAZIONE HTTP</label><input id="credHeader" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Authorization"></div>
+<div><label for="credSecret" id="credSecretLabel">TOKEN</label><input id="credSecret" type="password" maxlength="4096" autocomplete="new-password"></div>
+</div>
+<p id="credHelp" class="muted"></p>
+<label class="check cred-f cred-tls"><input id="credTls" type="checkbox" checked> Verifica il certificato HTTPS</label>
+<div class="actions"><button id="saveCred" type="button" class="small primary">Salva credenziale</button><button id="cancelCred" type="button" class="small">Annulla</button></div>
+</form>
+<p id="credStatus" class="muted user-status" role="status"></p>
 </section>
 <section>
 <div class="actions" style="margin:0 0 14px"><button id="backMain" type="button" class="small">← Indietro</button></div>

@@ -83,6 +83,232 @@ def external_input_revision() -> int:
         return _EXTERNAL_INPUT_REVISION
 
 
+def touch_external_inputs(keys) -> None:
+    """Rinnova l'orario di aggiornamento senza cambiare revisione: il valore è lo stesso, niente nuovo render."""
+    now = time.time()
+    with _EXTERNAL_INPUT_LOCK:
+        for key in keys:
+            if key in _EXTERNAL_INPUTS:
+                _EXTERNAL_INPUTS[key]["updated_at"] = now
+
+
+# ─── Home Assistant: valori dei sensori per i nodi «ha» ───────────────────────
+# I nodi registrano ciò che serve a ogni render (ha_want_graph); un servizio in background interroga
+# Home Assistant con la cadenza del nodo e scrive il valore nel registro degli input esterni (chiave
+# params.key calcolata da check_graph). Così il ridisegno del palinsesto e dell'anteprima quando il valore
+# cambia funziona come per gli Input esterni. Le richieste si fermano HA_WANT_TTL secondi dopo l'ultimo uso.
+HA_WANT_TTL = 900
+HA_TIMEOUT = 10.0
+_HA_WANTED: dict[str, dict] = {}
+_HA_WAKE: asyncio.Event | None = None
+HA_ENTITY_RE = re.compile(r"[a-z_][a-z0-9_]*\.[a-z0-9_]{1,80}")
+HA_ATTR_RE = re.compile(r"[A-Za-z0-9_]{1,60}")
+HA_ON = {"on", "true", "home", "open", "yes", "detected", "active", "playing", "unlocked"}
+HA_OFF = {"off", "false", "not_home", "closed", "no", "clear", "idle", "inactive", "paused", "locked", "standby"}
+
+
+def ha_parse_map(text):
+    """«sunny=1, rainy=2» → {"sunny": 1.0, "rainy": 2.0} (testo senza distinzione di maiuscole)."""
+    out = {}
+    for part in re.split(r"[,;\n]", str(text or "")):
+        if "=" not in part:
+            continue
+        k, v = part.rsplit("=", 1)
+        k = k.strip().lower()
+        try:
+            num = float(v.strip().replace(",", "."))
+        except ValueError:
+            continue
+        if k and math.isfinite(num):
+            out[k] = max(-1_000_000.0, min(1_000_000.0, num))
+    return out
+
+
+def ha_value(state_obj, attr, mapping):
+    """Stato (o attributo) di un'entità → numero. Solleva ValueError con un messaggio leggibile."""
+    if not isinstance(state_obj, dict):
+        raise ValueError("risposta non valida")
+    if attr:
+        attrs = state_obj.get("attributes") or {}
+        if attr not in attrs:
+            raise ValueError(f"attributo «{attr}» non presente")
+        raw = attrs[attr]
+    else:
+        raw = state_obj.get("state")
+    text = str(raw).strip().lower() if raw is not None else ""
+    if text in mapping:
+        return mapping[text]
+    if isinstance(raw, bool):
+        return 1.0 if raw else 0.0
+    if not attr and text in ("unavailable", "unknown", ""):
+        raise ValueError("entità non disponibile" if text == "unavailable" else "stato sconosciuto")
+    try:
+        num = float(text.replace(",", "."))
+        if math.isfinite(num):
+            return max(-1_000_000.0, min(1_000_000.0, num))
+    except ValueError:
+        pass
+    if text in HA_ON:
+        return 1.0
+    if text in HA_OFF:
+        return 0.0
+    raise ValueError(f"valore non numerico «{str(raw)[:40]}»: aggiungi una conversione")
+
+
+def ha_key(cred, entity, attr, mapping_text):
+    key = f"ha:{cred}:{entity}" + (f":{attr}" if attr else "")
+    mt = str(mapping_text or "").strip()
+    if mt:
+        key += "#" + hashlib.sha1(mt.encode("utf-8")).hexdigest()[:8]
+    return key
+
+
+def ha_want_graph(graph, ttl=HA_WANT_TTL):
+    """Segna come richiesti i sensori dei nodi «ha» del grafo (sottografi compresi)."""
+    now, new = time.time(), False
+    for n in _external_nodes_in_graph(graph or {}):
+        if n.get("type") != "ha":
+            continue
+        p = n.get("params") or {}
+        key = p.get("key")
+        if not key or not p.get("entity") or not p.get("cred"):
+            continue
+        rec = _HA_WANTED.get(key)
+        if rec is None:
+            if len(_HA_WANTED) >= MAX_EXTERNAL_INPUTS:
+                continue
+            rec = _HA_WANTED[key] = {"cred": int(p["cred"]), "entity": p["entity"], "attr": p.get("attr", ""),
+                                     "map": ha_parse_map(p.get("map")), "interval": int(p.get("interval", 60)),
+                                     "next": 0.0, "error": None, "state": None, "ok_at": 0.0, "value": None}
+            new = True
+        rec["interval"] = min(rec["interval"], int(p.get("interval", 60)))
+        rec["until"] = now + ttl
+    if new and _HA_WAKE is not None:
+        _HA_WAKE.set()
+
+
+def ha_status(graph):
+    """Stato dei nodi «ha» del grafo per l'editor: ultimo stato letto, errore, ora dell'ultima lettura."""
+    out = {}
+    for n in (graph or {}).get("nodes", []):
+        if isinstance(n, dict) and n.get("type") == "ha":
+            p = n.get("params") or {}
+            rec = _HA_WANTED.get(p.get("key") or "")
+            if not p.get("cred"):
+                out[n.get("id")] = {"error": "scegli una connessione Home Assistant"}
+            elif not p.get("entity"):
+                out[n.get("id")] = {"error": "scrivi l'entità (per esempio sensor.temperatura)"}
+            elif not HA_ENTITY_RE.fullmatch(p.get("entity", "")):
+                out[n.get("id")] = {"error": "entità non valida (forma dominio.nome, per esempio sensor.temperatura)"}
+            elif p.get("attr") and not HA_ATTR_RE.fullmatch(p["attr"]):
+                out[n.get("id")] = {"error": "attributo non valido (lettere, numeri e _)"}
+            elif rec:
+                out[n.get("id")] = {"key": p["key"], "error": rec["error"], "state": rec["state"], "ok_at": rec["ok_at"],
+                                    "value": rec.get("value")}
+            else:
+                out[n.get("id")] = {"key": p.get("key", ""), "error": None, "state": None, "ok_at": 0}
+    return out
+
+
+def ha_status_all():
+    """Stato di tutti i sensori richiesti, per chiave (l'editor lo legge con GET /api/inputs)."""
+    return {k: {"error": r["error"], "state": r["state"], "ok_at": r["ok_at"], "value": r.get("value")}
+            for k, r in list(_HA_WANTED.items())}
+
+
+async def ha_fetch_state(client, cred, entity):
+    r = await client.get(f"{cred['url']}/api/states/{entity}",
+                         headers={"Authorization": f"Bearer {cred.get('secret', '')}"})
+    if r.status_code == 401:
+        raise ValueError("token non valido (401)")
+    if r.status_code == 404:
+        raise ValueError(f"entità «{entity}» non trovata")
+    if r.status_code >= 400:
+        raise ValueError(f"Home Assistant ha risposto {r.status_code}")
+    return r.json()
+
+
+async def _ha_poll_cred(cred_id, recs):
+    from credentials import get_credential
+    cred = get_credential(cred_id)
+    if not cred or cred.get("type") != "homeassistant":
+        for _, rec in recs:
+            rec["error"] = "connessione non trovata nelle Impostazioni"
+        return {}, []
+    changed, same = {}, []
+    current, _ = get_external_inputs()
+    try:
+        async with httpx.AsyncClient(timeout=HA_TIMEOUT, verify=cred.get("verify_tls", True)) as client:
+            states = {}
+            for entity in {rec["entity"] for _, rec in recs}:
+                try:
+                    states[entity] = await ha_fetch_state(client, cred, entity)
+                except Exception as exc:
+                    states[entity] = exc
+    except Exception as exc:
+        states = {rec["entity"]: exc for _, rec in recs}
+    for key, rec in recs:
+        got = states.get(rec["entity"])
+        if isinstance(got, Exception):
+            msg = str(got) if isinstance(got, ValueError) else f"Home Assistant non raggiungibile ({type(got).__name__})"
+            if rec["error"] != msg:
+                log.warning(f"[ha] {rec['entity']}: {msg}")
+            rec["error"] = msg
+            continue
+        try:
+            value = ha_value(got, rec["attr"], rec["map"])
+        except ValueError as exc:
+            rec["error"], rec["state"] = str(exc), str((got or {}).get("state", ""))[:60]
+            continue
+        rec["error"], rec["ok_at"], rec["value"] = None, time.time(), value
+        raw = (got.get("attributes") or {}).get(rec["attr"]) if rec["attr"] else got.get("state")
+        unit = "" if rec["attr"] else str((got.get("attributes") or {}).get("unit_of_measurement") or "")
+        rec["state"] = (str(raw)[:50] + (f" {unit}" if unit else "")).strip()
+        if (current.get(key) or {}).get("value") == value:
+            same.append(key)
+        else:
+            changed[key] = value
+    return changed, same
+
+
+async def ha_poller():
+    """Servizio in background: interroga Home Assistant per i sensori richiesti dai grafi."""
+    global _HA_WAKE
+    _HA_WAKE = asyncio.Event()
+    while True:
+        try:
+            _HA_WAKE.clear()                         # prima del giro: una richiesta che arriva durante le letture lo rifà subito
+            now = time.time()
+            for key in [k for k, rec in _HA_WANTED.items() if rec.get("until", 0) < now]:
+                _HA_WANTED.pop(key, None)
+            due = [(k, rec) for k, rec in _HA_WANTED.items() if rec["next"] <= now]
+            by_cred = {}
+            for key, rec in due:
+                rec["next"] = now + max(10, rec["interval"])
+                by_cred.setdefault(rec["cred"], []).append((key, rec))
+            if by_cred:
+                results = await asyncio.gather(*(_ha_poll_cred(cid, recs) for cid, recs in by_cred.items()))
+                changed = {k: v for ch, _ in results for k, v in ch.items()}
+                same = [k for _, sm in results for k in sm]
+                if same:
+                    touch_external_inputs(same)
+                if changed:
+                    try:
+                        set_external_inputs(changed)
+                    except ValueError as exc:
+                        log.warning(f"[ha] {exc}")
+            nxt = min((rec["next"] for rec in _HA_WANTED.values()), default=now + 30)
+            try:
+                await asyncio.wait_for(_HA_WAKE.wait(), timeout=max(0.5, min(30.0, nxt - time.time())))
+            except asyncio.TimeoutError:
+                pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:                     # il servizio non deve mai fermarsi
+            log.warning(f"[ha] errore nel servizio: {exc}")
+            await asyncio.sleep(5)
+
+
 def _set_active_frame(device_id, frames, fps, width, height, color, palette, rgb, running=True):
     active_frames[device_id] = {
         "rev": next(_rev_counter), "frames": frames, "fps": fps,
@@ -671,9 +897,9 @@ def clock_key_seconds():
 # ─── Grafi a nodi ────────────────────────────────────────────────────────────
 
 GRAPH_SOURCE_TYPES = {"time", "random", "progress", "value"}
-GRAPH_EXTERNAL_TYPES = {"external"}
+GRAPH_EXTERNAL_TYPES = {"external", "ha"}   # ha = sensore di Home Assistant (valore scritto da ha_poller)
 GRAPH_MEASURE_TYPES = {"width"}
-GRAPH_DERIVED_TYPES = {"math", "if", "for"}
+GRAPH_DERIVED_TYPES = {"math", "if", "for", "fmt"}   # fmt = Formato: testo da un modello printf
 # "algo" è insieme un nodo di disegno e una sorgente di valori (uscite 1 e 2: link con from_port "1"/"2")
 GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
@@ -704,6 +930,8 @@ GRAPH_IF_MAX_COND = 200
 GRAPH_FOR_BIND_PORTS = {"inizio", "fine", "passo"}
 GRAPH_FOR_MAX = 64                                     # giri al massimo per nodo Per
 GRAPH_TEXT_BIND_PORTS = {"text"}
+GRAPH_FMT_BIND_PORTS = {"va", "vb", "vc"}             # A, B, C del nodo Formato
+GRAPH_FMT_MAX = 120                                    # caratteri del modello e del testo prodotto
 GRAPH_COLOR_BIND_PORTS = {"col"}                      # Colore del nodo Colora (indice della palette)
 MAX_GRAPH_NODES = 100
 GRAPH_CANVAS_W, GRAPH_CANVAS_H = 6000, 4000
@@ -818,6 +1046,8 @@ def _kf_ports(node_type):
         return GRAPH_FOR_BIND_PORTS
     if node_type == "color":
         return GRAPH_COLOR_BIND_PORTS
+    if node_type == "fmt":
+        return GRAPH_FMT_BIND_PORTS
     if node_type in GRAPH_DERIVED_TYPES:
         return GRAPH_MATH_BIND_PORTS
     if node_type in GRAPH_DRAW_TYPES:
@@ -964,6 +1194,7 @@ def graph_time_binds(graph):
               or (port in GRAPH_IF_BIND_PORTS and types.get(to) == "if")
               or (port in GRAPH_FOR_BIND_PORTS and types.get(to) == "for")
               or (port in GRAPH_COLOR_BIND_PORTS and types.get(to) == "color")
+              or (port in GRAPH_FMT_BIND_PORTS and types.get(to) == "fmt")
               or (port in GRAPH_ALGO_BIND_PORTS and types.get(to) == "algo")
               or (port in GRAPH_TEXT_BIND_PORTS and types.get(to) == "text"))
         if not ok:
@@ -1238,6 +1469,25 @@ def check_graph(graph):
             ep["key"] = key
             ep["default"] = _algo_num(_pf(ep, "default", 0.0))
             ep["timeout"] = _pi(ep, "timeout", 0, 86400, 30)
+        if n["type"] == "ha":
+            hp = n.setdefault("params", {})
+            try:
+                cred = int(hp.get("cred") or 0)
+            except (TypeError, ValueError):
+                cred = 0
+            # Entità o attributo incompleti (si stanno ancora scrivendo) non sono errori: il nodo resta non
+            # configurato (chiave vuota, vale il predefinito) e lo stato nell'editor spiega cosa manca.
+            entity = str(hp.get("entity") or "").strip().lower()[:100]
+            attr = str(hp.get("attr") or "").strip()[:60]
+            ha_ok = bool(HA_ENTITY_RE.fullmatch(entity)) and (not attr or bool(HA_ATTR_RE.fullmatch(attr)))
+            hp["cred"], hp["entity"], hp["attr"] = max(0, cred), entity, attr
+            hp["map"] = str(hp.get("map") or "")[:300]
+            hp["default"] = _algo_num(_pf(hp, "default", 0.0))
+            hp["interval"] = _pi(hp, "interval", 10, 3600, 60)
+            # Chiave nel registro degli input esterni; il valore resta valido 3 letture (almeno 5 minuti),
+            # poi, se Home Assistant non risponde, torna il valore predefinito.
+            hp["key"] = ha_key(hp["cred"], entity, attr, hp["map"]) if (hp["cred"] and ha_ok) else ""
+            hp["timeout"] = max(300, 3 * hp["interval"])
         if n["type"] == "value":
             vp = n.setdefault("params", {})
             vp["v"] = _algo_num(_pf(vp, "v", 0.0))
@@ -1272,6 +1522,11 @@ def check_graph(graph):
             fp_ = n.setdefault("params", {})
             for kk, dv in (("inizio", 0.0), ("fine", 7.0), ("passo", 1.0)):
                 fp_[kk] = _algo_num(_pf(fp_, kk, dv))
+        if n["type"] == "fmt":
+            mp_ = n.setdefault("params", {})
+            mp_["fmt"] = str(mp_.get("fmt") if mp_.get("fmt") is not None else "")[:GRAPH_FMT_MAX]
+            for kk in ("va", "vb", "vc"):
+                mp_[kk] = _algo_num(_pf(mp_, kk, 0.0))
         if n["type"] == "mix":
             mp = n.setdefault("params", {})
             mp["modo"] = mp.get("modo") if mp.get("modo") in GRAPH_MIX_MODES else "fade"
@@ -1315,6 +1570,9 @@ def check_graph(graph):
             raise HTTPException(400, "Un nodo Per si collega a una porta blu solo tramite la sua uscita i")
         if frm_node["type"] == "for" and frm == to:
             raise HTTPException(400, "Il nodo Per non può usare la sua i per i propri Da, A e Passo")
+        if frm_node["type"] == "fmt" and not ((to_node["type"] == "text" and port == "text")
+                                              or (to_node["type"] == "fmt" and port in GRAPH_FMT_BIND_PORTS)):
+            raise HTTPException(400, "L'uscita di un nodo Formato è un testo: si collega solo al Testo di un nodo Testo o ad A, B, C di un altro Formato")
         if to_node["type"] == "repeat":
             if port not in GRAPH_REPEAT_BIND_PORTS:
                 raise HTTPException(400, f"Porta '{port}' non valida per Ripetizioni")
@@ -2167,9 +2425,86 @@ def _eval_calc_in(cn, k, ctx):
     elif typ == "for":
         _eval_for(cn, ctx)
     elif not _node_active_at(cn, t_sec):
-        tv[cid] = 0
+        tv[cid] = "" if typ == "fmt" else 0
     else:
-        tv[cid] = _eval_math(cn, ctx) if typ == "math" else _eval_width(cn, k, ctx)
+        tv[cid] = _eval_derived(cn, k, ctx)
+
+
+_FMT_RE = re.compile(r"%(?:([1-3])\$)?([-+ 0#]*)(\d+)?(?:\.(\d+))?([diufFeEgGxXos%])")
+
+
+def _fmt_text(v):
+    """Valore → testo come lo mostra il nodo Testo (interi senza decimali, altrimenti al massimo 2)."""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else str(round(v, 2))
+    return str(v)
+
+
+def _fmt_apply(fmt, args):
+    """Modello printf → testo. %d %i %u interi, %f %e %g decimali, %x %X %o esadecimale/ottale, %s testo, %%;
+    con segni (- + spazio 0 #), larghezza e precisione (%5.1f, %03d). Gli argomenti sono A, B, C nell'ordine,
+    oppure per posizione con %1$d, %2$s, %3$f. Ciò che non è un segnaposto valido resta com'è."""
+    out, pos, nxt = [], 0, 0
+    for m in _FMT_RE.finditer(fmt):
+        out.append(fmt[pos:m.start()])
+        pos = m.end()
+        idx, flags, wid, prec, conv = m.groups()
+        if conv == "%":
+            out.append("%")
+            continue
+        if idx:
+            i = int(idx) - 1
+        else:
+            i, nxt = nxt, nxt + 1
+        if i >= len(args):
+            out.append(m.group(0))
+            continue
+        v = args[i]
+        spec = "%" + flags + (str(min(40, int(wid))) if wid else "") + ("." + str(min(10, int(prec))) if prec is not None else "")
+        try:
+            if conv == "s":
+                piece = (spec + "s") % _fmt_text(v)
+            else:
+                num = float(v)
+                if not math.isfinite(num):
+                    raise ValueError
+                num = max(-1e12, min(1e12, num))
+                if conv in "diuxXo":
+                    piece = (spec + ("d" if conv in "iu" else conv)) % int(round(num))
+                else:
+                    piece = (spec + conv) % num
+        except (TypeError, ValueError, OverflowError):
+            piece = _fmt_text(v)                 # testo dove serviva un numero: lo mette così com'è
+        out.append(piece)
+        if sum(len(x) for x in out) > GRAPH_FMT_MAX:
+            break
+    out.append(fmt[pos:])
+    return "".join(out)[:GRAPH_FMT_MAX]
+
+
+def _eval_fmt(node, ctx):
+    """Nodo Formato: compone un testo dal modello con A, B, C (numeri o testi di altri Formato)."""
+    p, nid = node.get("params") or {}, node["id"]
+    b, tv = ctx["binds"].get(nid, {}), ctx["time_values"]
+    args = []
+    for key in ("va", "vb", "vc"):
+        src = b.get(key)
+        v = tv.get(src, 0) if src else _pf(p, key, 0.0)
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+        args.append(v)
+    return _fmt_apply(str(p.get("fmt") or ""), args)
+
+
+def _eval_derived(cn, k, ctx):
+    """Valore di un nodo Matematica, Formato o Larghezza."""
+    if cn["type"] == "math":
+        return _eval_math(cn, ctx)
+    if cn["type"] == "fmt":
+        return _eval_fmt(cn, ctx)
+    return _eval_width(cn, k, ctx)
 
 
 def _eval_math(node, ctx):
@@ -3173,7 +3508,7 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 values_out[cid] = []
 
     external_values = external_values or {}
-    external_nodes = {nid: nodes[nid] for nid in used if nodes[nid].get("type") == "external"}
+    external_nodes = {nid: nodes[nid] for nid in used if nodes[nid].get("type") in GRAPH_EXTERNAL_TYPES}
     if values_out is not None:
         for nid in external_nodes:
             values_out[nid] = []
@@ -3244,9 +3579,9 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                 elif cn["type"] == "for":
                     _eval_for(cn, pctx)
                 elif not _node_active_at(cn, pt):
-                    tv[cid] = 0
+                    tv[cid] = "" if cn["type"] == "fmt" else 0
                 else:
-                    tv[cid] = _eval_math(cn, pctx) if cn["type"] == "math" else _eval_width(cn, pk, pctx)
+                    tv[cid] = _eval_derived(cn, pk, pctx)
         return dict(ctx, time_values=got[0], algo_mat=got[1],
                     prog=(pk / (cycle - 1)) if (tr and cycle > 1) else 1.0)
 
@@ -3294,11 +3629,9 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                     values_out[f"{cid}.i"].append(time_values[f"{cid}.i"])
                 continue
             if not _node_active_at(cn, t_sec):
-                time_values[cid] = 0
-            elif cn["type"] == "math":
-                time_values[cid] = _eval_math(cn, ctx)
+                time_values[cid] = "" if cn["type"] == "fmt" else 0
             else:
-                time_values[cid] = _eval_width(cn, k, ctx)
+                time_values[cid] = _eval_derived(cn, k, ctx)
             if values_out is not None and si == 0:
                 values_out[cid].append(time_values[cid])
         canvas = [[0] * width for _ in range(height)]
@@ -3400,7 +3733,7 @@ def _external_nodes_in_graph(graph, _stack=(), _depth=0):
     if not isinstance(graph, dict) or _depth > MAX_SUBGRAPH_DEPTH:
         return []
     found = [n for n in graph.get("nodes", [])
-             if isinstance(n, dict) and n.get("type") == "external"]
+             if isinstance(n, dict) and n.get("type") in GRAPH_EXTERNAL_TYPES]
     if _depth < MAX_SUBGRAPH_DEPTH:
         for n in _subgraph_nodes(graph):
             loaded = _load_subgraph(n.get("params") or {}, _stack)
@@ -3847,7 +4180,7 @@ def graph_has_external_inputs(graph, _stack=(), _depth=0):
     if not isinstance(graph, dict) or _depth > MAX_SUBGRAPH_DEPTH:
         return False
     nodes = graph.get("nodes", [])
-    if any(isinstance(n, dict) and n.get("type") == "external" for n in nodes):
+    if any(isinstance(n, dict) and n.get("type") in GRAPH_EXTERNAL_TYPES for n in nodes):
         return True
     if _depth >= MAX_SUBGRAPH_DEPTH:
         return False
@@ -3873,6 +4206,8 @@ async def _render_in_pool(graph, width, height, fps, *, max_frames, max_out, tim
     now, scope, ttl, gpal = plan["now"], plan["scope"], plan["ttl"], plan["gpal"]
     dynamic_inputs, fast_clock = plan["dynamic"], plan["fast_clock"]
     use_cache, cache_key = plan["use_cache"], plan["key"]
+    if dynamic_inputs:
+        ha_want_graph(graph)
     external_values, external_revision = get_external_inputs()
     t_start = time.monotonic()
 
@@ -5131,6 +5466,7 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                                     if live_external and play_info.get("external_revision") is not None
                                     else (external_input_revision() if live_external else None))
                     external_expiry = item_external_next_expiry(item) if live_external else None
+                    ha_touch = time.monotonic()
                     last_idx = idx
                     if link is not None:
                         links[device_id] = link
@@ -5171,6 +5507,9 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                             "playback_started": playback_started,
                             "item_type": item.get("type", "animation"),
                         }
+                        if live_external and time.monotonic() - ha_touch >= 60:
+                            ha_touch = time.monotonic()      # elemento ancora in onda: i suoi sensori restano richiesti
+                            ha_want_graph(item.get("graph") or graph_data(item.get("graph_id", 0)))
                         input_changed = live_external and external_input_revision() != external_rev
                         input_expired = live_external and external_expiry is not None and time.time() >= external_expiry
                         if input_changed or input_expired:
@@ -5257,6 +5596,7 @@ async def lifespan(app):
                  f"{RENDER_RESULT_MAX_FRAMES} frame)")
     log.info(f"palette cache: TTL {PALETTE_CACHE_TTL:.1f}s")
     log.info(f"log file: {LOG_FILE}")
+    ha_task = asyncio.create_task(ha_poller())
     for row in autostart_devices():
         runners[row["id"]] = asyncio.create_task(playlist_runner(row["id"]))
         log.info(f"autostart: '{row['name']}' (id {row['id']})")
@@ -5268,6 +5608,7 @@ async def lifespan(app):
     try:
         yield
     finally:
+        ha_task.cancel()
         if _render_pool is not None:
             _render_pool.shutdown(wait=False, cancel_futures=True)
             _render_pool = None

@@ -1,8 +1,10 @@
 """Endpoint HTTP di PixelAnim Broadcast. La logica applicativa risiede in core.py."""
-from fastapi import APIRouter, Header, UploadFile, File, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import Response
 import math, re, secrets, os
 import core as core_runtime
+import credentials as cred_store
+from auth import require_role
 from core import *  # condivide funzioni, configurazione e stato runtime
 from core import _build_stats, _bump, _format_stats_text, _invalidate_palette_cache, _percentile, _pi, _render_in_pool, _scope_type, _stats, _tail_lines
 
@@ -227,7 +229,7 @@ def _check_input_token(authorization: str | None):
 async def get_external_inputs():
     values, revision = core_runtime.get_external_inputs()
     metadata = {key: {"updated_at": record.get("updated_at", 0)} for key, record in values.items()}
-    return {"inputs": metadata, "revision": revision}
+    return {"inputs": metadata, "revision": revision, "ha": core_runtime.ha_status_all()}
 
 
 @router.post("/api/inputs")
@@ -280,6 +282,121 @@ async def update_external_input(key: str, payload: dict, authorization: str | No
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return {"ok": True, "key": key, "value": number, "revision": revision}
+
+
+# ─── Credenziali per le fonti esterne (segreti mai restituiti al browser) ──────
+
+def _cred_or_404(cred_id):
+    c = cred_store.get_credential(cred_id)
+    if c is None:
+        raise HTTPException(404, "Credenziale non trovata")
+    return c
+
+
+@router.get("/api/credentials")
+async def list_credentials(_=Depends(require_role("admin"))):
+    try:
+        return {"credentials": cred_store.list_credentials(), "types": cred_store.CREDENTIAL_TYPES}
+    except cred_store.CredentialError as exc:
+        raise HTTPException(500, str(exc))
+
+
+@router.post("/api/credentials")
+async def create_credential(payload: dict, _=Depends(require_role("admin"))):
+    try:
+        return cred_store.save_credential(payload)
+    except cred_store.CredentialError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.put("/api/credentials/{cred_id}")
+async def update_credential(cred_id: int, payload: dict, _=Depends(require_role("admin"))):
+    try:
+        return cred_store.save_credential(payload, cred_id)
+    except KeyError:
+        raise HTTPException(404, "Credenziale non trovata")
+    except cred_store.CredentialError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.delete("/api/credentials/{cred_id}")
+async def remove_credential(cred_id: int, _=Depends(require_role("admin"))):
+    if not cred_store.delete_credential(cred_id):
+        raise HTTPException(404, "Credenziale non trovata")
+    return {"ok": True}
+
+
+@router.post("/api/credentials/{cred_id}/test")
+async def test_credential(cred_id: int, _=Depends(require_role("admin"))):
+    """Prova la connessione: Home Assistant (/api/) o API HTTP (GET sull'indirizzo)."""
+    c = _cred_or_404(cred_id)
+    if c["type"] not in ("homeassistant", "http"):
+        return {"ok": False, "message": "Prova non disponibile per questo tipo di credenziale"}
+    headers = {}
+    if c["type"] == "homeassistant":
+        url, headers["Authorization"] = c["url"] + "/api/", f"Bearer {c.get('secret', '')}"
+    else:
+        url = c["url"]
+        if c.get("secret"):
+            name = c.get("header") or "Authorization"
+            headers[name] = (f"Bearer {c['secret']}" if name.lower() == "authorization" else c["secret"])
+    try:
+        async with httpx.AsyncClient(timeout=10, verify=c.get("verify_tls", True)) as client:
+            r = await client.get(url, headers=headers)
+    except Exception as exc:
+        return {"ok": False, "message": f"Non raggiungibile: {type(exc).__name__}"}
+    if r.status_code == 401:
+        return {"ok": False, "message": "Credenziali rifiutate (401)"}
+    if r.status_code >= 400:
+        return {"ok": False, "message": f"Risposta {r.status_code}"}
+    if c["type"] == "homeassistant":
+        try:
+            info = await _ha_config(c)
+            version = info.get("version", "")
+            name = info.get("location_name", "")
+        except Exception:
+            version = name = ""
+        return {"ok": True, "message": "Connessione riuscita" + (f": {name}" if name else "") + (f" (Home Assistant {version})" if version else "")}
+    return {"ok": True, "message": f"Connessione riuscita (risposta {r.status_code})"}
+
+
+async def _ha_config(c):
+    async with httpx.AsyncClient(timeout=10, verify=c.get("verify_tls", True)) as client:
+        r = await client.get(c["url"] + "/api/config", headers={"Authorization": f"Bearer {c.get('secret', '')}"})
+        r.raise_for_status()
+        return r.json()
+
+
+@router.get("/api/credentials/{cred_id}/ha/entities")
+async def ha_entities(cred_id: int, _=Depends(require_role("admin"))):
+    """Entità di Home Assistant per la scelta nel nodo: id, nome, stato, unità e attributi numerici."""
+    c = _cred_or_404(cred_id)
+    if c["type"] != "homeassistant":
+        raise HTTPException(400, "Non è una connessione Home Assistant")
+    try:
+        async with httpx.AsyncClient(timeout=15, verify=c.get("verify_tls", True)) as client:
+            r = await client.get(c["url"] + "/api/states", headers={"Authorization": f"Bearer {c.get('secret', '')}"})
+    except Exception as exc:
+        raise HTTPException(502, f"Home Assistant non raggiungibile: {type(exc).__name__}")
+    if r.status_code == 401:
+        raise HTTPException(502, "Token di Home Assistant non valido (401)")
+    if r.status_code >= 400:
+        raise HTTPException(502, f"Home Assistant ha risposto {r.status_code}")
+    try:
+        states = r.json()
+    except ValueError:
+        raise HTTPException(502, "Risposta di Home Assistant non valida")
+    out = []
+    for st in states if isinstance(states, list) else []:
+        if not isinstance(st, dict) or "entity_id" not in st:
+            continue
+        attrs = st.get("attributes") or {}
+        nums = [k for k, v in attrs.items() if isinstance(v, (int, float)) and not isinstance(v, bool)][:20]
+        out.append({"entity_id": st["entity_id"], "name": str(attrs.get("friendly_name") or "")[:80],
+                    "state": str(st.get("state", ""))[:40], "unit": str(attrs.get("unit_of_measurement") or "")[:12],
+                    "attrs": nums})
+    out.sort(key=lambda e: e["entity_id"])
+    return {"entities": out[:3000]}
 
 
 @router.get("/api/animations")
@@ -989,6 +1106,7 @@ async def render_graph_preview(req: GraphRenderRequest):
     return {"total": result["total"], "width": req.width, "height": req.height,
             "external_revision": external_revision, "external_state": external_state,
             "external_specs": external_specs,
+            "ha_status": core_runtime.ha_status(req.graph),
             "frames": ["".join(f"{v:x}" for row in fr for v in row) for fr in result["frames"]],
             "values": {nid: _squash(v) for nid, v in result["values"].items()},
             "warnings": warnings,

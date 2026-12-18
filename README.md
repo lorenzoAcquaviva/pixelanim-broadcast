@@ -11,6 +11,7 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 - Automatic playlist start when the application starts
 - JSON import/export for graphs and export as animated GIF
 - Sign-in with username and password, user management from Settings
+- **Home Assistant** sensor values in graphs (temperature, weather, states), with credentials for external sources kept on the server
 
 [🇮🇹 Leggi in italiano](README.it.md)
 
@@ -56,6 +57,7 @@ Python dependencies: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `t
 ├── api.py               # REST endpoints
 ├── core.py              # renderer, graphs and playlist management
 ├── database.py          # SQLite database access
+├── credentials.py       # credentials for external sources (data/credentials.json)
 ├── VERSION              # installed version (see CHANGELOG.md)
 ├── static/
 │   ├── index.html       # web interface
@@ -161,6 +163,19 @@ curl -X POST http://localhost:9910/api/inputs \
 
 The node timeout is configurable; `0` means no expiry. When a value expires, the node uses its fallback value. The editor preview polls for updates, and active boards re-render when a value changes or expires while preserving the animation's current frame phase instead of jumping back to frame zero. Graphs using external inputs bypass the render cache.
 
+## Home Assistant and credentials
+
+The **Home Assistant** node reads the state of an entity (a sensor, the weather, a door…) and brings it into the graph as a number, to connect to blue ports like an External input: for example to write the temperature with a Text node, or to pick an icon with an If node.
+
+1. In **⚙ Settings → Credentials** create a credential of type **Home Assistant**: address (for example `http://homeassistant.local:8123`) and a **long-lived access token** (in Home Assistant: your profile → Security → Long-lived access tokens). **Test** checks that the connection works.
+2. In the editor add the **Home Assistant** node (value nodes group), choose the **Connection** and type the **Entity**: the field suggests Home Assistant's entities with their name and current state.
+3. Optional: **Attribute** reads an attribute instead of the state (for example `temperature` of `weather.home`; the field suggests the entity's numeric attributes); **Text → number** converts text states, for example `sunny=1, cloudy=2, rainy=3` for the weather (separated by commas, with a dot for decimals). `on`/`off` and similar states (`home`/`not_home`, `open`/`closed`) already become 1 and 0.
+4. **Refresh every (s)** sets how often the value is read (10 to 3600 seconds, 60 by default). Below the fields the node shows the last value read and its time, or the error (invalid token, entity not found, non-numeric state…).
+
+Broadcast queries Home Assistant from the server, and only for the nodes that need it: those in a graph open in the editor or playing on a board (reading stops 15 minutes after the last use). When the value changes, the preview and the boards update as with External inputs; if it does not change nothing is redrawn. If Home Assistant does not answer, the node keeps the last value for 3 readings (at least 5 minutes), then falls back to its **Default value**.
+
+**Credentials** can also be of type *HTTP API* (address, header and token), *Database* or *Other*: for now only the Home Assistant node uses them, the others are ready for future sources. Tokens and passwords are stored on the server in `data/credentials.json` (permissions 600, excluded from Git and from database backups) and are never sent back to the browser: when editing, the field stays empty and, if you leave it empty, the secret is kept. Only administrators can see and edit credentials.
+
 ## Configuration
 
 All settings are controlled through environment variables:
@@ -193,6 +208,7 @@ The database stores boards, playlists, graphs and settings (palette). Mount `/da
 Pages and APIs require signing in with a username and password. On **first start**, if no user exists, the sign-in page asks you to create the **administrator** (alternatively, the `ADMIN_USERNAME`/`ADMIN_PASSWORD` pair creates it at startup). Until the administrator has been created, anyone who can reach the page can do it: create it right after installing.
 
 - **⚙ Settings → My account**: change your own password (your other sessions are closed).
+- **⚙ Settings → Credentials** (administrators only): access to external sources such as Home Assistant (see [Home Assistant and credentials](#home-assistant-and-credentials)).
 - **⚙ Settings → Users** (administrators only): create, edit, disable and delete users and reset their passwords. At least one active administrator must always remain; you cannot disable or delete your own user.
 - For now there is a single role, **Administrator**, with full access.
 - **Sign out**, top right, ends the session. A session lasts `SESSION_TTL_DAYS` days from its last use.
@@ -385,6 +401,8 @@ The **Animation** node inserts a PixelAnim animation into the graph, for example
 | **Random** | yellow | Random value between min and max, changes every N frames; with seed and step |
 | **Width** | light blue | Measures the pixel width of its input (text, bitmap or any node) |
 | **Math** | green | A + B, A − B, A × B, A ÷ B; A and B can be numbers or connected to other value nodes |
+| **Format (printf)** | cyan | Builds a **text** from a printf template with A, B and C (numbers, connections or keyframes). Its output goes to the **Text** of a Text node or to A, B, C of another Format node. See below |
+| **Home Assistant** | light blue | State or attribute of a Home Assistant entity (sensor, weather…), converted to a number; see [Home Assistant and credentials](#home-assistant-and-credentials) |
 
 **Width.** Text, Time and Bitmap are measured from their content (even when wider than the board, including scrolling mode). *Colourize* and *Blink* are transparent. For other nodes, the bounding box of lit pixels on the board is used. With **Measure**, choose *Lit pixels* (from the first to the last lit pixel) or *Bounding box* (including empty columns; bitmap = 8 × scale). The **Offset** is added to the result. Outside the measured node's FROM/TO interval, width is 0.
 
@@ -407,6 +425,8 @@ Each node also has a **FROM/TO (seconds)** interval to limit its activity over t
 **Conditions (If node).** The condition uses **A** and **B** (blue ports: fixed value, connection or keyframes), **t** (seconds since the start of the cycle) and **k** (frame, from 0); you can write comparisons (`>`, `<`, `>=`, `<=`, `==` or `=`, `!=`), arithmetic (`+ - * / %`), `and`/`or`/`not` and `abs`, `min`, `max`, `round`. Examples: `A > B`, `t >= 3`, `A > 5 and B != 0`, `k % 16 < 8`. Below the field you can see whether the condition is currently true. Connect an **External input** to A to show a different icon depending on the received value (a temperature, for instance); with `t >= 3` one drawing switches to another after 3 seconds.
 
 **Loops (For node).** *i* runs from *From* to *To* inclusive, in increments of *Step* (taken as an absolute value; the direction follows From → To, so 7 → 0 counts down). A Step of 0 makes a single pass; there are at most 64 passes. Examples: a Pixel with X = i and For 0 → 14 step 2 lights the even columns; three concentric Circles with radius = i × 2 through Math; two nested For nodes (one on X, one on Y) draw a grid. To give each pass a different colour, put a **Colourize** node between the graphics and the For node and connect *i* to its **Colour**. From, To and Step can be connected or animated with keyframes, but not to the *i* of the same node. Outside the loop *i* equals *From*; Algorithmic nodes connected to *i* are not recomputed on each pass.
+
+**Composed text (Format node).** The template follows printf rules: `%d` integer, `%.1f` decimal with one digit, `%02d` two-digit integer with a leading zero, `%x` hexadecimal, `%s` text, `%%` for the % sign; A, B and C are used in order, or by position with `%1$d`, `%2$d`, `%3$d`. Examples: `Temp %.1f°C` with an External input or Home Assistant on A; `%02d:%02d` with two Time nodes; `Pass %d of %d`. To join more than three values, or two texts, connect a Format node to A, B or C of another one (with `%s`). The resulting text is at most 120 characters long.
 
 **Half the width.** Width → **Math** (A ÷ B, B = 2) → blue **X** port: centres an element relative to the measured text.
 
