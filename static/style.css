@@ -272,7 +272,7 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 #ngPalette .ngadd.ng-has-input .ng-node-label::before{content:'';position:absolute;left:-6px;top:8px;width:9px;height:12px;border:1px solid #999;border-radius:4px;background:#ddd}
 .ng-node-label{position:relative;display:flex;align-items:center;justify-content:center;flex:1;padding:0 7px;white-space:nowrap}
 #ngPalette .ng-node-pixel,#ngPalette .ng-node-line{--node-bg:#a9c0d2;--node-icon:#8da9c0}
-#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-arc,#ngPalette .ng-node-polygon,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
+#ngPalette .ng-node-rect,#ngPalette .ng-node-circle,#ngPalette .ng-node-arc,#ngPalette .ng-node-gauge,#ngPalette .ng-node-polygon,#ngPalette .ng-node-gradient,#ngPalette .ng-node-bitmap{--node-bg:#b8d9b5;--node-icon:#8eae8a}
 #ngPalette .ng-node-text,#ngPalette .ng-node-clock{--node-bg:#c6e7c8;--node-icon:#a4d2aa}
 #ngPalette .ng-node-subgraph,#ngPalette .ng-node-animation{--node-bg:#d7d7d7;--node-icon:#b9b9b9}
 #ngPalette .ng-node-algo,#ngPalette .ng-node-math,#ngPalette .ng-node-fmt{--node-bg:#d9c9e8;--node-icon:#b29bc9}

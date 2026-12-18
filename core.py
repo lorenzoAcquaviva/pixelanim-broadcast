@@ -905,7 +905,7 @@ GRAPH_VALUE_TYPES = GRAPH_SOURCE_TYPES | GRAPH_EXTERNAL_TYPES | GRAPH_MEASURE_TY
 GRAPH_CALC_TYPES = GRAPH_MEASURE_TYPES | GRAPH_DERIVED_TYPES | {"algo"}
 GRAPH_ALGO_BIND_PORTS = {"in1", "in2"}
 GRAPH_MATH_OPS = {"add", "sub", "mul", "div"}
-GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc", "subgraph", "animation", "algo", "viewport",
+GRAPH_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc", "gauge", "subgraph", "animation", "algo", "viewport",
                     "tr_from", "tr_to"}
 # "if" (Se) è insieme un modificatore (sceglie tra gli ingressi grafici "si" e "no") e un nodo numerico
 # (uscita "v": il valore se vera o se falsa, link con from_port "v").
@@ -931,6 +931,9 @@ GRAPH_FOR_BIND_PORTS = {"inizio", "fine", "passo"}
 GRAPH_FOR_MAX = 64                                     # giri al massimo per nodo Per
 GRAPH_TEXT_BIND_PORTS = {"text"}
 GRAPH_FMT_BIND_PORTS = {"va", "vb", "vc"}             # A, B, C del nodo Formato
+# Nodo Gauge, oltre a x, y, w, h e th: angoli, minimo, massimo, valore, lunghezza e spessore dell'indicatore
+GRAPH_GAUGE_BIND_PORTS = {"a0", "a1", "vmin", "vmax", "val", "len", "nth"}
+GRAPH_GAUGE_INDICATORS = {"line", "arrow", "dot", "tick", "bar"}
 GRAPH_FMT_MAX = 120                                    # caratteri del modello e del testo prodotto
 GRAPH_COLOR_BIND_PORTS = {"col"}                      # Colore del nodo Colora (indice della palette)
 MAX_GRAPH_NODES = 100
@@ -1052,7 +1055,8 @@ def _kf_ports(node_type):
         return GRAPH_MATH_BIND_PORTS
     if node_type in GRAPH_DRAW_TYPES:
         return (GRAPH_BIND_PORTS | (GRAPH_ALGO_BIND_PORTS if node_type == "algo" else set())
-                | (GRAPH_TEXT_BIND_PORTS if node_type == "text" else set()))
+                | (GRAPH_TEXT_BIND_PORTS if node_type == "text" else set())
+                | (GRAPH_GAUGE_BIND_PORTS if node_type == "gauge" else set()))
     return set()
 
 
@@ -1160,6 +1164,12 @@ def _resolve(p, key, time_values, binds_for_node, lo, hi, default):
     return _pi(p, key, lo, hi, default)
 
 
+def _resolve_num(p, key, time_values, binds_for_node, default):
+    """Come _resolve, ma senza arrotondare (valori misurati, non coordinate)."""
+    src = binds_for_node.get(key)
+    return _algo_num(time_values.get(src, default) if src else p.get(key, default))
+
+
 def graph_layers(graph):
     nodes = {n["id"]: n for n in graph.get("nodes", [])
              if isinstance(n, dict) and isinstance(n.get("id"), str)}
@@ -1196,7 +1206,8 @@ def graph_time_binds(graph):
               or (port in GRAPH_COLOR_BIND_PORTS and types.get(to) == "color")
               or (port in GRAPH_FMT_BIND_PORTS and types.get(to) == "fmt")
               or (port in GRAPH_ALGO_BIND_PORTS and types.get(to) == "algo")
-              or (port in GRAPH_TEXT_BIND_PORTS and types.get(to) == "text"))
+              or (port in GRAPH_TEXT_BIND_PORTS and types.get(to) == "text")
+              or (port in GRAPH_GAUGE_BIND_PORTS and types.get(to) == "gauge"))
         if not ok:
             continue
         if types[frm] in ("algo", "if", "for"):   # uscite numeriche con nome: "<id>.<1|2>", "<id>.v" o "<id>.i"
@@ -1522,6 +1533,11 @@ def check_graph(graph):
             fp_ = n.setdefault("params", {})
             for kk, dv in (("inizio", 0.0), ("fine", 7.0), ("passo", 1.0)):
                 fp_[kk] = _algo_num(_pf(fp_, kk, dv))
+        if n["type"] == "gauge":
+            gg = n.setdefault("params", {})
+            gg["ind"] = gg.get("ind") if gg.get("ind") in GRAPH_GAUGE_INDICATORS else "line"
+            for kk, dv in (("vmin", 0.0), ("vmax", 100.0), ("val", 50.0)):
+                gg[kk] = _algo_num(_pf(gg, kk, dv))
         if n["type"] == "fmt":
             mp_ = n.setdefault("params", {})
             mp_["fmt"] = str(mp_.get("fmt") if mp_.get("fmt") is not None else "")[:GRAPH_FMT_MAX]
@@ -1577,7 +1593,7 @@ def check_graph(graph):
             if port not in GRAPH_REPEAT_BIND_PORTS:
                 raise HTTPException(400, f"Porta '{port}' non valida per Ripetizioni")
         elif to_node["type"] in GRAPH_DRAW_TYPES:
-            if port not in GRAPH_BIND_PORTS and not (to_node["type"] == "algo" and port in GRAPH_ALGO_BIND_PORTS) and not (to_node["type"] == "text" and port in GRAPH_TEXT_BIND_PORTS):
+            if port not in _kf_ports(to_node["type"]):
                 raise HTTPException(400, f"Porta '{port}' non valida")
         elif to_node["type"] in GRAPH_DERIVED_TYPES or to_node["type"] == "color":
             if port not in _kf_ports(to_node["type"]):
@@ -2038,6 +2054,78 @@ def _draw_arc(canvas, cx, cy, r, start_deg, sweep_deg, thick, color, fill, width
             canvas[yy][xx] = color
 
 
+def _gauge_snap(c, d):
+    """Pixel più vicino a c + d, simmetrico rispetto al centro c (che può cadere a metà tra due pixel)."""
+    if abs(d) < 1e-9:
+        return int(math.floor(c + 0.5))
+    v = int(math.floor(c + abs(d) + 0.5 + 1e-9))
+    return v if d > 0 else int(2 * c) - v
+
+
+def _draw_gauge_arc(canvas, cx, cy, rx, ry, a0, a1, thick, color, width, height):
+    """Arco (anche ellittico) tra gli angoli a0 e a1, in qualsiasi ordine; spessore verso l'interno.
+    Con rx = ry è lo stesso bordo del nodo Arco."""
+    start, sweep = min(a0, a1), abs(a1 - a0)
+    ux, uy = max(rx, 0.5), max(ry, 0.5)
+
+    def inside(dx, dy):
+        return (dx / (rx + 0.5)) ** 2 + (dy / (ry + 0.5)) ** 2 <= 1.0 + 1e-9
+
+    inner = rx - thick + 0.5
+    for yy in range(max(0, math.floor(cy - ry)), min(height, math.ceil(cy + ry) + 1)):
+        for xx in range(max(0, math.floor(cx - rx)), min(width, math.ceil(cx + rx) + 1)):
+            dx, dy = xx - cx, yy - cy
+            if not inside(dx, dy):
+                continue
+            if rx == ry:
+                if inner > 0 and dx * dx + dy * dy < inner * inner:
+                    continue
+            elif (inside(dx - thick, dy) and inside(dx + thick, dy)
+                  and inside(dx, dy - thick) and inside(dx, dy + thick)):
+                continue
+            if sweep < 360 and (dx or dy):
+                a = (math.degrees(math.atan2(dx / ux, -dy / uy)) - start) % 360
+                if sweep + 1e-6 < a < 360 - 1e-6:
+                    continue
+            canvas[yy][xx] = color
+
+
+def _draw_gauge(canvas, x, y, w, h, a0, a1, frac, ind, length, nthick, track, thick, ca, cb, width, height):
+    """Indicatore a quadrante inscritto nel riquadro x, y, w, h (che contiene il giro completo: il perno è al centro).
+    Angoli in gradi, 0° in alto, senso orario; frac (0..1) è la posizione dell'indicatore tra a0 e a1.
+    length è la lunghezza dell'indicatore in % del raggio. ca = colore dell'arco, cb = colore dell'indicatore."""
+    rx, ry = (w - 1) / 2, (h - 1) / 2
+    cx, cy = x + rx, y + ry
+    if track:
+        _draw_gauge_arc(canvas, cx, cy, rx, ry, a0, a1, thick, ca, width, height)
+    ang = a0 + (a1 - a0) * frac
+    if ind == "bar":
+        if frac > 0:
+            _draw_gauge_arc(canvas, cx, cy, rx, ry, a0, ang, thick, cb, width, height)
+        return
+    rad = math.radians(ang)
+    vx, vy = rx * math.sin(rad), -ry * math.cos(rad)
+
+    def at(f):
+        return _gauge_snap(cx, vx * f), _gauge_snap(cy, vy * f)
+
+    tx, ty = at(length / 100)
+    if ind == "dot":
+        _plot_line(canvas, tx, ty, tx, ty, cb, width, height, nthick)
+        return
+    sx, sy = at(1.0 if ind == "tick" else 0.0)            # la tacca parte dal bordo, la lancetta dal perno
+    _plot_line(canvas, sx, sy, tx, ty, cb, width, height, nthick)
+    size = math.hypot(vx, vy) * length / 100
+    if ind == "arrow" and size >= 1:
+        # Punta: due tratti a 45° all'indietro a partire dall'estremità.
+        head = max(2.0, size * 0.35)
+        back = math.atan2(-vy, -vx)
+        for side in (-1, 1):
+            b = back + side * math.pi / 4
+            _plot_line(canvas, tx, ty, _gauge_snap(tx, head * math.cos(b)), _gauge_snap(ty, head * math.sin(b)),
+                       cb, width, height, nthick)
+
+
 def _draw_polygon(canvas, cx, cy, r, sides, rot_deg, color, fill, width, height, inner_pct=0):
     """Poligono regolare: `sides` vertici a distanza r dal centro; con rotazione 0 il primo vertice è in alto.
     Con inner_pct > 0 è una stella a `sides` punte: tra una punta e l'altra c'è un vertice a r * inner_pct / 100.
@@ -2211,6 +2299,18 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
         sweep = _resolve(p, "ang", time_values, binds_for_node, 0, 360, 270)
         thick = _resolve(p, "th", time_values, binds_for_node, 1, 64, 1)
         _draw_arc(canvas, x, y, r, start, sweep, thick, color, p.get("fill", False), width, height)
+    elif t == "gauge":
+        def num(key, lo, hi, default):
+            return _resolve(p, key, time_values, binds_for_node, lo, hi, default)
+        vmin = _resolve_num(p, "vmin", time_values, binds_for_node, 0)
+        vmax = _resolve_num(p, "vmax", time_values, binds_for_node, 100)
+        val = _resolve_num(p, "val", time_values, binds_for_node, 50)
+        # Fuori scala l'indicatore si ferma all'estremo; con minimo > massimo la scala è rovesciata.
+        frac = max(0.0, min(1.0, (val - vmin) / (vmax - vmin))) if vmax != vmin else 0.0
+        _draw_gauge(canvas, x, y, num("w", 1, 256, 15), num("h", 1, 256, 15),
+                    num("a0", -3600, 3600, -90), num("a1", -3600, 3600, 90), frac, p.get("ind", "line"),
+                    num("len", 0, 100, 60), num("nth", 1, 16, 1), p.get("track", True), num("th", 1, 64, 1),
+                    _cid(p.get("color_a"), 1), _cid(p.get("color_b"), 2), width, height)
     elif t == "circle":
         r = _resolve(p, "r", time_values, binds_for_node, 0, 256, 4)
         ry = _resolve(p, "ry", time_values, binds_for_node, 0, 256, 0) if (p.get("ry") or binds_for_node.get("ry")) else 0
@@ -2621,7 +2721,7 @@ def _draw_animation(matrix, n, k, ctx):
         _blit(matrix, frame, n, ctx, "anim")
 
 
-_PADDABLE_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc"}
+_PADDABLE_DRAW_TYPES = {"pixel", "line", "rect", "text", "clock", "gradient", "bitmap", "circle", "polygon", "arc", "gauge"}
 
 
 def _eval_padded(node_id, k, ctx, ox, oy, cw, ch):

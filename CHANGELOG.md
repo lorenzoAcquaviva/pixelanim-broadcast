@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.19.0] - 2026-12-18
+
+- Nodi: nuovo nodo **Gauge**. Disegna un indicatore a quadrante che posiziona il valore corrente in proporzione tra minimo e massimo, tra un angolo iniziale e uno finale. L'indicatore può essere una linea, una freccia, un punto, una tacca sul bordo o un arco riempito, con colore diverso da quello dell'arco; posizione, dimensioni, angoli, valori, lunghezza e spessori si collegano ad altri nodi o si animano con i keyframe.
+
 ## [0.18.0] - 2026-12-18
 
 - Nodi: nuovo nodo **Formato (printf)**. Compone un testo da un modello con le regole di printf (`%d`, `%.1f`, `%02d`, `%s`…) e i valori A, B e C, da collegare al Testo di un nodo Testo: per esempio `Temp %.1f°C` o `%02d:%02d`. Più Formato si concatenano collegandone uno ad A, B o C di un altro.

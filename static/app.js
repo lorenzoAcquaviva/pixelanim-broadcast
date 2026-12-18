@@ -734,7 +734,7 @@ async function clearMessageQueue(){
 /* NODI */
 const SVGNS='http://www.w3.org/2000/svg';
 const NG_ALIGN=[['left','Sinistra'],['center','Centro'],['right','Destra']];
-const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
+const NG_DRAW_TYPES=['pixel','line','rect','gradient','bitmap','circle','polygon','arc','gauge','text','clock','subgraph','animation','algo','viewport','tr_from','tr_to'];
 const NG_MOD_TYPES=['repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','mix','if','for'];
 const NG_VALUE_TYPES=['value','time','random','width','math','fmt','algo','external','ha','progress','if','for'];
 const NG_EXTERNAL_TYPES=['external','ha'];   // valori che arrivano dal server (Input esterno, Home Assistant)
@@ -743,10 +743,12 @@ const NG_TYPES={
   pixel:{title:'Pixel',num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],rep:true,color:true,def:{x:0,y:0,color:1,nx:1,ny:1,dx:1,dy:1}},
   line:{title:'Linea',num:[['x','X1',-256,256],['y','Y1',-256,256],['x2','X2',-256,256],['y2','Y2',-256,256],['th','Spessore',1,16]],bind:['x','y','x2','y2'],rep:true,color:true,def:{x:0,y:0,x2:7,y2:7,th:1,color:1,nx:1,ny:1,dx:4,dy:4}},
   rect:{title:'Rettangolo',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',0,256],['h','Alt.',0,256]],bind:['x','y','w','h'],rep:true,chk:[['fill','Pieno']],color:true,def:{x:0,y:0,w:4,h:4,fill:false,color:1,nx:1,ny:1,dx:4,dy:4}},
-  gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:true,def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
+  gradient:{title:'Gradiente',num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256]],bind:['x','y','w','h'],sel:[['direction','Direzione',[['h','Orizzontale'],['v','Verticale']]]],rep:true,colors:['COLORE A','COLORE B'],def:{x:0,y:0,w:8,h:8,direction:'h',color_a:1,color_b:7,nx:1,ny:1,dx:8,dy:8}},
   bitmap:{title:'Bitmap 128x128',sel:[['modo','Colori',[['color','Colori della bitmap'],['mono','Monocromatico (colore del nodo)']]]],num:[['x','X',-256,256],['y','Y',-256,256],['scale','Scala',1,16]],bind:['x','y','scale'],color:true,def:{x:0,y:0,scale:1,w:8,h:8,frames:['0000000000000000000000000000000000000000000000000000000000000000'],color:1,modo:'color'}},
   circle:{title:'Cerchio / Ellisse',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio X',0,256],['ry','Raggio Y (0 = uguale a X)',0,256]],bind:['x','y','r','ry'],chk:[['fill','Pieno']],color:true,def:{x:4,y:4,r:3,ry:0,fill:true,color:1}},
   arc:{title:'Arco / Settore',num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['rot','Inizio (°)',-3600,3600],['ang','Ampiezza (°)',0,360],['th','Spessore',1,64]],bind:['x','y','r','rot','ang','th'],chk:[['fill','Pieno (settore)']],color:true,def:{x:4,y:4,r:3,rot:0,ang:270,th:1,fill:false,color:1}},
+  // Gauge: il riquadro X, Y, Largh., Alt. contiene il giro completo (perno al centro); float = porte con valori decimali.
+  gauge:{title:'Gauge',sel:[['ind','Indicatore',[['line','Linea'],['arrow','Freccia'],['dot','Punto'],['tick','Tacca sul bordo'],['bar','Arco riempito']]]],num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256],['a0','Angolo iniziale (°)',-3600,3600],['a1','Angolo finale (°)',-3600,3600],['vmin','Minimo',-1000000,1000000],['vmax','Massimo',-1000000,1000000],['val','Valore corrente',-1000000,1000000],['len','Lunghezza indicatore (%)',0,100],['nth','Spessore indicatore',1,16],['th','Spessore arco',1,64]],bind:['x','y','w','h','a0','a1','vmin','vmax','val','len','nth','th'],float:['vmin','vmax','val'],chk:[['track','Mostra arco']],colors:['COLORE ARCO','COLORE INDICATORE'],def:{ind:'line',x:0,y:0,w:15,h:15,a0:-90,a1:90,vmin:0,vmax:100,val:50,len:60,nth:1,th:1,track:true,color_a:1,color_b:2}},
   polygon:{title:'Poligono / Stella',sel:[['forma','Forma',[['poly','Poligono'],['star','Stella']]]],num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['lati','Lati / punte',3,10],['rot','Rotazione (°)',-3600,3600],['ri','Rientro stella (%)',5,95]],bind:['x','y','r','lati','rot','ri'],chk:[['fill','Pieno']],color:true,def:{forma:'poly',x:4,y:4,r:3,lati:5,rot:0,ri:50,fill:false,color:1}},
   text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
   clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
@@ -842,6 +844,8 @@ let ngVals={};
 function valueAt(id){const a=ngVals[id];return a&&a.length?a[ngK%a.length]:undefined}
 function fmtVal(v){if(typeof v==='string')return v===''?'«»':v.length>28?v.slice(0,27)+'…':v;return Number.isInteger(v)?String(v):String(Math.round(v*100)/100)}
 function readoutText(id,unit){const v=valueAt(id);return (v===undefined?'—':fmtVal(v))+(unit?' '+unit:'')}
+// Campi con valori decimali: tutti quelli del nodo (float:true) oppure solo le porte elencate (float:[...]).
+function isFloatPort(type,port){const f=NG_TYPES[type]?.float;return Array.isArray(f)?f.includes(port):!!f}
 function bindShown(v,isFloat){return typeof v==='string'?v:isFloat?v:Math.floor(v+0.5)}
 let ngZTop=10;
 let ngSel=new Set();                 // nodi selezionati nell'editor ('out' = nodo Uscita)
@@ -1341,6 +1345,7 @@ function nodeSummaryBase(n){
   if (n.type === 'line')      return `${L('Linea','Line')} (${p.x ?? 0},${p.y ?? 0})→(${p.x2 ?? 7},${p.y2 ?? 7})${Number(p.th) > 1 ? L(' sp.',' th.') + p.th : ''}` + rng;
   if (n.type === 'rect')      return `${L('Rettangolo','Rectangle')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
   if (n.type === 'arc')       return `${p.fill ? L('Settore','Sector') : L('Arco','Arc')} ${p.ang ?? 270}° r=${p.r ?? 3}${Number(p.rot) ? ` ${L('da','from')} ${p.rot}°` : ''}${!p.fill && Number(p.th) > 1 ? ` ${L('spess.','thick')} ${p.th}` : ''}` + rng;
+  if (n.type === 'gauge')     return `Gauge ${p.vmin ?? 0}…${p.vmax ?? 100} (${(en ? {line:'line',arrow:'arrow',dot:'dot',tick:'tick',bar:'filled arc'} : {line:'linea',arrow:'freccia',dot:'punto',tick:'tacca',bar:'arco riempito'})[p.ind || 'line']})` + rng;
   if (n.type === 'polygon')   return (p.forma === 'star' ? `${L('Stella','Star')} ${p.lati ?? 5} ${L('punte','points')} r=${p.r ?? 3}/${p.ri ?? 50}%` : `${L('Poligono','Polygon')} ${p.lati ?? 5} ${L('lati','sides')} r=${p.r ?? 3}`) + `${Number(p.rot) ? ` ${p.rot}°` : ''}${p.fill ? L(' pieno',' filled') : ''}` + rng;
   if (n.type === 'circle')    return ((Number(p.ry) > 0 && Number(p.ry) !== Number(p.r ?? 4)) ? `${L('Ellisse','Ellipse')} ${p.r ?? 4}×${p.ry}` : `${L('Cerchio','Circle')} r=${p.r ?? 4}`) + rng;
   if (n.type === 'gradient')  return `${L('Gradiente','Gradient')} ${p.w ?? 0}×${p.h ?? 0}` + rng;
@@ -2038,7 +2043,8 @@ function buildNode(n){
   (t.num||[]).forEach(([k,lb,min,max])=>{
     const i=document.createElement('input');i.type='number';i.min=min;i.max=max;i.value=n.params[k]??0;
     i.dataset.port=k;
-    if(t.float){ i.step='any'; i.dataset.float='1'; }
+    const isFloat=isFloatPort(n.type,k);
+    if(isFloat){ i.step='any'; i.dataset.float='1'; }
     let boundLink=null;
     if(t.bind && t.bind.includes(k)){
       boundLink=ng.graph.links.find(l=>l.to===n.id && l.to_port===k) || null;
@@ -2053,11 +2059,11 @@ function buildNode(n){
           const _fps = Math.min(30, Math.max(1, Number($('ngFps').value) || 8));
           const [_w,_h] = $('ngSize').value.split('x').map(Number);
           const _v = (NG_CALC_TYPES.includes(vn.type)||NG_EXTERNAL_TYPES.includes(vn.type)) ? valueAt(boundLink.from_port?`${vn.id}.${boundLink.from_port}`:vn.id) : evalValueJS(vn, (performance.now()-ngTimeOrigin)/1000, _fps, _w, _h);
-          if(_v!==undefined) i.value = bindShown(_v, !!t.float);
+          if(_v!==undefined) i.value = bindShown(_v, isFloat);
         }
       }
     }
-    i.onchange=()=>{ const raw=t.float?parseFloat(i.value):parseInt(i.value,10); const v=Math.min(max,Math.max(min,raw||0)); i.value=v;n.params[k]=v;ngChanged(); if(n.type==='algo') refreshAlgoInfo(n.id); };
+    i.onchange=()=>{ const raw=isFloat?parseFloat(i.value):parseInt(i.value,10); const v=Math.min(max,Math.max(min,raw||0)); i.value=v;n.params[k]=v;ngChanged(); if(n.type==='algo') refreshAlgoInfo(n.id); };
     const f=mkField(lb,i,true);
     if((n.type==='value' && k==='v') || (t.bind && t.bind.includes(k) && !boundLink)) kfField(n,k,i,f);
     if(k==='color_start' || k==='color_step'){
@@ -2100,7 +2106,7 @@ function buildNode(n){
   if(t.colors){
     const row=document.createElement('div');row.className='wide';
     row.style.display='grid';row.style.gridTemplateColumns='1fr 1fr';row.style.gap='6px';
-    row.append(mkField('COLORE A',colorPicker(n,'color_a')),mkField('COLORE B',colorPicker(n,'color_b')));
+    row.append(mkField(t.colors[0],colorPicker(n,'color_a')),mkField(t.colors[1],colorPicker(n,'color_b')));
     bd.appendChild(row);
   }
 
@@ -2717,7 +2723,7 @@ function kfPorts(n){
 }
 function kfPortLabel(n,port){const t=NG_TYPES[n.type];return [...(t.txt||[]),...(t.num||[])].find(x=>x[0]===port)?.[1]||port}
 // Valore come si vede nel campo: gli ingressi interi vengono arrotondati, come fa il render.
-function kfShown(n,v){return typeof v==='string'?v:String(NG_TYPES[n.type].float?kfRound(v):bindShown(v,false))}
+function kfShown(n,port,v){return typeof v==='string'?v:String(isFloatPort(n.type,port)?kfRound(v):bindShown(v,false))}
 function kfSec(k,fps){return Math.round(k/fps*1e6)/1e6}
 function kfFrame(key,fps){return Math.round(key.t*fps)}
 const KF_CURVES=[['linear','Lineare'],['in','Accelera'],['out','Rallenta'],['inout','Dolce']];
@@ -2770,7 +2776,7 @@ function kfToggle(n,port){
   const cur=kf.length?kfRound(kfEval(kf,k/ngFpsCur)):port==='text'?String(fixed??''):(Number(fixed)||0);
   if(kf.some(x=>kfFrame(x,ngFpsCur)===k)){
     const rest=kfWithout(kf,k,ngFpsCur);
-    if(!rest.length)n.params[port]=port==='text'?cur:Number(kfShown(n,cur));    // tolto l'ultimo, l'ingresso torna a un valore fisso
+    if(!rest.length)n.params[port]=port==='text'?cur:Number(kfShown(n,port,cur));    // tolto l'ultimo, l'ingresso torna a un valore fisso
     kfSave(n,port,rest);
   }else kfSave(n,port,kfWith(kf,k,cur,ngFpsCur));
 }
@@ -2784,7 +2790,7 @@ function kfField(n,port,inp,field){
     if(!kfOf(n,port).length){plain();return}
     let v=inp.value;                   // letto prima della pausa, che riscrive il campo (rotella del mouse senza focus)
     if(!isText){
-      v=(NG_TYPES[n.type].float?parseFloat(v):parseInt(v,10))||0;
+      v=(isFloatPort(n.type,port)?parseFloat(v):parseInt(v,10))||0;
       v=Math.max(Number(inp.min),Math.min(Number(inp.max),v));
     }
     if(!ngPaused)tlPlay(false);
@@ -2807,7 +2813,7 @@ function tlUpdate(){                   // a ogni frame: cursore, contatore e cam
   const ic=ngPaused?'▶':'⏸';if($('ngTlPlay').textContent!==ic)$('ngTlPlay').textContent=ic;
   document.querySelectorAll('#ngInner input[data-kf]').forEach(i=>{
     const nd=tlNode(i.dataset.kf);const kf=nd?kfOf(nd,i.dataset.port):[];if(!kf.length||i===document.activeElement)return;   // non toccare ciò che si sta scrivendo
-    const v=kfShown(nd,kfEval(kf,k/ngFpsCur));if(i.value!==v)i.value=v;
+    const v=kfShown(nd,i.dataset.port,kfEval(kf,k/ngFpsCur));if(i.value!==v)i.value=v;
   });
   document.querySelectorAll('#ngInner [data-kf-btn]').forEach(b=>{
     const nd=tlNode(b.dataset.kfBtn),kf=nd?kfOf(nd,b.dataset.kfPort):[];
@@ -4095,7 +4101,7 @@ document.querySelectorAll('.ngadd').forEach(b=>{
   b.textContent='';
   b.appendChild(label);
   // I nodi che elaborano o trasformano ricevono anche un ingresso.
-  if(['line','rect','circle','polygon','arc','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix','if','for'].includes(b.dataset.type)) b.classList.add('ng-has-input');
+  if(['line','rect','circle','polygon','arc','gauge','gradient','bitmap','text','clock','subgraph','animation','algo','repeat','combine','color','move','rotate','scale','mirror','blink','trail','viewport','width','mix','if','for'].includes(b.dataset.type)) b.classList.add('ng-has-input');
   b.onclick=()=>addNode(b.dataset.type);
   b.addEventListener('dragstart',e=>{
     e.dataTransfer.effectAllowed='copy';
