@@ -23,18 +23,17 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 
 ```
 ┌────────────┐  HTTP: animation and frame list    ┌────────────────────┐
-│  PixelAnim │◄───────────────────────────────────│                    │
-│  (:9900)   │                                    │  PixelAnim         │
-│            │◄──── WebSocket /api/esp/stream ────│  Broadcast (:9910) │
-└─────┬──────┘                                    │                    │
-      │ Native ESPHome API (noise, :6053)         │  SQLite (/data)    │
-      ▼                                           └─────────▲──────────┘
-┌────────────┐                                              │  browser / n8n / curl
-│ LED board  │                                              │
-└────────────┘                                          UI + REST API
+│  PixelAnim │◄───────────────────────────────────│  PixelAnim         │
+│  (:9900)   │                                    │  Broadcast (:9910) │
+└────────────┘                                    │                    │
+┌────────────┐  Native ESPHome API (noise, :6053) │  SQLite (/data)    │
+│ LED board  │◄───────────────────────────────────│                    │
+└────────────┘                                    └─────────▲──────────┘
+                                                            │  browser / n8n / curl
+                                                        UI + REST API
 ```
 
-Broadcast asks PixelAnim to send frames to the boards through its `/api/esp/stream` WebSocket. Boards are configured in Broadcast (IP address or hostname, port, `noise_psk` key, dimensions, colour and rotation).
+Broadcast only reads animations from PixelAnim; it sends frames **directly to the boards**, using a dedicated process that keeps them on time even while the application is busy. Graphs, text and the clock therefore stay on air even when PixelAnim is off. Boards are configured in Broadcast (IP address or hostname, port, `noise_psk` key, dimensions, colour and rotation) and must be reachable from the container on the ESPHome API port (6053).
 
 ---
 
@@ -45,7 +44,7 @@ Broadcast asks PixelAnim to send frames to the boards through its `/api/esp/stre
 - One or more ESPHome boards running compatible firmware (streaming services) and configured with the `noise_psk` key
 - Firmware-supported dimensions: **8×8, 32×8, 16×16** (see `FIRMWARE_DIMS` in `core.py`)
 
-Python dependencies: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `tzdata`.
+Python dependencies: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets`, `pydantic`, `tzdata`.
 
 ---
 
@@ -57,6 +56,8 @@ Python dependencies: `fastapi`, `uvicorn`, `httpx`, `websockets`, `pydantic`, `t
 ├── api.py               # REST endpoints
 ├── core.py              # renderer, graphs and playlist management
 ├── database.py          # SQLite database access
+├── esp_client.py        # commands to the sending process
+├── esp_stream.py        # process that sends frames to the boards
 ├── credentials.py       # credentials for external sources (data/credentials.json)
 ├── VERSION              # installed version (see CHANGELOG.md)
 ├── static/
@@ -91,13 +92,12 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The service exposes port `9910`. In `.env`, set `PIXELANIM_URL` to the HTTP address of the PixelAnim backend. If `PIXELANIM_WS` is left empty (the default), the WebSocket address is derived automatically: `http://` becomes `ws://` and `https://` becomes `wss://`, while keeping the `/api/esp/stream` path. Set `PIXELANIM_WS` only if the WebSocket uses a different host or path.
+The service exposes port `9910`. In `.env`, set `PIXELANIM_URL` to the HTTP address of the PixelAnim backend.
 
 Example with the backend running on another LAN server:
 
 ```dotenv
 PIXELANIM_URL=http://192.168.1.50:9900
-PIXELANIM_WS=
 ```
 
 The backend must be reachable and resolvable **from inside the Broadcast container**, not just from the browser or the computer used to open the page.
@@ -187,7 +187,10 @@ All settings are controlled through environment variables:
 | `PLAYLIST_API_TOKEN` | empty (API disabled) | Bearer token required to activate API playlists |
 | `ADMIN_USERNAME` · `ADMIN_PASSWORD` | empty | If set and no user exists yet, this administrator is created at startup (see *Users and sign-in*) |
 | `SESSION_TTL_DAYS` | `30` | Days of inactivity after which a session expires and you must sign in again |
-| `PIXELANIM_WS` | derived from `PIXELANIM_URL` + `/api/esp/stream` | Optional WebSocket address override |
+| `STREAM_SERVICE` · `COLOR_SERVICE` · `STOP_SERVICE` | `mostra_frame` · `mostra_frame_colore` · `ferma_stream` | Action names in the board firmware; change them only if your firmware uses different ones |
+| `ACK_TIMEOUT` | `2.0` | Seconds to wait for a frame to be confirmed (with *Frame delivery confirmation*) |
+| `STREAM_VIA_PIXELANIM` | `0` | Temporary: with `1`, frames go through the PixelAnim WebSocket, as in previous versions |
+| `PIXELANIM_WS` | derived from `PIXELANIM_URL` + `/api/esp/stream` | Address of that WebSocket; only used with `STREAM_VIA_PIXELANIM=1` |
 | `DEVICES_DB` | `/data/devices.db` | SQLite database path |
 | `TZ` | `Europe/Rome` | Time zone used by the clock |
 | `BROADCAST_PORT` | `9910` | Port published on the Docker host |
@@ -276,6 +279,7 @@ The **Solo** button is for a quick test: the rows in Solo (more than one is fine
 Other features:
 
 - **Automatic start**: configure each board to start its playlist when Broadcast starts.
+- **Random playback**: every active item is shown, in shuffled order, before any of them repeats; the list is then reshuffled.
 - **Import from another board**: copy a board's playlist to another board (replace or append).
 
 ### Frame delivery confirmation (experimental)
@@ -283,9 +287,9 @@ Other features:
 The **Frame delivery confirmation** option, in each board's playlist, selects how frames are sent. It can be changed while the board is streaming, to compare the two modes:
 
 - **Off** (default): frames leave at a fixed pace, without waiting. If the network slows down they are not lost, but they queue up and arrive late, all at once.
-- **On**: frames are sent one at a time, waiting for the board to reply; frames that expire meanwhile are skipped, so the animation stays on time. If the board does not reply within `ACK_TIMEOUT` (a PixelAnim variable, 2 s) the connection is reopened.
+- **On**: frames are sent one at a time, waiting for the board to reply; frames that expire meanwhile are skipped, so the animation stays on time. If the board does not reply within `ACK_TIMEOUT` (2 s) the connection is reopened.
 
-Below the playlist status you can see the actual FPS, the confirmed, skipped, rejected and unanswered frames, and the reply times (also in `stream`, inside `GET /api/playlists/status`). A confirmation means the board received and accepted the frame, not that the LEDs displayed it. It requires ESPHome 2025.12 or later with `supports_response` and `api.respond` on the `mostra_frame` / `mostra_frame_colore` actions, and a PixelAnim version that supports confirmation; otherwise streaming works as with the option off, and the page says so.
+Below the playlist status you can see the actual FPS, the confirmed, skipped, rejected and unanswered frames, and the reply times (also in `stream`, inside `GET /api/playlists/status`). A confirmation means the board received and accepted the frame, not that the LEDs displayed it. It requires ESPHome 2025.12 or later with `supports_response` and `api.respond` on the `mostra_frame` / `mostra_frame_colore` actions; otherwise streaming works as with the option off, and the page says so.
 
 ### Urgent messages (n8n, Home Assistant, scripts)
 
@@ -557,7 +561,7 @@ FastAPI's interactive documentation is available at `/docs`.
 
 ## Development
 
-- The backend is split into `main.py`, `api.py`, `core.py` and `database.py`; the frontend is a build-free page (`static/index.html`) with logic in `static/app.js`.
+- The backend is split into `main.py`, `api.py`, `core.py`, `database.py` and the sending process (`esp_client.py`, `esp_stream.py`); the frontend is a build-free page (`static/index.html`) with logic in `static/app.js`.
 - To add a board dimension supported by the firmware, update `FIRMWARE_DIMS` in `core.py`.
 - Adding a node type requires two changes: the server-side definition (`GRAPH_*_TYPES`, validation in `check_graph` and rendering) and the entry in the frontend's `NG_TYPES`, plus the button in the **Add** menu.
 - The node canvas has the same dimensions in the frontend (`NG_CW`, `NG_CH`) and backend (`GRAPH_CANVAS_W`, `GRAPH_CANVAS_H`): if you change them, update both.

@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
+import esp_client
 from database import (
     DEVICES_DB, PALETTE_CACHE_TTL, init_devices_db, device_db, public_device,
     autostart_devices, get_device, item_dict, playlist_items, save_playlist,
@@ -41,6 +42,9 @@ PIXELANIM_WS = os.getenv("PIXELANIM_WS") or (
     PIXELANIM_URL.replace("https://", "wss://").replace("http://", "ws://")
     + "/api/esp/stream"
 )
+# I frame vanno direttamente alle board; con 1 passano ancora dal WebSocket di PixelAnim
+# (percorso precedente, tenuto per confronto: si toglierà insieme a PIXELANIM_WS).
+STREAM_VIA_PIXELANIM = os.getenv("STREAM_VIA_PIXELANIM", "0").lower() in ("1", "true", "yes", "on")
 
 
 FIRMWARE_DIMS = {(8, 8), (32, 8), (16, 16)}
@@ -4475,6 +4479,8 @@ async def _prewarm_loop():
 # ─── Streaming verso ESPHome ─────────────────────────────────────────────────
 
 class BoardLink:
+    """Collegamento con una board passando dal WebSocket di PixelAnim (vedi DirectBoardLink)."""
+
     def __init__(self, host, port, key, color=False, width=8, height=8, ack=False):
         self.host, self.port, self.key, self.color = host, port, key, color
         self.width, self.height = int(width), int(height)
@@ -4517,6 +4523,14 @@ class BoardLink:
         self._switching = False
         self._reset_stats()
 
+    def _on_event(self, msg):
+        if msg.get("type") == "error":
+            self.last_error = msg.get("detail", "Errore dalla board")
+        elif msg.get("type") == "sent":
+            self.last_error = None
+            self._stats = msg
+            self._samples.append((time.monotonic(), int(msg.get("n") or 0)))
+
     def _reset_stats(self):
         self._stats = {}
         self._since = time.monotonic()
@@ -4527,7 +4541,7 @@ class BoardLink:
         (senza ripristinarne l'effetto precedente) e l'animazione in onda riprende dal punto in cui era."""
         async with self._lock:
             self.ack = bool(ack)
-            if self.closed or self.ws is None:
+            if self.closed:
                 return                        # vale dalla prossima apertura
             await self._send({"type": "stop"})
             await asyncio.sleep(0.15)         # lascia partire il frame già in consegna
@@ -4564,16 +4578,12 @@ class BoardLink:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
-                if msg.get("type") == "error":
-                    self.last_error = msg.get("detail", "Errore dalla board")
-                    if self._switching:
-                        break                 # riapertura non riuscita: il runner si ricollega da capo
-                elif msg.get("type") == "ready":
+                if msg.get("type") == "ready":
                     self._on_ready(msg)
-                elif msg.get("type") == "sent":
-                    self.last_error = None
-                    self._stats = msg
-                    self._samples.append((time.monotonic(), int(msg.get("n") or 0)))
+                else:
+                    self._on_event(msg)
+                    if msg.get("type") == "error" and self._switching:
+                        break                 # riapertura non riuscita: il runner si ricollega da capo
         except Exception:
             pass
         finally:
@@ -4627,6 +4637,59 @@ class BoardLink:
             await asyncio.gather(reader, return_exceptions=True)
 
 
+class DirectBoardLink(BoardLink):
+    """Collegamento diretto con la board: stessa interfaccia, ma i frame partono dal nostro processo di invio
+    (esp_client.py / esp_stream.py)."""
+
+    session = None
+
+    async def open(self):
+        self.ip = await resolve_host(self.host)
+        if not ipaddress.ip_address(self.ip).is_private:
+            raise PlayError("Serve un indirizzo IP della rete locale", 400)
+        await self._open_session()
+
+    async def _open_session(self):
+        session = esp_client.StreamSession(self.ip, self.port, self.key, self.color, ack=self.ack,
+                                           on_event=self._on_event, on_lost=self._on_lost)
+        try:
+            await session.open()
+        except Exception as exc:
+            self.closed = True
+            self.last_error = str(exc) or exc.__class__.__name__
+            raise PlayError(self.last_error)
+        self.session = session
+        self.closed = False
+        self.last_error = None
+        self._on_ready({"ack": session.ack_active})
+        log.info(f"[stream] aperto verso {self.ip} ({'colore' if self.color else 'singolo'}"
+                 f"{', con conferma' if session.ack_active else ''})")
+
+    def _on_lost(self, detail):
+        self.last_error = detail
+        self.closed = True                    # il runner si ricollega da capo
+
+    async def _send(self, payload):
+        if self.closed or self.session is None:
+            raise PlayError("Connessione con la board chiusa")
+        kind = payload["type"]
+        if kind in ("stop", "play", "cplay"):
+            try:
+                self.session.stop() if kind == "stop" else self.session.play(payload)
+            except esp_client.StreamError as exc:
+                raise PlayError(str(exc))
+        elif kind == "open":                  # cambio di modalità (set_ack): la board resta sull'ultimo frame
+            session, self.session = self.session, None
+            await session.close(restore=False)
+            await self._open_session()
+
+    async def close(self):
+        self.closed = True
+        session, self.session = self.session, None
+        if session is not None:
+            await session.close()
+
+
 async def ensure_link(device, link, color):
     w, h = int(device["width"]), int(device["height"])
     if (link is not None and not link.closed
@@ -4634,11 +4697,19 @@ async def ensure_link(device, link, color):
         return link
     if link is not None:
         await link.close()
+    # Un collegamento rimasto da una riproduzione interrotta trasmetterebbe insieme a quello nuovo.
+    left = links.pop(device["id"], None)
+    if left is not None and left is not link:
+        await left.close()
     # La conferma si legge dal database: chi trasmette può avere una copia della board precedente al cambio.
     row = get_device(device["id"])
-    new = BoardLink(device["host"], device["port"], device["api_key"], color, w, h,
-                    ack=bool(row is not None and row["ack"]))
+    new = (BoardLink if STREAM_VIA_PIXELANIM else DirectBoardLink)(
+        device["host"], device["port"], device["api_key"], color, w, h,
+        ack=bool(row is not None and row["ack"]))
     await new.open()
+    # Registrato subito: se chi trasmette viene fermato prima di riceverlo (per esempio durante una
+    # transizione), chi lo ferma lo trova qui e lo chiude.
+    links[device["id"]] = new
     return new
 
 
@@ -5333,8 +5404,9 @@ async def stop_all():
     for task in list(message_tasks.values()):
         task.cancel()
     await asyncio.gather(*message_tasks.values(), return_exceptions=True)
-    for key in set(runners) | set(links) | set(api_board_workers) | set(test_runs):
-        await stop_device(key)
+    # Tutte insieme: una board che non risponde non deve consumare il tempo di chiusura delle altre.
+    keys = set(runners) | set(links) | set(api_board_workers) | set(test_runs)
+    await asyncio.gather(*(stop_device(key) for key in keys), return_exceptions=True)
 
 
 message_queues = {}
@@ -5494,11 +5566,34 @@ async def run_periodic_pause(device_id, device, cfg, link):
     return link
 
 
+# Riproduzione casuale: un "mazzo" per board e fascia oraria. Vive fuori dal runner, così un palinsesto API,
+# un test o uno stop/avvio non fanno ricominciare il giro da capo.
+_shuffle_decks = {}   # (device_id, slot_id) -> {"sig", "rest": indici ancora da mandare in onda, "last"}
+
+
+def next_shuffled(device_id, slot_id, active):
+    """Prossimo elemento (indice, item) in ordine casuale: prima di ripetersi passano tutti gli elementi attivi.
+    Finito il mazzo si rimescola, senza ripartire dall'ultimo mostrato. Se cambia l'elenco degli elementi attivi
+    (non le loro impostazioni, come durata o luminosità) si ricomincia con un mazzo nuovo."""
+    sig = [(i, it.get("type"), it.get("animation_id"), it.get("graph_id"), it.get("text")) for i, it in active]
+    deck = _shuffle_decks.setdefault((device_id, slot_id), {"sig": None, "rest": [], "last": None})
+    if deck["sig"] != sig:
+        deck["sig"], deck["rest"] = sig, []
+    if not deck["rest"]:
+        rest = [i for i, _ in active]
+        random.shuffle(rest)
+        if len(rest) > 1 and rest[0] == deck["last"]:
+            j = random.randrange(1, len(rest))
+            rest[0], rest[j] = rest[j], rest[0]
+        deck["rest"] = rest
+    idx = deck["last"] = deck["rest"].pop(0)
+    return idx, dict(active)[idx]
+
+
 async def playlist_runner(device_id, override=None, resume_state=None, once=False):
     runner_context[device_id] = {"override": override, "once": once}
     st = runner_status[device_id] = {"running": True, "index": None, "total": 0, "error": None}
     link = None
-    last_idx = None
     last_item = None
     pp_t0 = time.monotonic()      # inizio della riproduzione dopo l'ultima pausa periodica
 
@@ -5552,14 +5647,19 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                 st["error"] = "Board eliminata"
                 return
 
+            shuffle = override is None and bool(dev_check["shuffle"])
             if resume_state and resume_state.get("indices"):
                 by_index = {i: it for i, it in active}
                 indices = list(resume_state["indices"])
                 step_list = [(i, by_index[i]) for i in indices if i in by_index]
+                if shuffle:
+                    step_list = step_list[:1]   # finisce l'elemento interrotto, poi prosegue il mazzo
+                if not step_list:               # gli elementi da riprendere non sono più attivi
+                    resume_state = None
+                    continue
                 resume_state = dict(resume_state)
-            elif override is None and dict(dev_check).get("shuffle") and len(active) > 1:
-                pool = [pair for pair in active if pair[0] != last_idx] or active
-                step_list = [random.choice(pool)]
+            elif shuffle and len(active) > 1:
+                step_list = [next_shuffled(device_id, slot_id, active)]
             else:
                 step_list = active
 
@@ -5643,7 +5743,6 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                                     else (external_input_revision() if live_external else None))
                     external_expiry = item_external_next_expiry(item) if live_external else None
                     ha_touch = time.monotonic()
-                    last_idx = idx
                     if link is not None:
                         links[device_id] = link
                     else:
@@ -5763,6 +5862,10 @@ async def lifespan(app):
     _setup_logging()                          # ← nuova riga
     init_devices_db()
     _render_pool = _make_render_pool()
+    # I worker partono subito: con «fork», nati più tardi, erediterebbero i pipe del processo di invio, che non
+    # si accorgerebbe più della chiusura di Broadcast.
+    await asyncio.get_running_loop().run_in_executor(_render_pool, int)
+    log.info(f"invio dei frame: {'tramite PixelAnim (' + PIXELANIM_WS + ')' if STREAM_VIA_PIXELANIM else 'diretto alle board'}")
     log.info(f"render pool: {_render_pool._max_workers} worker "
              f"(method={os.getenv('RENDER_MP_METHOD', 'fork')})")
     if RENDER_CACHE_DISABLED:
@@ -5789,7 +5892,4 @@ async def lifespan(app):
             _render_pool.shutdown(wait=False, cancel_futures=True)
             _render_pool = None
         await stop_all()
-
-
-
-
+        await esp_client.shutdown()

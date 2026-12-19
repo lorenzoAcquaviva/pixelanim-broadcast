@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.21.0] - 2026-12-19
+
+- I frame vanno **direttamente da Broadcast alle board**, senza più passare da PixelAnim, che serve solo per leggere le animazioni. Grafi, testo e orologio restano in onda anche con PixelAnim spento. Il container deve raggiungere le board sulla porta dell'API ESPHome (6053). Se in PixelAnim avevi cambiato `STREAM_SERVICE`, `COLOR_SERVICE`, `STOP_SERVICE` o `ACK_TIMEOUT`, riporta gli stessi valori in Broadcast. Per tornare temporaneamente al percorso precedente: `STREAM_VIA_PIXELANIM=1`.
+- Board: fermando un palinsesto durante una transizione, il collegamento appena aperto poteva restare attivo e continuare a trasmettere insieme alla riproduzione successiva.
+- Palinsesti: la **riproduzione casuale** manda in onda tutti gli elementi attivi prima di ripeterne uno, poi rimescola; prima ogni elemento veniva estratto a caso e alcuni potevano tornare più volte mentre altri non comparivano. Il giro prosegue anche dopo l'interruzione di un palinsesto API.
+- Palinsesti: corretto il blocco dell'applicazione che poteva verificarsi attivando la riproduzione casuale, o disattivando gli elementi sospesi, mentre un palinsesto API era in onda.
+
 ## [0.20.0] - 2026-12-19
 
 - Palinsesti: opzione sperimentale **Conferma di ricezione dei frame** per ogni board (spenta di default). Con la conferma si invia un frame alla volta aspettando la risposta della board e si saltano quelli nel frattempo scaduti. Si cambia anche mentre la board trasmette, e sotto lo stato compaiono le statistiche: FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta. Serve un PixelAnim recente e, sulla board, ESPHome 2025.12 o successivo con `supports_response`.

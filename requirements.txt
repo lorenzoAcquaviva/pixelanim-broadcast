@@ -5,3 +5,4 @@ websockets==15.0.1
 tzdata>=2025.2
 Pillow>=10.0.0
 python-multipart>=0.0.9
+aioesphomeapi==45.3.1
