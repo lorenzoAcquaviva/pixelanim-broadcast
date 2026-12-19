@@ -336,7 +336,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <label class="check"><input id="ngPalLock" type="checkbox"> Blocca la palette (manuale)</label>
 <div id="ngPalInfo" class="muted"></div>
 <div class="pvRow">
-<div><label for="ngSize">MISURE</label><select id="ngSize"><option value="8x8">8×8</option><option value="16x16">16×16</option><option value="32x8">32×8</option></select></div>
+<div><label for="ngSize">MISURE</label><select id="ngSize"><option value="8x8">8×8</option><option value="16x16">16×16</option><option value="32x8">32×8</option><option value="32x32">32×32</option></select></div>
 <div><label for="ngFps">FPS</label><input id="ngFps" type="number" min="1" max="30" value="8"></div>
 </div>
 <h3>PROVA SU BOARD</h3>
@@ -423,10 +423,10 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <div><label for="devicePort">PORTA API</label><input id="devicePort" type="number" value="6053" min="1" max="65535"></div>
 <div><label for="deviceKey">CHIAVE noise_psk</label><input id="deviceKey" type="password" autocomplete="new-password"></div>
 <div><label for="deviceWidth">LARGHEZZA (LED)</label><select id="deviceWidth"><option>8</option><option>16</option><option>32</option></select></div>
-<div><label for="deviceHeight">ALTEZZA (LED)</label><select id="deviceHeight"><option>8</option><option>16</option></select></div>
+<div><label for="deviceHeight">ALTEZZA (LED)</label><select id="deviceHeight"><option>8</option><option>16</option><option>32</option></select></div>
 <div><label for="deviceColor">TIPO</label><select id="deviceColor"><option value="0">Monocromatica</option><option value="1">A colori (palette)</option></select></div>
 <div><label for="deviceRotate">ORIENTAMENTO</label><select id="deviceRotate"><option value="0">Normale</option><option value="1">Ruotata di 180°</option></select></div>
-<div><label for="deviceScale">INGRANDIMENTO</label><select id="deviceScale"><option value="1">Nessuno (1×)</option><option value="2">2× (8×8 → 16×16)</option></select></div>
+<div><label for="deviceScale">INGRANDIMENTO</label><select id="deviceScale"><option value="1">Nessuno (1×)</option><option value="2">2× (8×8 → 16×16)</option><option value="4">4× (8×8 → 32×32)</option></select></div>
 <div><label for="deviceTextFps">FPS TESTO (1–30)</label><input id="deviceTextFps" type="number" min="1" max="30" value="10"></div>
 <div class="dev-icon-field"><label>ICONA NEL PALINSESTO</label>
 <div id="deviceIconPicker" class="icon-picker"></div>

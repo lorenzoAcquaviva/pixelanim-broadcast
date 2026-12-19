@@ -716,7 +716,7 @@
   "Con “Adatta” e “Stira” non viene tagliato nulla. Per ritagliare scegli “Riempi”.": "With “Fit” and “Stretch” nothing is cropped. To crop, choose “Fill”.",
   "Usa “Riempi” per ritagliare": "Use “Fill” to crop",
   "Nessun ritaglio: l’originale ha già le stesse proporzioni del risultato.": "No crop: the original already has the same proportions as the result.",
-  "Ingrandisce ogni pixel (es. 8×8 → 16×16).": "Enlarges each pixel (e.g. 8×8 → 16×16).",
+  "Ingrandisce ogni pixel (es. 2×: 8×8 → 16×16).": "Enlarges each pixel (e.g. 2×: 8×8 → 16×16).",
   "Vuoto = mantieni": "Empty = keep",
   "Nessun pixel.": "No pixels.",
   "GRAFO (NODI)": "GRAPH (NODES)",

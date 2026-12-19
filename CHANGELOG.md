@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.22.0] - 2026-12-20
+
+- Nuovo formato **32×32**: si sceglie nelle Impostazioni della board, nell'anteprima dell'editor dei nodi e come dimensione del nodo Grafo. Il firmware della board deve accettare i frame più lunghi (256 cifre hex a un colore, 1024 a colori).
+- Palinsesti: **Zoom 4×**, per mostrare un'animazione 8×8 a tutto schermo su una board 32×32.
+
 ## [0.21.0] - 2026-12-19
 
 - I frame vanno **direttamente da Broadcast alle board**, senza più passare da PixelAnim, che serve solo per leggere le animazioni. Grafi, testo e orologio restano in onda anche con PixelAnim spento. Il container deve raggiungere le board sulla porta dell'API ESPHome (6053). Se in PixelAnim avevi cambiato `STREAM_SERVICE`, `COLOR_SERVICE`, `STOP_SERVICE` o `ACK_TIMEOUT`, riporta gli stessi valori in Broadcast. Per tornare temporaneamente al percorso precedente: `STREAM_VIA_PIXELANIM=1`.

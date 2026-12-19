@@ -1,6 +1,6 @@
 # PixelAnim Broadcast
 
-Palinsesto e trasmissione in tempo reale per le **board LED ESPHome** (matrici 8×8, 16×16, 32×8, monocromatiche o a colori).
+Palinsesto e trasmissione in tempo reale per le **board LED ESPHome** (matrici 8×8, 16×16, 32×8, 32×32, monocromatiche o a colori).
 
 Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board: le **legge da PixelAnim**, le monta in un *palinsesto* (loop di elementi programmati) e le **trasmette in streaming** alle board, insieme a testo, orologio, pause e animazioni generate da **grafi a nodi**.
 
@@ -41,7 +41,7 @@ Da PixelAnim Broadcast legge solo le animazioni; i frame li invia **direttamente
 - Python 3.12+ (usa `zoneinfo`, `pydantic` v2 e `math.lcm`)
 - Un'istanza di **PixelAnim** raggiungibile via rete
 - Una o più board ESPHome con il firmware compatibile (servizi di streaming) e la chiave `noise_psk`
-- Dimensioni supportate dal firmware: **8×8, 32×8, 16×16** (vedi `FIRMWARE_DIMS` in `core.py`)
+- Dimensioni supportate dal firmware: **8×8, 32×8, 16×16, 32×32** (vedi `FIRMWARE_DIMS` in `core.py`)
 
 Dipendenze Python: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets`, `pydantic`, `tzdata`.
 
@@ -200,7 +200,7 @@ Tutto si regola con variabili d'ambiente:
 | `RENDER_MP_METHOD` | `fork` | Metodo multiprocessing |
 | `RENDER_CACHE_DISABLED` | `0` | Imposta `1` per disattivare la cache dei render |
 | `RENDER_RESULT_MAX` | `8` | Numero massimo di risultati nella cache |
-| `RENDER_RESULT_MAX_FRAMES` | `24000` | Limite complessivo dei frame in cache |
+| `RENDER_RESULT_MAX_FRAMES` | `24000` | Limite complessivo dei frame in cache (un frame 32×32 vale 4) |
 | `PALETTE_CACHE_TTL` | `30` | Durata in secondi della cache delle palette |
 | `LOG_FILE` | `/data/pixelanim.log` | Percorso del file di log |
 
@@ -350,7 +350,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo, **Ctrl+Z** annulla l'ultima modifica e **Ctrl+Y** (o Ctrl+Maiusc+Z) la ripristina (fino a 100 passi, ricominciano da capo aprendo un altro grafo; sopra l'editor pixel art valgono per i pixel).
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
 - L'icona 🗄 accanto a ogni nome **archivia** il grafo o la transizione (per esempio le prove): sparisce dal menu, dai palinsesti e dal nodo Grafo, e si ritrova nel menu **Archivio** lì accanto, da cui si può aprire o ripristinare con ↩. I palinsesti e i grafi che lo usano già continuano a riprodurlo; nei loro selettori compare come «(archiviato)».
-- Le **misure** dell'anteprima (8×8, 16×16, 32×8) si salvano con il grafo e tornano quando lo riapri. Non sono un vincolo: puoi cambiarle quando vuoi e il grafo funziona su qualsiasi board. I grafi salvati in precedenza le memorizzano al prossimo salvataggio.
+- Le **misure** dell'anteprima (8×8, 16×16, 32×8, 32×32) si salvano con il grafo e tornano quando lo riapri. Non sono un vincolo: puoi cambiarle quando vuoi e il grafo funziona su qualsiasi board. I grafi salvati in precedenza le memorizzano al prossimo salvataggio.
 - **⌖ Inquadra** mostra tutti i nodi.
 - Il pannello dell'**anteprima** a destra si allarga o si stringe trascinandone il bordo sinistro (doppio clic: larghezza normale); con **»** si riduce a una striscia per dare più spazio al grafo, con **«** si riapre.
 - Ogni nodo si può **comprimere** (▾/▸), **rinominare** (doppio clic sull'intestazione o ✎), **duplicare** (⧉) ed **eliminare** (✕). **Comprimi/Espandi** agisce su tutti i nodi.
@@ -388,7 +388,7 @@ Doppio clic su una porta per scollegarla: su un ingresso toglie il suo collegame
 Il nodo **Grafo** inserisce un grafo già salvato come se fosse un'immagine animata, e lo posiziona dove vuoi. Esempio: su una board 32×8 un grafo 8×8 a sinistra e, accanto, un testo scorrevole.
 
 - **Grafo salvato**: sceglie il grafo da incorporare (il grafo che stai modificando non compare nell'elenco).
-- **Dimensione del grafo**: la grandezza con cui viene disegnato (8×8, 16×8, 32×8, 8×16, 16×16, 32×16). Scegli quella per cui l'avevi progettato.
+- **Dimensione del grafo**: la grandezza con cui viene disegnato (8×8, 16×8, 32×8, 8×16, 16×16, 32×16, 32×32). Scegli quella per cui l'avevi progettato.
 - **X / Y**: angolo in alto a sinistra; hanno le **porte blu**, quindi si possono muovere con Tempo, Casuale, Larghezza o Matematica. Ciò che esce dalla board viene tagliato.
 - **Colori**: *Colori del grafo* mantiene i colori della palette del grafo incorporato; *Monocromatico* colora ogni pixel acceso con il **colore scelto** nel nodo.
 - Gira agli stessi FPS del grafo che lo contiene e **in loop**: la durata del ciclo tiene conto di quella del grafo incorporato. Come gli altri nodi di disegno si può combinare con modificatori (Muovi, Ruota, Lampeggia…), rispetta l'intervallo DA/A e può essere misurato dal nodo **Larghezza** (*Pixel accesi* = pixel accesi nel frame, *Ingombro* = larghezza della dimensione scelta).
@@ -566,7 +566,8 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 ## Limiti
 
-- Dimensioni board accettate nelle Impostazioni: larghezza 8/16/32, altezza 8/16. Il firmware disegna correttamente solo 8×8, 32×8 e 16×16.
+- Dimensioni board accettate nelle Impostazioni: larghezza 8/16/32, altezza 8/16/32. Il firmware disegna correttamente solo 8×8, 32×8, 16×16 e 32×32.
+- Sulle board **32×32** i frame sono più lunghi: `mostra_frame` riceve 256 cifre hex e `mostra_frame_colore` 1024, quindi il firmware della board deve accettarli. Le animazioni di PixelAnim arrivano al massimo a 32×8 o 16×16: si usano con lo **Zoom** 2× o 4× del palinsesto. Grafi, testi e orologio si disegnano direttamente a 32×32. Con `STREAM_VIA_PIXELANIM=1` il 32×32 non è disponibile.
 - Palinsesto: max 100 elementi. Grafo: max 100 nodi, 200 KB, al massimo 3 livelli di grafi incorporati. Coda messaggi: 20 per board.
 - L'anteprima dei grafi mostra al massimo i primi 2000 frame; il ciclo di rendering è limitato a 4000 frame.
 - Animazioni PixelAnim nei grafi: max 1000 frame e 64×64 pixel ciascuna.

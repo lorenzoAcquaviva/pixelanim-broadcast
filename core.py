@@ -47,12 +47,12 @@ PIXELANIM_WS = os.getenv("PIXELANIM_WS") or (
 STREAM_VIA_PIXELANIM = os.getenv("STREAM_VIA_PIXELANIM", "0").lower() in ("1", "true", "yes", "on")
 
 
-FIRMWARE_DIMS = {(8, 8), (32, 8), (16, 16)}
+FIRMWARE_DIMS = {(8, 8), (32, 8), (16, 16), (32, 32)}
 
 # ─── Opzioni cache (via env) ─────────────────────────────────────────────────
 # RENDER_CACHE_DISABLED=1  → disattiva completamente la cache dei render
 # RENDER_RESULT_MAX=N      → max voci in cache (default 8)
-# RENDER_RESULT_MAX_FRAMES → cap complessivo frame in cache (default 24000)
+# RENDER_RESULT_MAX_FRAMES → cap complessivo frame in cache (default 24000; un frame 32×32 vale 4)
 RENDER_CACHE_DISABLED     = os.getenv("RENDER_CACHE_DISABLED", "0").lower() in ("1", "true", "yes", "on")
 RENDER_RESULT_MAX         = max(1, int(os.getenv("RENDER_RESULT_MAX", "8")))
 RENDER_RESULT_MAX_FRAMES  = max(1, int(os.getenv("RENDER_RESULT_MAX_FRAMES", "24000")))
@@ -948,7 +948,7 @@ GRAPH_FILE_FORMAT, GRAPH_BUNDLE_FORMAT, GRAPH_FILE_VERSION = "pixelanim-graph", 
 MAX_GRAPH_IMPORT = 200
 MAX_GRAPH_JSON = 200_000     # dimensione massima del JSON di un grafo (caratteri)
 MAX_SUBGRAPH_DEPTH = 3
-GRAPH_SUB_SIZES = {"8x8", "16x8", "32x8", "8x16", "16x16", "32x16"}
+GRAPH_SUB_SIZES = {"8x8", "16x8", "32x8", "8x16", "16x16", "32x16", "32x32"}
 ANIM_TTL = 60
 MAX_ANIM_FRAMES, MAX_ANIM_DIM = 1000, 64
 # Nodo algoritmico (script Python)
@@ -4255,6 +4255,13 @@ def _render_cache_get(key, count=True):
     return ent["result"]
 
 
+def _render_weight(result):
+    """Peso di un render nel cap RENDER_RESULT_MAX_FRAMES: i frame fino a 16×16 valgono 1, un 32×32 vale 4."""
+    frames = result["frames"]
+    cells = sum(len(row) for row in frames[0]) if frames else 0
+    return len(frames) * max(1, cells // 256)
+
+
 def _render_cache_put(key, result, ttl):
     _render_cache_stats["puts"] += 1
     _render_result_cache[key] = {"ts": time.time(), "ttl": ttl, "result": result}
@@ -4263,7 +4270,7 @@ def _render_cache_put(key, result, ttl):
     except ValueError:
         pass
     _render_result_order.append(key)
-    total = sum(len(_render_result_cache[k]["result"]["frames"]) for k in _render_result_order)
+    total = sum(_render_weight(_render_result_cache[k]["result"]) for k in _render_result_order)
     while _render_result_order and (
             len(_render_result_order) > RENDER_RESULT_MAX
             or total > RENDER_RESULT_MAX_FRAMES):
@@ -4271,7 +4278,7 @@ def _render_cache_put(key, result, ttl):
         ent = _render_result_cache.pop(old, None)
         if ent:
             _render_cache_stats["evictions"] += 1
-            total -= len(ent["result"]["frames"])
+            total -= _render_weight(ent["result"])
 
 
 def _invalidate_render_cache():

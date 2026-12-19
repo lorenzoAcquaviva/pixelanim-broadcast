@@ -758,7 +758,7 @@ const NG_TYPES={
   ha:{title:'Home Assistant',sel:[['cred','Connessione',credentialOptions]],txt:[['entity','Entità',100],['attr','Attributo (facoltativo)',60],['map','Testo → numero (facoltativo)',300]],num:[['default','Valore predefinito',-1000000,1000000],['interval','Aggiorna ogni (s)',10,3600]],readout:true,unit:'',def:{cred:0,entity:'',attr:'',map:'',default:0,interval:60}},
   external:{title:'Input esterno',txt:[['key','Chiave globale',80]],num:[['default','Valore predefinito',-1000000,1000000],['timeout','Timeout (s, 0 = mai)',0,86400]],readout:true,unit:'',def:{key:'temperatura_sala',default:0,timeout:30}},
   animation:{title:'Animazione',sel:[['anim_id','Animazione PixelAnim',animationOptions],['modo','Colori',[['color','Colori della palette'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256],['hold','Rallenta ×',1,60]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{anim_id:0,anim_name:'',modo:'color',hold:1,x:0,y:0,color:1}},
-  subgraph:{title:'Grafo',sel:[['graph_id','Grafo salvato',subgraphOptions],['size','Dimensione del grafo',[['8x8','8×8'],['16x8','16×8'],['32x8','32×8'],['8x16','8×16'],['16x16','16×16'],['32x16','32×16']]],['modo','Colori',[['color','Colori del grafo'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{graph_id:0,graph_name:'',size:'8x8',modo:'color',x:0,y:0,color:1}},
+  subgraph:{title:'Grafo',sel:[['graph_id','Grafo salvato',subgraphOptions],['size','Dimensione del grafo',[['8x8','8×8'],['16x8','16×8'],['32x8','32×8'],['8x16','8×16'],['16x16','16×16'],['32x16','32×16'],['32x32','32×32']]],['modo','Colori',[['color','Colori del grafo'],['mono','Monocromatico']]]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],color:true,colorLabel:'COLORE (MONOCROMATICO)',def:{graph_id:0,graph_name:'',size:'8x8',modo:'color',x:0,y:0,color:1}},
   viewport:{title:'Viewport',num:[['x','X',-256,256],['y','Y',-256,256],['cw','Tela largh. (0 = auto)',0,512],['ch','Tela alt. (0 = auto)',0,256]],chk:[['free','Libero (anche X/Y negativi, fuori dai bordi)']],bind:['x','y'],ins:['in'],def:{x:0,y:0,cw:0,ch:0,free:true}},
   width:{title:'Larghezza',sel:[['misura','Misura',[['ink','Pixel accesi'],['box','Ingombro']]]],num:[['offset','Offset (px)',-256,256]],ins:['in'],readout:true,unit:'px',def:{misura:'ink',offset:0}},
   fmt:{title:'Formato (printf)',txt:[['fmt','Formato',120]],num:[['va','A',-1000000,1000000],['vb','B',-1000000,1000000],['vc','C',-1000000,1000000]],bind:['va','vb','vc'],float:true,readout:true,unit:'',def:{fmt:'%d:%02d',va:0,vb:0,vc:0}},
@@ -3521,6 +3521,9 @@ function iconBtn(text,fn,title){ const b=document.createElement('button');b.type
 const plIsColor=()=>!!devices.find(d=>String(d.id)===plDid())?.color;
 const plWidth=()=>devices.find(d=>String(d.id)===plDid())?.width||8;
 const plHeight=()=>devices.find(d=>String(d.id)===plDid())?.height||8;
+// Ingrandimenti proposti nei palinsesti: 8×8 → 16×16 → 32×32
+const PL_ZOOMS=[1,2,4];
+const zoomValue=s=>Number(s)>=4?4:Number(s)>1?2:1;
 const itemType=it=>it.type||'animation';
 function autoDuration(it){ const px=(it.text||'').length*6,W=plWidth(); return px<=W?5:Math.min(86400,Math.ceil((px+W)/Math.max(1,it.fps||8))+1); }
 let plFlash=-1;
@@ -3587,12 +3590,13 @@ function renderPlaylist(){
     if(t!=='pause'){
       const a=t==='animation'?animations.find(x=>Number(x.id)===it.animation_id):null;
       const aw=a?Number(a.width)||8:0, ah=a?Number(a.height)||8:0;
-      const ok2=t==='animation'?(aw*2<=plWidth()&&ah*2<=plHeight()):(plWidth()>=16&&plHeight()>=16); // 2× solo se ci sta nella board
-      if(!ok2&&Number(it.scale)>1)it.scale=1;
+      const zoomOk=k=>k===1||(t==='animation'?(aw*k<=plWidth()&&ah*k<=plHeight()):(plWidth()>=8*k&&plHeight()>=8*k)); // solo se ci sta nella board
+      it.scale=zoomValue(it.scale);
+      while(!zoomOk(it.scale))it.scale/=2;
       const zsel=document.createElement('select');
-      [[1,'1×'],[2,'2×']].forEach(([v,x])=>{const o=document.createElement('option');o.value=v;o.textContent=x;if(v===2&&!ok2)o.disabled=true;zsel.appendChild(o)});
-      zsel.value=String(Number(it.scale)>1?2:1);
-      zsel.title=ok2?'Ingrandisce ogni pixel (es. 8×8 → 16×16).':'Lo zoom 2× non sta nella board.';
+      PL_ZOOMS.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v+'×';o.disabled=!zoomOk(v);zsel.appendChild(o)});
+      zsel.value=String(it.scale);
+      zsel.title=zoomOk(2)?'Ingrandisce ogni pixel (es. 2×: 8×8 → 16×16).':'Lo zoom 2× non sta nella board.';
       zsel.onchange=()=>{it.scale=Number(zsel.value);plDirty=true;renderPlaylist()};
       parts.push(field('num','ZOOM',zsel));
     }
@@ -3820,7 +3824,7 @@ function renderApiPlItems(){
       const fps=document.createElement('input');fps.type='number';fps.min=1;fps.max=30;fps.value=it.fps||8;fps.onchange=()=>{it.fps=Math.max(1,Math.min(30,Number(fps.value)||8));apiPlDirty=true};row.append(apiPlField('FPS',fps,'num'));
     }
     if(it.type!=='pause'){
-      const zoom=document.createElement('select');[[1,'1×'],[2,'2×']].forEach(([v,x])=>{const o=document.createElement('option');o.value=v;o.textContent=x;zoom.append(o)});zoom.value=String(Number(it.scale)>1?2:1);zoom.title='Ingrandisce ogni pixel (es. 8×8 → 16×16).';zoom.onchange=()=>{it.scale=Number(zoom.value);apiPlDirty=true};row.append(apiPlField('ZOOM',zoom,'num'));
+      const zoom=document.createElement('select');PL_ZOOMS.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v+'×';zoom.append(o)});zoom.value=String(zoomValue(it.scale));zoom.title='Ingrandisce ogni pixel (es. 2×: 8×8 → 16×16).';zoom.onchange=()=>{it.scale=Number(zoom.value);apiPlDirty=true};row.append(apiPlField('ZOOM',zoom,'num'));
       const color=document.createElement('input');color.type='color';color.value=it.color||'#00ff66';color.oninput=()=>{it.color=color.value;apiPlDirty=true};row.append(apiPlField('COLORE',color,'num'));
       const bri=document.createElement('input');bri.type='number';bri.min=1;bri.max=100;bri.value=it.brightness||100;bri.onchange=()=>{it.brightness=Math.max(1,Math.min(100,Number(bri.value)||100));apiPlDirty=true};row.append(apiPlField('LUMIN. %',bri,'num'));
       const pal=document.createElement('input');pal.type='checkbox';pal.checked=it.use_palette!==false;pal.onchange=()=>{it.use_palette=pal.checked;apiPlDirty=true};row.append(apiPlField('PALETTE',pal,'chk'));

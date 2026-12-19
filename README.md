@@ -1,6 +1,6 @@
 # PixelAnim Broadcast
 
-Scheduling and real-time broadcasting for **ESPHome LED boards** (8×8, 16×16 and 32×8 matrices, monochrome or full-colour).
+Scheduling and real-time broadcasting for **ESPHome LED boards** (8×8, 16×16, 32×8 and 32×32 matrices, monochrome or full-colour).
 
 Broadcast does not create animations itself or store them in the boards' RAM: it **reads them from PixelAnim**, arranges them into a *playlist* (a loop of scheduled items), and **streams them** to the boards, together with text, a clock, pauses and animations generated using **node graphs**.
 
@@ -42,7 +42,7 @@ Broadcast only reads animations from PixelAnim; it sends frames **directly to th
 - Python 3.12+ (uses `zoneinfo`, Pydantic v2 and `math.lcm`)
 - A **PixelAnim** instance reachable over the network
 - One or more ESPHome boards running compatible firmware (streaming services) and configured with the `noise_psk` key
-- Firmware-supported dimensions: **8×8, 32×8, 16×16** (see `FIRMWARE_DIMS` in `core.py`)
+- Firmware-supported dimensions: **8×8, 32×8, 16×16, 32×32** (see `FIRMWARE_DIMS` in `core.py`)
 
 Python dependencies: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets`, `pydantic`, `tzdata`.
 
@@ -198,7 +198,7 @@ All settings are controlled through environment variables:
 | `RENDER_MP_METHOD` | `fork` | Multiprocessing method |
 | `RENDER_CACHE_DISABLED` | `0` | Set to `1` to disable the render cache |
 | `RENDER_RESULT_MAX` | `8` | Maximum number of results in the cache |
-| `RENDER_RESULT_MAX_FRAMES` | `24000` | Total frame limit in the cache |
+| `RENDER_RESULT_MAX_FRAMES` | `24000` | Total frame limit in the cache (a 32×32 frame counts as 4) |
 | `PALETTE_CACHE_TTL` | `30` | Palette cache lifetime, in seconds |
 | `LOG_FILE` | `/data/pixelanim.log` | Log file path |
 
@@ -334,7 +334,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph, **Ctrl+Z** undoes the last change and **Ctrl+Y** (or Ctrl+Shift+Z) redoes it (up to 100 steps, reset when another graph is opened; over the pixel art editor they apply to the pixels).
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
 - The 🗄 icon next to each name **archives** the graph or transition (test graphs, for instance): it disappears from the menu, from playlists and from the Graph node, and is kept in the **Archive** menu next to it, where it can be opened or restored with ↩. Playlists and graphs already using it keep playing it; their selectors show it as “(archived)”.
-- The preview **size** (8×8, 16×16, 32×8) is saved with the graph and restored when you reopen it. It is not a constraint: change it whenever you like, and the graph works on any board. Graphs saved earlier store it the next time you save them.
+- The preview **size** (8×8, 16×16, 32×8, 32×32) is saved with the graph and restored when you reopen it. It is not a constraint: change it whenever you like, and the graph works on any board. Graphs saved earlier store it the next time you save them.
 - **⌖ Frame all** displays all nodes.
 - The **preview** panel on the right can be widened or narrowed by dragging its left edge (double-click: default width); **»** collapses it to a thin strip to give the graph more room, **«** opens it again.
 - Each node can be **collapsed** (▾/▸), **renamed** (double-click its header or use ✎), **duplicated** (⧉) and **deleted** (✕). **Collapse/Expand** applies to all nodes.
@@ -372,7 +372,7 @@ Double-click a port to disconnect it: on an input it removes its connection, on 
 The **Graph** node inserts an already-saved graph as if it were an animated image, which can be positioned wherever you like. For example, on a 32×8 board you can place an 8×8 graph on the left and scrolling text beside it.
 
 - **Saved graph**: selects the graph to embed (the graph currently being edited is not listed).
-- **Graph size**: the size at which it is drawn (8×8, 16×8, 32×8, 8×16, 16×16, 32×16). Choose the size it was designed for.
+- **Graph size**: the size at which it is drawn (8×8, 16×8, 32×8, 8×16, 16×16, 32×16, 32×32). Choose the size it was designed for.
 - **X / Y**: top-left corner; these have **blue ports**, so they can be controlled by Time, Random, Width or Math nodes. Anything outside the board is clipped.
 - **Colours**: *Graph colours* preserves the embedded graph's palette; *Monochrome* colours every lit pixel with the **colour selected** in the node.
 - Runs at the same FPS as the graph containing it and **loops**: the containing graph's cycle duration accounts for the embedded graph's duration. Like other drawing nodes, it can be combined with modifiers (Move, Rotate, Blink, etc.), respects the FROM/TO interval and can be measured by the **Width** node (*Lit pixels* = lit pixels in the frame, *Bounding box* = width of the selected size).
@@ -551,7 +551,8 @@ FastAPI's interactive documentation is available at `/docs`.
 
 ## Limits
 
-- Board dimensions accepted in Settings: width 8/16/32, height 8/16. The firmware correctly draws only 8×8, 32×8 and 16×16.
+- Board dimensions accepted in Settings: width 8/16/32, height 8/16/32. The firmware correctly draws only 8×8, 32×8, 16×16 and 32×32.
+- **32×32** boards receive longer frames: 256 hex digits for `mostra_frame` and 1024 for `mostra_frame_colore`, so the board firmware must accept them. PixelAnim animations go up to 32×8 or 16×16: use them with the playlist's 2× or 4× **Zoom**. Graphs, text and the clock are drawn natively at 32×32. 32×32 is not available with `STREAM_VIA_PIXELANIM=1`.
 - Playlist: max. 100 items. Graph: max. 100 nodes, 200 KB and up to 3 levels of embedded graphs. Message queue: 20 per board.
 - Graph preview displays at most the first 2000 frames; the rendering cycle is limited to 4000 frames.
 - PixelAnim animations inside graphs: max. 1000 frames and 64×64 pixels each.

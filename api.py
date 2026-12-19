@@ -454,7 +454,7 @@ class DeviceRequest(BaseModel):
     port: int = Field(default=6053, ge=1, le=65535)
     api_key: str = ""
     width: Literal[8, 16, 32] = 8
-    height: Literal[8, 16] = 8
+    height: Literal[8, 16, 32] = 8
     color: bool = False
     rotate: bool = False
     text_fps: int = Field(default=10, ge=1, le=30)
@@ -553,7 +553,7 @@ class PlaylistItem(BaseModel):
     use_palette: bool = True
     auto_duration: bool = False
     repeat_x: int = Field(default=0, ge=0, le=64)
-    scale: int = Field(default=1, ge=1, le=4)  # zoom pixel dell'elemento: 1 = nessuno, 2 = 8×8 → 16×16
+    scale: int = Field(default=1, ge=1, le=4)  # zoom pixel dell'elemento: 1 = nessuno, 2 = 8×8 → 16×16, 4 = 8×8 → 32×32
     transition_id: int = Field(default=0, ge=0)  # transizione in ingresso, 0 = nessuna
     transition_out_id: int = Field(default=0, ge=0)  # transizione in uscita, 0 = nessuna
     subpixel: bool = False  # movimento fluido (solo grafi, solo board a colori)
@@ -925,7 +925,7 @@ class GraphIn(BaseModel):
 class GraphRenderRequest(BaseModel):
     graph: dict
     width: Literal[8, 16, 32] = 8
-    height: Literal[8, 16] = 8
+    height: Literal[8, 16, 32] = 8
     fps: int = Field(default=8, ge=1, le=30)
 
 
@@ -1154,7 +1154,7 @@ class TransitionSource(BaseModel):
 class TransitionRenderRequest(BaseModel):
     graph: dict
     width: Literal[8, 16, 32] = 8
-    height: Literal[8, 16] = 8
+    height: Literal[8, 16, 32] = 8
     fps: int = Field(default=15, ge=1, le=30)
     duration: float = Field(default=1.5, ge=0.2, le=10)
     from_src: TransitionSource = TransitionSource(kind="pattern", name="checker")
