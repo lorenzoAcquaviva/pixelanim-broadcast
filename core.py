@@ -1624,6 +1624,9 @@ def check_graph(graph):
         graph["length"] = round(length, 6)
     else:
         graph.pop("length", None)
+    # Misure dell'anteprima al momento del salvataggio ("32x8"): le riprende l'editor, il render non le usa.
+    if not (isinstance(graph.get("size"), str) and re.fullmatch(r"[0-9]{1,3}x[0-9]{1,3}", graph["size"])):
+        graph.pop("size", None)
     out = graph.get("out")
     if isinstance(out, dict):
         _clamp_pos(out, "x", GRAPH_CANVAS_W - 200, 620, -GRAPH_CANVAS_OX)
@@ -4472,22 +4475,26 @@ async def _prewarm_loop():
 # ─── Streaming verso ESPHome ─────────────────────────────────────────────────
 
 class BoardLink:
-    def __init__(self, host, port, key, color=False, width=8, height=8):
+    def __init__(self, host, port, key, color=False, width=8, height=8, ack=False):
         self.host, self.port, self.key, self.color = host, port, key, color
         self.width, self.height = int(width), int(height)
+        self.ack = bool(ack)           # conferma di ricezione richiesta (vedi stream_stats)
+        self.ack_active = False        # la board la sta davvero dando
+        self.ip = None
+        self._lock = asyncio.Lock()    # invii e cambio di modalità non si mescolano
+        self._switching = False
+        self._playing = None           # (messaggio play/cplay, istante di partenza), per riprendere dopo il cambio
+        self._reset_stats()
         self.ws = None
         self.reader = None
         self.closed = True
         self.last_error = None
 
     async def open(self):
-        ip = await resolve_host(self.host)
+        self.ip = await resolve_host(self.host)
         try:
             self.ws = await websockets.connect(PIXELANIM_WS, ping_interval=20, max_size=2**22)
-            await self.ws.send(json.dumps({
-                "type": "open", "ip": ip, "port": self.port,
-                "key": self.key, "color": self.color,
-                "width": self.width, "height": self.height}))
+            await self.ws.send(json.dumps(self._open_message()))
             resp = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=15))
         except Exception as exc:
             await self.close()
@@ -4497,7 +4504,58 @@ class BoardLink:
             raise PlayError(resp.get("detail", "Connessione ESPHome fallita"))
         self.closed = False
         self.last_error = None
+        self._on_ready(resp)
         self.reader = asyncio.create_task(self._read())
+
+    def _open_message(self):
+        return {"type": "open", "ip": self.ip, "port": self.port,
+                "key": self.key, "color": self.color, "ack": self.ack,
+                "width": self.width, "height": self.height}
+
+    def _on_ready(self, msg):
+        self.ack_active = bool(msg.get("ack"))
+        self._switching = False
+        self._reset_stats()
+
+    def _reset_stats(self):
+        self._stats = {}
+        self._since = time.monotonic()
+        self._samples = deque(maxlen=20)      # (istante, frame inviati): per gli FPS effettivi
+
+    async def set_ack(self, ack):
+        """Cambia modalità senza fermare il palinsesto: PixelAnim riapre il collegamento con la board
+        (senza ripristinarne l'effetto precedente) e l'animazione in onda riprende dal punto in cui era."""
+        async with self._lock:
+            self.ack = bool(ack)
+            if self.closed or self.ws is None:
+                return                        # vale dalla prossima apertura
+            await self._send({"type": "stop"})
+            await asyncio.sleep(0.15)         # lascia partire il frame già in consegna
+            self._switching = True
+            await self._send(self._open_message())
+            if self._playing:
+                msg, start = self._playing
+                frames, n = msg["frames"], len(msg["frames"])
+                if msg.get("loop"):
+                    k = int((time.monotonic() - start) * msg["fps"]) % n
+                    frames = frames[k:] + frames[:k]
+                await self._send({**msg, "frames": frames})
+
+    def stream_stats(self):
+        """Statistiche di trasmissione da quando il collegamento è aperto (o dall'ultimo cambio di modalità).
+        Senza conferma «sent» dice solo che il frame è stato affidato alla rete."""
+        st, now = self._stats, time.monotonic()
+        out = {"ack": self.ack, "ack_active": self.ack_active, "seconds": int(now - self._since),
+               "fps": self._playing[0]["fps"] if self._playing else None, "fps_real": None,
+               "sent": st.get("n", 0), "dropped": st.get("dropped", 0)}
+        if self._samples and now - self._samples[-1][0] < 5:
+            recent = [x for x in self._samples if now - x[0] <= 12]
+            if len(recent) > 1 and recent[-1][0] - recent[0][0] >= 0.9:
+                out["fps_real"] = round((recent[-1][1] - recent[0][1]) / (recent[-1][0] - recent[0][0]), 1)
+        for key in ("acked", "rejected", "timeouts", "rtt_avg", "rtt_p95", "rtt_max"):
+            if key in st:
+                out[key] = st[key]
+        return out
 
     async def _read(self):
         try:
@@ -4508,8 +4566,14 @@ class BoardLink:
                     continue
                 if msg.get("type") == "error":
                     self.last_error = msg.get("detail", "Errore dalla board")
+                    if self._switching:
+                        break                 # riapertura non riuscita: il runner si ricollega da capo
+                elif msg.get("type") == "ready":
+                    self._on_ready(msg)
                 elif msg.get("type") == "sent":
                     self.last_error = None
+                    self._stats = msg
+                    self._samples.append((time.monotonic(), int(msg.get("n") or 0)))
         except Exception:
             pass
         finally:
@@ -4524,15 +4588,24 @@ class BoardLink:
             raise PlayError(f"Errore streaming: {exc}")
 
     async def stop(self):
-        await self._send({"type": "stop"})
+        async with self._lock:
+            self._playing = None
+            await self._send({"type": "stop"})
+
+    async def _play(self, msg):
+        async with self._lock:
+            await self._send(msg)
+            if self._playing is None or self._playing[0]["fps"] != msg["fps"]:
+                self._samples.clear()         # FPS diversi: la media riparte
+            self._playing = (msg, time.monotonic())
 
     async def play(self, frames, fps, rgb, loop=True):
-        await self._send({"type": "play", "frames": frames, "fps": fps,
+        await self._play({"type": "play", "frames": frames, "fps": fps,
                           "r": rgb[0], "g": rgb[1], "b": rgb[2], "loop": loop,
                           "width": self.width, "height": self.height})
 
     async def cplay(self, frames, palette96, fps, loop=True):
-        await self._send({"type": "cplay", "frames": frames, "pal": palette96,
+        await self._play({"type": "cplay", "frames": frames, "pal": palette96,
                           "fps": fps, "loop": loop,
                           "width": self.width, "height": self.height})
 
@@ -4561,7 +4634,10 @@ async def ensure_link(device, link, color):
         return link
     if link is not None:
         await link.close()
-    new = BoardLink(device["host"], device["port"], device["api_key"], color, w, h)
+    # La conferma si legge dal database: chi trasmette può avere una copia della board precedente al cambio.
+    row = get_device(device["id"])
+    new = BoardLink(device["host"], device["port"], device["api_key"], color, w, h,
+                    ack=bool(row is not None and row["ack"]))
     await new.open()
     return new
 

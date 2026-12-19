@@ -834,6 +834,7 @@ NG_TYPES.algo={title:'Algoritmico',
   def:{w:8,h:8,frames:32,in1:0,in2:0,x:0,y:0,seed:1,modo:'color',keep:false,color:1,script:ALGO_EXAMPLES.onda.code}};
 
 let transitions=[];
+let archivedGraphs=[];                   // grafi e transizioni archiviati: solo nel menu Archivio dell'editor
 let graphs=[], ng={id:null,name:'Nuovo grafo',graph:null,dirty:false};
 let ngAlgoErr={}, algoEditId=null;
 let ngFrames=[],ngW=8,ngH=8,ngPal=[],ngK=0,ngLoop=null,ngPrevT=null,ngMinute=null,ngSecLoop=null;
@@ -1072,9 +1073,17 @@ function stopTick(){ if(ngTickerHandle){cancelAnimationFrame(ngTickerHandle);ngT
 async function loadGraphs(){
   let all=[];
   try{all=await api('/api/graphs')}catch{all=[]}
+  archivedGraphs=all.filter(g=>g.archived);
+  all=all.filter(g=>!g.archived);
   graphs=all.filter(g=>g.kind!=='transition');          // i selettori di grafi (nodo Grafo, palinsesto) non mostrano le transizioni
   transitions=all.filter(g=>g.kind==='transition');
   fillGraphSelect();
+}
+function anyGraph(id){return [...graphs,...transitions,...archivedGraphs].find(g=>Number(g.id)===Number(id))}
+// Voce di un selettore per un grafo in uso che non è tra quelli proposti: archiviato oppure eliminato.
+function missingGraphLabel(id,name='',lost='non trovato'){
+  const g=archivedGraphs.find(x=>Number(x.id)===Number(id));
+  return g?`${g.name} (archiviato)`:`${name||'#'+id} (${lost})`;
 }
 function fillGraphSelect(){
   const s=$('ngSelect');s.replaceChildren();
@@ -1087,13 +1096,14 @@ function fillGraphSelect(){
   };
   if(transitions.length){group('Grafi',graphs);group('Transizioni',transitions)}
   else graphs.forEach(g=>{const x=document.createElement('option');x.value=g.id;x.textContent=g.name;x.dataset.noTranslate='1';s.appendChild(x)});
+  group('Archivio',archivedGraphs);
   s.value=ng.id?String(ng.id):'';
   updatePickLabel();
 }
 /* Menu dei grafi: ricerca (anche per parole, senza accenti), recenti in cima, data dell'ultima modifica.
    Il <select id="ngSelect"> nascosto resta la fonte del valore usata da selectGraph(). */
 const NG_RECENT_KEY='pixelanim.ngRecent';
-let ngPickIdx=0, ngPickItems=[];
+let ngPickIdx=0, ngPickItems=[], ngPickArch=false;   // ngPickArch: il menu aperto è l'Archivio
 function ngRecentIds(){ try{ return (JSON.parse(localStorage.getItem(NG_RECENT_KEY))||[]).map(Number).filter(Boolean); }catch{ return []; } }
 function ngPushRecent(id){
   if(!id) return;
@@ -1102,8 +1112,9 @@ function ngPushRecent(id){
 }
 function updatePickLabel(){
   const lbl=$('ngPickLabel'); if(!lbl) return;
-  const g=ng.id?[...graphs,...transitions].find(x=>x.id===ng.id):null;
-  if(g){ lbl.textContent=g.name; lbl.dataset.noTranslate='1'; }
+  const g=ng.id?anyGraph(ng.id):null;
+  $('ngArchCount').textContent=archivedGraphs.length?` (${archivedGraphs.length})`:'';
+  if(g){ lbl.textContent=(g.archived?'🗄 ':'')+g.name; lbl.dataset.noTranslate='1'; }
   else { delete lbl.dataset.noTranslate; lbl.textContent=ng.id?(ng.name||'#'+ng.id):'(nuovo grafo)'; }
 }
 function ngNorm(v){ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
@@ -1126,22 +1137,33 @@ function renderPickList(){
       if(g.id) nm.dataset.noTranslate='1';
       const dt=document.createElement('span'); dt.className='dt'; dt.textContent=g.id?ngShortDate(g.updated_at):'';
       b.append(nm,dt);
+      const row=document.createElement('div'); row.className='ng-pick-row'; row.appendChild(b);
+      if(g.id){
+        const a=document.createElement('button'); a.type='button'; a.className='ng-pick-arch';
+        a.textContent=g.archived?'↩':'🗄';
+        a.title=g.archived?'Ripristina: torna nel menu dei grafi e nei palinsesti':"Archivia: sparisce dai menu e si ritrova nell'Archivio";
+        a.setAttribute('aria-label',g.archived?'Ripristina':'Archivia');
+        a.onclick=()=>setArchived(g,!g.archived);
+        row.appendChild(a);
+      }
       const idx=ngPickItems.length;
       b.onmouseenter=()=>setPickActive(idx,false);
       b.onclick=()=>choosePick(g.id);
       ngPickItems.push({el:b,id:g.id});
-      list.appendChild(b);
+      list.appendChild(row);
     }
   };
-  if(!words.length){
+  if(!words.length&&!ngPickArch){
     section('Nuovo',[{id:'',name:'＋ Nuovo grafo'}]);
     const byId=new Map(all.map(g=>[g.id,g]));
     section('Recenti',ngRecentIds().map(id=>byId.get(id)).filter(g=>g && g.id!==ng.id).slice(0,5));
   }
   const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base',numeric:true});
-  section(`Grafi (${graphs.filter(match).length})`,graphs.filter(match).sort(byName));
-  section(`Transizioni (${transitions.filter(match).length})`,transitions.filter(match).sort(byName));
-  if(!ngPickItems.length){ const d=document.createElement('div'); d.className='ng-pick-empty'; d.textContent='Nessun grafo trovato.'; list.appendChild(d); }
+  const gs=(ngPickArch?archivedGraphs.filter(g=>g.kind!=='transition'):graphs).filter(match).sort(byName);
+  const ts=(ngPickArch?archivedGraphs.filter(g=>g.kind==='transition'):transitions).filter(match).sort(byName);
+  section(`Grafi (${gs.length})`,gs);
+  section(`Transizioni (${ts.length})`,ts);
+  if(!ngPickItems.length){ const d=document.createElement('div'); d.className='ng-pick-empty'; d.textContent=ngPickArch&&!archivedGraphs.length?'Archivio vuoto: archivia un grafo con 🗄 nel menu dei grafi.':'Nessun grafo trovato.'; list.appendChild(d); }
   setPickActive(0,true);
 }
 function setPickActive(i,scroll=true){
@@ -1150,30 +1172,56 @@ function setPickActive(i,scroll=true){
   ngPickItems.forEach((it,k)=>it.el.classList.toggle('active',k===ngPickIdx));
   if(scroll) ngPickItems[ngPickIdx].el.scrollIntoView({block:'nearest'});
 }
-function openPick(){
-  $('ngPickPop').classList.remove('hidden'); $('ngPickBtn').setAttribute('aria-expanded','true');
+async function setArchived(g,on){
+  try{
+    await api(`/api/graphs/${g.id}/archive`,{method:'PUT',headers:JSONH,body:JSON.stringify({archived:on})});
+    await loadGraphs();
+    // Il menu resta aperto nello stesso punto, per archiviarne più di uno di fila.
+    if(!$('ngPickPop').classList.contains('hidden')){
+      const list=$('ngPickList'),top=list.scrollTop,idx=ngPickIdx;
+      renderPickList(); setPickActive(idx,false); list.scrollTop=top; $('ngPickSearch').focus({preventScroll:true});
+    }
+    if(ng.graph?.nodes.some(n=>n.type==='subgraph')) renderNodes();      // elenco del nodo Grafo
+    if(trMode()) fillTrSources();
+    ngStatus(on?'Grafo archiviato.':'Grafo ripristinato.');
+  }catch(e){ngStatus('Errore: '+e.message)}
+}
+function pickBtn(){ return $(ngPickArch?'ngArchBtn':'ngPickBtn'); }
+function openPick(arch=false){
+  closePick(); ngPickArch=arch;
+  const pop=$('ngPickPop'),btn=pickBtn();
+  pop.classList.remove('hidden'); btn.setAttribute('aria-expanded','true');
+  // sotto il bottone premuto, senza uscire dal bordo destro della finestra
+  const room=document.documentElement.clientWidth-pop.parentElement.getBoundingClientRect().left-pop.offsetWidth-8;
+  pop.style.left=Math.min(btn.offsetLeft,Math.max(0,room))+'px';
   $('ngPickSearch').value=''; renderPickList(); $('ngPickSearch').focus();
 }
-function closePick(){ $('ngPickPop').classList.add('hidden'); $('ngPickBtn').setAttribute('aria-expanded','false'); }
+function closePick(){ $('ngPickPop').classList.add('hidden'); pickBtn().setAttribute('aria-expanded','false'); }
 function choosePick(id){
   closePick();
   if(String(id)===String(ng.id||'')) return;
   $('ngSelect').value=id?String(id):'';
   selectGraph();
 }
-$('ngPickBtn').onclick=()=>{ $('ngPickPop').classList.contains('hidden') ? openPick() : closePick(); };
+for(const [id,arch] of [['ngPickBtn',false],['ngArchBtn',true]])
+  $(id).onclick=()=>{ $('ngPickPop').classList.contains('hidden')||ngPickArch!==arch ? openPick(arch) : closePick(); };
 $('ngPickSearch').addEventListener('input',renderPickList);
 $('ngPickSearch').addEventListener('keydown',e=>{
   if(e.key==='ArrowDown'){ e.preventDefault(); setPickActive(ngPickIdx+1); }
   else if(e.key==='ArrowUp'){ e.preventDefault(); setPickActive(ngPickIdx-1); }
   else if(e.key==='Enter'){ e.preventDefault(); const it=ngPickItems[ngPickIdx]; if(it) choosePick(it.id); }
-  else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePick(); $('ngPickBtn').focus(); }
+  else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePick(); pickBtn().focus(); }
 });
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest?.('.ng-picker')) closePick(); });
 function defaultGraph(){
   return {nodes:[{id:'n1',type:'text',x:30,y:30,params:{...NG_TYPES.text.def}}],links:[{from:'n1',to:'out'}],out:{x:620,y:30}};
 }
+// Misure dell'anteprima salvate con il grafo (graph.size): si riprendono all'apertura, ma restano libere.
+// Cambiarle non conta come modifica: vengono scritte solo quando si salva o si esporta.
+function graphWithSize(){return {...ng.graph,size:$('ngSize').value}}
+function applyGraphSize(graph){const s=$('ngSize');if([...s.options].some(o=>o.value===graph.size))s.value=graph.size}
 function setGraph(id,name,graph){
+  applyGraphSize(graph);
   graph.out=graph.out||{x:620,y:30};graph.links=graph.links||[];
   ng={id,name,graph,dirty:false};ngHistReset();ngVals={};ngAlgoErr={};ngPal=[];ngSel=new Set();
   ngTimeOrigin=performance.now(); ngCycleSec=0; ngPaused=false; ngK=0;
@@ -1278,7 +1326,7 @@ function subgraphOptions(n){
   const cur=Number(n.params.graph_id)||0;
   const list=graphs.filter(g=>g.id!==ng.id).map(g=>[g.id,g.name]);
   const opts=[[0,'— scegli un grafo —'],...list];
-  if(cur>0&&!list.some(([id])=>id===cur)) opts.push([cur,(n.params.graph_name||('#'+cur))+' (non trovato)']);
+  if(cur>0&&!list.some(([id])=>id===cur)) opts.push([cur,missingGraphLabel(cur,n.params.graph_name)]);
   return opts;
 }
 function animationOptions(n){
@@ -2017,7 +2065,7 @@ function buildNode(n){
         n.params.anim_name=(animations.find(a=>Number(a.id)===id)||{}).name||'';
       } else if(k==='graph_id'&&n.type==='subgraph'){
         const id=Number(s.value)||0; n.params.graph_id=id;
-        n.params.graph_name=(graphs.find(g=>g.id===id)||{}).name||'';
+        n.params.graph_name=(anyGraph(id)||{}).name||'';
       } else n.params[k]=s.value;
       ngChanged();
       if(k==='modo'&&(n.type==='subgraph'||n.type==='animation'||n.type==='bitmap')){
@@ -2529,7 +2577,7 @@ async function saveGraph(asNew=false){
   const name=$('ngName').value.trim()||'Senza nome';
   try{
     const id=asNew?null:ng.id;
-    const g=await api(id?'/api/graphs/'+id:'/api/graphs',{method:id?'PUT':'POST',headers:JSONH,body:JSON.stringify({name,graph:ng.graph})});
+    const g=await api(id?'/api/graphs/'+id:'/api/graphs',{method:id?'PUT':'POST',headers:JSONH,body:JSON.stringify({name,graph:graphWithSize()})});
     ng.id=g.id;ng.name=g.name;ng.dirty=false;$('ngDirty').textContent='';
     await loadGraphs();ngStatus('Grafo salvato.');
   }catch(e){ngStatus('Errore salvataggio: '+e.message)}
@@ -2551,7 +2599,7 @@ function exportGraph(){
   if(!ng.graph) return;
   const name=$('ngName').value.trim()||'Senza nome';
   downloadJSON(`${safeFileName(name)}.pixelanim-graph.json`,
-    {format:'pixelanim-graph',version:GRAPH_FILE_VERSION,name,exported_at:new Date().toISOString(),graph:ng.graph});
+    {format:'pixelanim-graph',version:GRAPH_FILE_VERSION,name,exported_at:new Date().toISOString(),graph:graphWithSize()});
   ngStatus('Grafo esportato.');
 }
 async function exportGraphGif(){
@@ -2589,7 +2637,7 @@ function readFileText(file){
 }
 async function importBundle(data){
   const items=data.graphs.filter(g=>g&&typeof g==='object'&&g.graph&&typeof g.graph==='object')
-    .map(g=>({name:String(g.name||'Senza nome').slice(0,200),graph:g.graph}));
+    .map(g=>({name:String(g.name||'Senza nome').slice(0,200),graph:g.graph,archived:g.archived===true}));
   if(!items.length){ngStatus('Il file non contiene grafi.');return}
   if(!confirm(`Importare ${items.length} grafi nel database? Quelli con un nome già esistente verranno rinominati.`)) return;
   try{
@@ -3372,7 +3420,7 @@ function fillTransitionOptions(sel,current){
     const o=document.createElement('option');o.value=String(t.id);o.textContent=t.name;o.dataset.noTranslate='1';sel.appendChild(o);
   });
   if(current&&!transitions.some(t=>Number(t.id)===current)){
-    const o=document.createElement('option');o.value=String(current);o.textContent=`#${current} (transizione non trovata)`;sel.appendChild(o);
+    const o=document.createElement('option');o.value=String(current);o.textContent=missingGraphLabel(current,'','transizione non trovata');sel.appendChild(o);
   }
 }
 // key: 'transition_id' (ingresso) oppure 'transition_out_id' (uscita)
@@ -3486,6 +3534,7 @@ function renderPlaylist(){
   $('plNote').classList.toggle('hidden',!plIsColor());
   $('plAutostart').checked=!!bd?.autostart;$('plAutostart').disabled=!bd;
   $('plShuffle').checked=!!bd?.shuffle;$('plShuffle').disabled=!bd;
+  $('plAck').checked=!!bd?.ack;$('plAck').disabled=!bd;
   if(!plItems.length){const p=document.createElement('p');p.className='muted';p.textContent='Palinsesto vuoto.';box.appendChild(p);return}
   plItems.forEach((it,i)=>{
     const t=itemType(it);
@@ -3517,7 +3566,7 @@ function renderPlaylist(){
     }else if(t==='graph'){
       const gs=document.createElement('select');
       graphs.forEach(g=>{const o=document.createElement('option');o.value=g.id;o.textContent=g.name;gs.appendChild(o)});
-      if(!graphs.some(g=>g.id===it.graph_id)){const o=document.createElement('option');o.value=it.graph_id;o.textContent=`#${it.graph_id} (non trovato)`;gs.appendChild(o)}
+      if(!graphs.some(g=>g.id===it.graph_id)){const o=document.createElement('option');o.value=it.graph_id;o.textContent=missingGraphLabel(it.graph_id);gs.appendChild(o)}
       gs.value=it.graph_id;gs.onchange=()=>{it.graph_id=Number(gs.value);plDirty=true};
       first=field('anim','GRAFO (NODI)',gs);
     }else if(t==='pause'){
@@ -3651,6 +3700,31 @@ async function importPlaylist(mode){
   try{plSoloClear();plItems=await api(`/api/devices/${plDid()}/playlist/import`,{method:'POST',headers:JSONH,body:JSON.stringify({source_id:Number(src),mode,slot_id:plSlotId})});plDirty=false;renderPlaylist();loadSlots();$('plStatus').textContent=mode==='replace'?`Copiato da "${name}".`:`Elementi aggiunti in coda.`}
   catch(e){$('plStatus').textContent='Errore: '+e.message}
 }
+// Riga con le statistiche di trasmissione (già nella lingua corrente: i numeri cambiano di continuo).
+function streamText(s){
+  const en=(window.getAppLanguage?.()||'it')==='en',L=(it,e)=>en?e:it;
+  const num=v=>Number(v).toLocaleString(en?'en':'it');
+  const pct=n=>{const t=s.sent+s.dropped+(s.rejected||0)+(s.timeouts||0);return t?` (${num(Math.round(n/t*1000)/10)}%)`:''};
+  const out=[];let warn=false;
+  out.push(s.ack_active?L('Con conferma','With confirmation'):L('Senza conferma','Without confirmation'));
+  if(s.fps) out.push(`${s.fps_real==null?'…':num(s.fps_real)} ${L('di','of')} ${num(s.fps)} fps`);
+  if(s.ack_active){
+    out.push(`${L('confermati','confirmed')} ${num(s.acked||0)}`,`${L('saltati','skipped')} ${num(s.dropped)}${pct(s.dropped)}`);
+    if(s.rejected){out.push(`${L('rifiutati','rejected')} ${num(s.rejected)}`);warn=true}
+    if(s.timeouts){out.push(`${L('senza risposta','no reply')} ${num(s.timeouts)}`);warn=true}
+    if(s.rtt_avg!=null) out.push(`${L('risposta','reply')} ${num(s.rtt_avg)} ms (95% ${L('entro','within')} ${num(s.rtt_p95)}, max ${num(s.rtt_max)})`);
+    if(s.fps&&s.rtt_p95>1000/s.fps){out.push(`⚠ ${L('la board risponde più lentamente di un frame','the board replies slower than one frame')} (${Math.round(1000/s.fps)} ms)`);warn=true}
+  }else{
+    out.push(`${L('inviati','sent')} ${num(s.sent)} (${L('arrivo non verificato','arrival not verified')})`);
+    if(s.ack){out.push(L('⚠ la board non sa confermare: serve ESPHome 2025.12 con supports_response','⚠ this board cannot confirm: it needs ESPHome 2025.12 with supports_response'));warn=true}
+  }
+  const m=Math.floor(s.seconds/60);out.push(`${L('da','for')} ${m?m+' min':s.seconds+' s'}`);
+  return {text:'📶 '+out.join(' · '),warn};
+}
+function renderStream(s){
+  const el=$('plStream');el.classList.toggle('hidden',!s);if(!s)return;
+  const r=streamText(s);el.textContent=r.text;el.classList.toggle('warn',r.warn);
+}
 async function pollStatus(){
   if($('playlistView').classList.contains('hidden')||!plDid())return;
   try{
@@ -3659,6 +3733,7 @@ async function pollStatus(){
     for(const[k,v]of Object.entries(all||{})){onAir[k]=!!(v&&(v.running||v.api_playlist||v.message?.showing));running[k]=!!(v&&v.running)}
     if(JSON.stringify(onAir)!==JSON.stringify(plBoardOnAir)||JSON.stringify(running)!==JSON.stringify(plBoardRunning)){plBoardOnAir=onAir;plBoardRunning=running;renderPlBoardButtons()}
     const st=all[plDid()],el=$('plRun');
+    renderStream(st&&st.stream);
     const m=st&&st.message,showing=m&&m.showing,queued=m&&m.pending?` (+${m.pending} in coda)`:'';
     const msg=showing?` · ✉ messaggio in onda: "${showing}"${queued}`:'';
     if(st&&st.api_playlist){el.className='muted on';el.textContent=`● Palinsesto API: ${st.api_playlist.name||st.api_playlist.playlist_id} · priorità ${st.api_playlist.priority}`+(st.api_playlist.state==='resuming'?' · ripresa':'')}
@@ -3731,7 +3806,7 @@ function renderApiPlItems(){
       sel.value=it.animation_id;sel.onchange=()=>{it.animation_id=Number(sel.value);apiPlDirty=true};row.append(apiPlField('ANIMAZIONE',sel,'anim'));
     }else if(it.type==='graph'){
       const sel=document.createElement('select');graphs.forEach(g=>{const o=document.createElement('option');o.value=g.id;o.textContent=g.name;sel.append(o)});
-      if(!graphs.some(g=>Number(g.id)===Number(it.graph_id))){const o=document.createElement('option');o.value=it.graph_id;o.textContent=`#${it.graph_id} (non trovato)`;sel.append(o)}
+      if(!graphs.some(g=>Number(g.id)===Number(it.graph_id))){const o=document.createElement('option');o.value=it.graph_id;o.textContent=missingGraphLabel(it.graph_id);sel.append(o)}
       sel.value=it.graph_id;sel.onchange=()=>{it.graph_id=Number(sel.value);apiPlDirty=true};row.append(apiPlField('GRAFO',sel,'anim'));
       const sp=document.createElement('input');sp.type='checkbox';sp.checked=!!it.subpixel;sp.title='Movimento fluido: quando un elemento si sposta di frazioni di pixel, i LED vicini si accendono a luminosità parziale invece di saltare di un pixel. Solo per i grafi e solo sulle board a colori.';
       sp.onchange=()=>{it.subpixel=sp.checked;apiPlDirty=true;renderApiPlTransitionBar()};row.append(apiPlField('SUBPIXEL',sp,'chk'));
@@ -4204,6 +4279,19 @@ $('plShuffle').onchange=async()=>{
     $('plStatus').textContent=on?'Riproduzione casuale attivata.':'Riproduzione casuale disattivata.';
   }catch(e){
     $('plShuffle').checked=!on;
+    $('plStatus').textContent='Errore: '+e.message;
+  }
+};
+$('plAck').onchange=async()=>{
+  const d=devices.find(x=>String(x.id)===plDid());if(!d)return;
+  const on=$('plAck').checked;
+  try{
+    await api(`/api/devices/${d.id}/ack`,{method:'PUT',headers:JSONH,body:JSON.stringify({enabled:on})});
+    d.ack=on;
+    $('plStatus').textContent=on?'Conferma di ricezione attivata.':'Conferma di ricezione disattivata.';
+    pollStatus();
+  }catch(e){
+    $('plAck').checked=!on;
     $('plStatus').textContent='Errore: '+e.message;
   }
 };

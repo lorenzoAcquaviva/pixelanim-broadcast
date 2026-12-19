@@ -42,7 +42,9 @@ def init_devices_db():
                           ("autostart", "INTEGER NOT NULL DEFAULT 0"),
                           ("shuffle", "INTEGER NOT NULL DEFAULT 0"),
                           ("text_fps", "INTEGER NOT NULL DEFAULT 10"),
-                          ("icon", "TEXT NOT NULL DEFAULT ''")):
+                          ("icon", "TEXT NOT NULL DEFAULT ''"),
+                          # conferma di ricezione dei frame (sperimentale): 0 = si invia senza aspettare
+                          ("ack", "INTEGER NOT NULL DEFAULT 0")):
             if name not in cols:
                 db.execute(f"ALTER TABLE devices ADD COLUMN {name} {ddl}")
 
@@ -90,7 +92,11 @@ def init_devices_db():
 
         db.execute("""CREATE TABLE IF NOT EXISTS graphs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            archived INTEGER NOT NULL DEFAULT 0)""")
+        # archived = 1: fuori dai menu (editor, palinsesti, nodo Grafo), ma ancora riproducibile da chi lo usa già
+        if "archived" not in {r[1] for r in db.execute("PRAGMA table_info(graphs)")}:
+            db.execute("ALTER TABLE graphs ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
         db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
         # Palinsesti attivati da API: configurazione indipendente dal palinsesto ciclico.
@@ -116,6 +122,7 @@ def public_device(row):
             "autostart": bool(row["autostart"]),
             "shuffle": bool(row["shuffle"]) if "shuffle" in row.keys() else False,
             "text_fps": row["text_fps"],
+            "ack": bool(row["ack"]) if "ack" in row.keys() else False,
             "icon": (row["icon"] if "icon" in row.keys() else "") or ""}
 
 

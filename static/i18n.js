@@ -40,6 +40,8 @@
     [/^(\d+) disponibili$/u, {en:'$1 available'}],
     [/^(\d+) passi indietro disponibili$/u, {en:'$1 steps back available'}],
     [/^(.+) \(VUOTO = INVARIATO\)$/u, {en:(m, t) => t(m[1]) + ' (EMPTY = UNCHANGED)'}],
+    [/^(.+) \(archiviato\)$/u, {en:'$1 (archived)'}],
+    [/^#(\d+) \(non trovato\)$/u, {en:'#$1 (not found)'}],
     [/^#(\d+) \(non trovata\)$/u, {en:'#$1 (not found)'}],
     [/^Prova di «(.+)» in corso…$/u, {en:'Testing “$1”…'}],
     [/^(.+?): Connessione riuscita(.*)$/u, {en:'$1: Connection successful$2'}],

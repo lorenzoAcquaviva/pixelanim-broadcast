@@ -650,6 +650,22 @@ async def set_shuffle(device_id: int, req: AutostartRequest):
     return {"shuffle": req.enabled}
 
 
+@router.put("/api/devices/{device_id}/ack")
+async def set_ack(device_id: int, req: AutostartRequest):
+    """Conferma di ricezione dei frame: vale subito, anche mentre la board trasmette."""
+    require_device(device_id)
+    with device_db() as db:
+        db.execute("UPDATE devices SET ack=? WHERE id=?", (int(req.enabled), device_id))
+        db.commit()
+    link = links.get(device_id)
+    if link is not None:
+        try:
+            await link.set_ack(req.enabled)
+        except PlayError as e:                # collegamento appena caduto: si riapre già nella nuova modalità
+            log.info(f"[stream] device={device_id} cambio conferma: {e.msg}")
+    return {"ack": req.enabled}
+
+
 class PlaylistPauseRequest(BaseModel):
     enabled: bool = False
     every: int = Field(default=600, ge=5, le=86400)
@@ -810,6 +826,10 @@ async def playlists_status():
                         "suspended": x.get("resume") is not None}
                        for x in api_board_queues.get(did, [])],
         }
+    for did, link in list(links.items()):
+        if link is not None and not link.closed:
+            entry = out.setdefault(str(did), {"running": False, "index": None, "total": 0, "error": None})
+            entry["stream"] = link.stream_stats()
     for did in test_runs:
         entry = out.setdefault(str(did), {"running": False, "index": None, "total": 0, "error": None})
         entry["test"] = True
@@ -921,7 +941,7 @@ class GraphPlayRequest(BaseModel):
 
 
 def graph_row_out(row):
-    out = {"id": row["id"], "name": row["name"], "updated_at": row["updated_at"]}
+    out = {"id": row["id"], "name": row["name"], "updated_at": row["updated_at"], "archived": bool(row["archived"])}
     if "kind" in row.keys() and row["kind"]:
         out["kind"] = row["kind"]            # "transition" per le transizioni, assente per i grafi normali
     return out
@@ -931,16 +951,17 @@ def graph_row_out(row):
 async def list_graphs():
     with device_db() as db:
         try:
-            rows = db.execute("SELECT id,name,updated_at,json_extract(data,'$.kind') AS kind FROM graphs "
+            rows = db.execute("SELECT id,name,updated_at,archived,json_extract(data,'$.kind') AS kind FROM graphs "
                               "ORDER BY name COLLATE NOCASE").fetchall()
         except Exception:                                   # SQLite senza JSON1: si legge il campo dai dati
             rows = []
-            for r in db.execute("SELECT id,name,updated_at,data FROM graphs ORDER BY name COLLATE NOCASE").fetchall():
+            for r in db.execute("SELECT id,name,updated_at,archived,data FROM graphs ORDER BY name COLLATE NOCASE").fetchall():
                 try:
                     kind = (json.loads(r["data"]) or {}).get("kind")
                 except ValueError:
                     kind = None
-                rows.append({"id": r["id"], "name": r["name"], "updated_at": r["updated_at"], "kind": kind})
+                rows.append({"id": r["id"], "name": r["name"], "updated_at": r["updated_at"],
+                             "archived": r["archived"], "kind": kind})
     return [graph_row_out(r) for r in rows]
 
 
@@ -952,6 +973,11 @@ class GraphImportItem(BaseModel):
     id: int | None = None
     name: str = "Senza nome"
     graph: dict
+    archived: bool = False
+
+
+class GraphArchiveRequest(BaseModel):
+    archived: bool
 
 
 class GraphImportRequest(BaseModel):
@@ -1036,10 +1062,11 @@ async def validate_graph(req: GraphCheckRequest):
 @router.get("/api/graphs/export")
 async def export_graphs():
     with device_db() as db:
-        rows = db.execute("SELECT id,name,data FROM graphs ORDER BY name COLLATE NOCASE").fetchall()
+        rows = db.execute("SELECT id,name,data,archived FROM graphs ORDER BY name COLLATE NOCASE").fetchall()
     return {"format": GRAPH_BUNDLE_FORMAT, "version": GRAPH_FILE_VERSION,
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "graphs": [{"id": r["id"], "name": r["name"], "graph": json.loads(r["data"])} for r in rows]}
+            "graphs": [{"id": r["id"], "name": r["name"], "graph": json.loads(r["data"]),
+                        **({"archived": True} if r["archived"] else {})} for r in rows]}
 
 
 @router.post("/api/graphs/import")
@@ -1055,7 +1082,8 @@ async def import_graphs(req: GraphImportRequest):
                 results.append({"name": item.name[:60], "ok": False, "error": e.detail})
                 continue
             name = _unique_graph_name(db, item.name)
-            cur = db.execute("INSERT INTO graphs(name,data) VALUES(?,?)", (name, json.dumps(item.graph)))
+            cur = db.execute("INSERT INTO graphs(name,data,archived) VALUES(?,?,?)",
+                             (name, json.dumps(item.graph), int(item.archived)))
             results.append({"name": name, "ok": True, "id": cur.lastrowid})
             if item.id is not None:
                 id_map[item.id] = (cur.lastrowid, name)
@@ -1318,6 +1346,17 @@ async def update_graph(graph_id: int, req: GraphIn):
     # Si prepara invece in background il render dei palinsesti che lo usano (anche tramite altri grafi).
     schedule_prewarm(graph_id)
     return {**graph_row_out(row), "graph": req.graph}
+
+
+@router.put("/api/graphs/{graph_id}/archive")
+async def archive_graph(graph_id: int, req: GraphArchiveRequest):
+    """Archivia o ripristina un grafo (o una transizione). Il contenuto e la data di modifica non cambiano."""
+    with device_db() as db:
+        cur = db.execute("UPDATE graphs SET archived=? WHERE id=?", (int(req.archived), graph_id))
+        db.commit()
+        if not cur.rowcount:
+            raise HTTPException(404, "Grafo non trovato")
+    return {"id": graph_id, "archived": req.archived}
 
 
 @router.delete("/api/graphs/{graph_id}")

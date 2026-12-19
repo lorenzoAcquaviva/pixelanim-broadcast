@@ -294,6 +294,15 @@ Oltre al **palinsesto base** una board può avere fino a **24 fasce orarie**, og
 
 API: `GET/POST /api/devices/{id}/slots`, `PUT/DELETE /api/devices/{id}/slots/{slot_id}`, `PUT /api/devices/{id}/slots/order`; gli endpoint `/playlist` accettano `?slot_id=` (0 = base).
 
+### Conferma di ricezione dei frame (sperimentale)
+
+L'opzione **Conferma di ricezione dei frame**, nel palinsesto di ogni board, sceglie come si inviano i frame. Si può cambiare mentre la board trasmette, per confrontare i due modi:
+
+- **Spenta** (default): i frame partono a tempo fisso, senza aspettare. Se la rete rallenta non si perdono, ma restano in coda e arrivano in ritardo, tutti insieme.
+- **Accesa**: parte un frame alla volta e si aspetta la risposta della board; i frame che nel frattempo scadono si saltano, così l'animazione resta a tempo. Se la board non risponde entro `ACK_TIMEOUT` (variabile di PixelAnim, 2 s) il collegamento viene riaperto.
+
+Sotto lo stato del palinsesto compaiono FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta (anche in `stream`, dentro `GET /api/playlists/status`). Una conferma dice che la board ha ricevuto e accettato il frame, non che i LED lo hanno mostrato. Serve ESPHome 2025.12 o successivo con `supports_response` e `api.respond` sulle azioni `mostra_frame` / `mostra_frame_colore`, e una versione di PixelAnim che gestisca la conferma; altrimenti si trasmette come con l'opzione spenta e la pagina lo segnala.
+
 ### Messaggi urgenti (n8n, Home Assistant, script)
 
 `POST /api/message` accoda un testo scorrevole su una board con **priorità sul palinsesto**: appena possibile il messaggio passa davanti, poi il palinsesto riprende. La coda tiene al massimo 20 messaggi per board (oltre: HTTP 429).
@@ -336,6 +345,8 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - **Selezione multipla**: Maiusc/Ctrl + clic sull'intestazione di un nodo lo aggiunge o lo toglie dalla selezione; Maiusc/Ctrl + trascinamento sullo sfondo disegna un rettangolo di selezione. Trascinando un nodo selezionato si sposta tutto il gruppo. Un clic sullo sfondo deseleziona.
 - **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo, **Ctrl+Z** annulla l'ultima modifica e **Ctrl+Y** (o Ctrl+Maiusc+Z) la ripristina (fino a 100 passi, ricominciano da capo aprendo un altro grafo; sopra l'editor pixel art valgono per i pixel).
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
+- L'icona 🗄 accanto a ogni nome **archivia** il grafo o la transizione (per esempio le prove): sparisce dal menu, dai palinsesti e dal nodo Grafo, e si ritrova nel menu **Archivio** lì accanto, da cui si può aprire o ripristinare con ↩. I palinsesti e i grafi che lo usano già continuano a riprodurlo; nei loro selettori compare come «(archiviato)».
+- Le **misure** dell'anteprima (8×8, 16×16, 32×8) si salvano con il grafo e tornano quando lo riapri. Non sono un vincolo: puoi cambiarle quando vuoi e il grafo funziona su qualsiasi board. I grafi salvati in precedenza le memorizzano al prossimo salvataggio.
 - **⌖ Inquadra** mostra tutti i nodi.
 - Il pannello dell'**anteprima** a destra si allarga o si stringe trascinandone il bordo sinistro (doppio clic: larghezza normale); con **»** si riduce a una striscia per dare più spazio al grafo, con **«** si riapre.
 - Ogni nodo si può **comprimere** (▾/▸), **rinominare** (doppio clic sull'intestazione o ✎), **duplicare** (⧉) ed **eliminare** (✕). **Comprimi/Espandi** agisce su tutti i nodi.
@@ -529,6 +540,7 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 | GET / POST | `/api/devices` | Elenco / creazione board |
 | PUT / DELETE | `/api/devices/{id}` | Modifica / eliminazione board |
 | PUT | `/api/devices/{id}/autostart` | Avvio automatico del palinsesto |
+| PUT | `/api/devices/{id}/ack` | Conferma di ricezione dei frame (`{"enabled": true}` o `false`) |
 | GET / PUT | `/api/devices/{id}/playlist` | Lettura / salvataggio del palinsesto |
 | POST | `/api/devices/{id}/playlist/import` | Copia il palinsesto da un'altra board (`replace` o `append`) |
 | POST | `/api/devices/{id}/playlist/start` · `/stop` | Avvia / ferma il palinsesto |
@@ -538,6 +550,7 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 | POST | `/api/message` | Messaggio urgente (vedi sopra), senza accesso |
 | GET / POST | `/api/graphs` | Elenco / creazione grafi |
 | GET / PUT / DELETE | `/api/graphs/{id}` | Lettura / modifica / eliminazione di un grafo |
+| PUT | `/api/graphs/{id}/archive` | Archivia o ripristina un grafo (`{"archived": true}` o `false`) |
 | POST | `/api/graphs/render` | Anteprima: restituisce i frame di un grafo |
 | POST | `/api/graphs/validate` | Controlla e normalizza un grafo senza salvarlo |
 | GET | `/api/graphs/export` | Backup di tutti i grafi |

@@ -94,6 +94,7 @@
 </div>
 <label class="check" style="margin:10px 0 0"><input id="plAutostart" type="checkbox"> Avvia questo palinsesto automaticamente quando parte Broadcast</label>
 <label class="check" style="margin:6px 0 0"><input id="plShuffle" type="checkbox"> Riproduzione casuale (shuffle)</label>
+<label class="check" style="margin:6px 0 0" title="Con la conferma parte un frame alla volta e si aspetta che la board risponda: se tarda, i frame nel frattempo scaduti si saltano. Senza, i frame partono a tempo fisso e se la rete rallenta arrivano in ritardo, tutti insieme."><input id="plAck" type="checkbox"> Conferma di ricezione dei frame (sperimentale)</label>
 <div id="plPauseBox" class="plpause">
   <label class="check" style="margin:0"><input id="plPauseOn" type="checkbox"> Pausa periodica</label>
   <div class="plpause-fields">
@@ -105,6 +106,7 @@
   <p class="muted" style="margin:6px 0 0">Dopo ogni intervallo di riproduzione fa una pausa. Scatta al primo cambio di elemento entro la tolleranza; se un elemento la supererebbe viene accorciato. Vale per questo palinsesto, non per quelli API.</p>
 </div>
 <div id="plRun" class="muted"></div>
+<div id="plStream" class="muted hidden" data-no-translate></div>
 <p id="plNote" class="muted hidden">Board a colori: con <b>Palette</b> attiva i pixel usano i colori della palette.</p>
 <div id="plTrAll" class="trall hidden"></div>
 <div id="plItems"></div>
@@ -177,6 +179,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
   <select id="ngSelect" class="hidden" title="Grafo" aria-label="Grafo"></select>
   <div class="ng-picker">
     <button id="ngPickBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Apri un grafo o una transizione"><span id="ngPickLabel"></span><span aria-hidden="true"> ▾</span></button>
+    <button id="ngArchBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Grafi e transizioni archiviati: si possono aprire o ripristinare">🗄 <span>Archivio</span><span id="ngArchCount" data-no-translate></span><span aria-hidden="true"> ▾</span></button>
     <div id="ngPickPop" class="ng-pick-pop hidden">
       <input id="ngPickSearch" type="search" placeholder="Cerca grafo…" autocomplete="off" aria-label="Cerca grafo">
       <div id="ngPickList" role="listbox" aria-label="Grafi"></div>

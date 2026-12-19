@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.20.0] - 2026-12-19
+
+- Palinsesti: opzione sperimentale **Conferma di ricezione dei frame** per ogni board (spenta di default). Con la conferma si invia un frame alla volta aspettando la risposta della board e si saltano quelli nel frattempo scaduti. Si cambia anche mentre la board trasmette, e sotto lo stato compaiono le statistiche: FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta. Serve un PixelAnim recente e, sulla board, ESPHome 2025.12 o successivo con `supports_response`.
+- Nodi: con il grafo si salvano anche le **misure** dell'anteprima (8×8, 16×16, 32×8), che vengono riprese quando lo si riapre. Non sono un vincolo: si possono cambiare in ogni momento e il grafo si usa comunque su qualsiasi board.
+- Nodi: **Archivio** dei grafi. Con l'icona 🗄 accanto a ogni nome, nel menu dei grafi, un grafo o una transizione sparisce dai menu dell'editor, dai palinsesti e dal nodo Grafo; si ritrova nel nuovo menu **Archivio**, da cui si può aprire o ripristinare con ↩. I palinsesti e i grafi che lo usano già continuano a funzionare. Il backup conserva lo stato di archiviazione.
+
 ## [0.19.0] - 2026-12-18
 
 - Nodi: nuovo nodo **Gauge**. Disegna un indicatore a quadrante che posiziona il valore corrente in proporzione tra minimo e massimo, tra un angolo iniziale e uno finale. L'indicatore può essere una linea, una freccia, un punto, una tacca sul bordo o un arco riempito, con colore diverso da quello dell'arco; posizione, dimensioni, angoli, valori, lunghezza e spessori si collegano ad altri nodi o si animano con i keyframe.

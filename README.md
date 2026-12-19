@@ -278,6 +278,15 @@ Other features:
 - **Automatic start**: configure each board to start its playlist when Broadcast starts.
 - **Import from another board**: copy a board's playlist to another board (replace or append).
 
+### Frame delivery confirmation (experimental)
+
+The **Frame delivery confirmation** option, in each board's playlist, selects how frames are sent. It can be changed while the board is streaming, to compare the two modes:
+
+- **Off** (default): frames leave at a fixed pace, without waiting. If the network slows down they are not lost, but they queue up and arrive late, all at once.
+- **On**: frames are sent one at a time, waiting for the board to reply; frames that expire meanwhile are skipped, so the animation stays on time. If the board does not reply within `ACK_TIMEOUT` (a PixelAnim variable, 2 s) the connection is reopened.
+
+Below the playlist status you can see the actual FPS, the confirmed, skipped, rejected and unanswered frames, and the reply times (also in `stream`, inside `GET /api/playlists/status`). A confirmation means the board received and accepted the frame, not that the LEDs displayed it. It requires ESPHome 2025.12 or later with `supports_response` and `api.respond` on the `mostra_frame` / `mostra_frame_colore` actions, and a PixelAnim version that supports confirmation; otherwise streaming works as with the option off, and the page says so.
+
 ### Urgent messages (n8n, Home Assistant, scripts)
 
 `POST /api/message` queues scrolling text on a board with **priority over the playlist**: the message is played as soon as possible, then the playlist resumes. The queue holds up to 20 messages per board (otherwise HTTP 429 is returned).
@@ -320,6 +329,8 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - **Multiple selection**: Shift/Ctrl + click on a node header adds it to or removes it from the selection; Shift/Ctrl + drag on the background draws a selection rectangle. Dragging a selected node moves the whole group. Clicking the background clears the selection.
 - **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph, **Ctrl+Z** undoes the last change and **Ctrl+Y** (or Ctrl+Shift+Z) redoes it (up to 100 steps, reset when another graph is opened; over the pixel art editor they apply to the pixels).
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
+- The 🗄 icon next to each name **archives** the graph or transition (test graphs, for instance): it disappears from the menu, from playlists and from the Graph node, and is kept in the **Archive** menu next to it, where it can be opened or restored with ↩. Playlists and graphs already using it keep playing it; their selectors show it as “(archived)”.
+- The preview **size** (8×8, 16×16, 32×8) is saved with the graph and restored when you reopen it. It is not a constraint: change it whenever you like, and the graph works on any board. Graphs saved earlier store it the next time you save them.
 - **⌖ Frame all** displays all nodes.
 - The **preview** panel on the right can be widened or narrowed by dragging its left edge (double-click: default width); **»** collapses it to a thin strip to give the graph more room, **«** opens it again.
 - Each node can be **collapsed** (▾/▸), **renamed** (double-click its header or use ✎), **duplicated** (⧉) and **deleted** (✕). **Collapse/Expand** applies to all nodes.
@@ -514,6 +525,7 @@ FastAPI's interactive documentation is available at `/docs`.
 | GET / POST | `/api/devices` | Board list / creation |
 | PUT / DELETE | `/api/devices/{id}` | Edit / delete a board |
 | PUT | `/api/devices/{id}/autostart` | Automatic playlist start |
+| PUT | `/api/devices/{id}/ack` | Frame delivery confirmation (`{"enabled": true}` or `false`) |
 | GET / PUT | `/api/devices/{id}/playlist` | Read / save a playlist |
 | POST | `/api/devices/{id}/playlist/import` | Copy a playlist from another board (`replace` or `append`) |
 | POST | `/api/devices/{id}/playlist/start` · `/stop` | Start / stop a playlist |
@@ -523,6 +535,7 @@ FastAPI's interactive documentation is available at `/docs`.
 | POST | `/api/message` | Urgent message (see above), no sign-in required |
 | GET / POST | `/api/graphs` | Graph list / creation |
 | GET / PUT / DELETE | `/api/graphs/{id}` | Read / edit / delete a graph |
+| PUT | `/api/graphs/{id}/archive` | Archive or restore a graph (`{"archived": true}` or `false`) |
 | POST | `/api/graphs/render` | Preview: returns a graph's frames |
 | POST | `/api/graphs/validate` | Validate and normalize a graph without saving it |
 | GET | `/api/graphs/export` | Backup of all graphs |
