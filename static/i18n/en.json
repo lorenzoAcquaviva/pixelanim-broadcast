@@ -1064,6 +1064,8 @@
   "Archivio vuoto: archivia un grafo con 🗄 nel menu dei grafi.": "The archive is empty: archive a graph with 🗄 in the graph menu.",
   "Grafo archiviato.": "Graph archived.",
   "Grafo ripristinato.": "Graph restored.",
+  "TRASMISSIONE ALLE BOARD": "STREAMING TO BOARDS",
+  "Nessuna board in trasmissione.": "No boards are streaming.",
   "Conferma di ricezione dei frame (sperimentale)": "Frame delivery confirmation (experimental)",
   "Con la conferma parte un frame alla volta e si aspetta che la board risponda: se tarda, i frame nel frattempo scaduti si saltano. Senza, i frame partono a tempo fisso e se la rete rallenta arrivano in ritardo, tutti insieme.": "With confirmation, frames are sent one at a time, waiting for the board to reply: if it is late, the frames that expired meanwhile are skipped. Without it, frames leave at a fixed pace and, if the network slows down, they arrive late, all at once.",
   "Conferma di ricezione attivata.": "Delivery confirmation enabled.",

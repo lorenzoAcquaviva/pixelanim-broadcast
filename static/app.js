@@ -3723,11 +3723,19 @@ function streamText(s){
     if(s.ack){out.push(L('⚠ la board non sa confermare: serve ESPHome 2025.12 con supports_response','⚠ this board cannot confirm: it needs ESPHome 2025.12 with supports_response'));warn=true}
   }
   const m=Math.floor(s.seconds/60);out.push(`${L('da','for')} ${m?m+' min':s.seconds+' s'}`);
-  return {text:'📶 '+out.join(' · '),warn};
+  return {text:out.join(' · '),warn};
 }
-function renderStream(s){
-  const el=$('plStream');el.classList.toggle('hidden',!s);if(!s)return;
-  const r=streamText(s);el.textContent=r.text;el.classList.toggle('warn',r.warn);
+// Pagina Statistiche: una riga per ogni board con un collegamento aperto.
+function renderStreams(streams){
+  const ul=$('st-stream-list');ul.replaceChildren();
+  const name=id=>devices.find(d=>String(d.id)===id)?.name||`#${id}`;
+  const rows=Object.entries(streams||{}).map(([id,s])=>[name(id),s]).sort((a,b)=>a[0].localeCompare(b[0]));
+  for(const [board,s] of rows){
+    const li=document.createElement('li'),b=document.createElement('b'),r=streamText(s);
+    li.dataset.noTranslate='1';li.classList.toggle('warn',r.warn);
+    b.textContent=board;li.append(b,' · '+r.text);ul.appendChild(li);
+  }
+  if(!rows.length){const li=document.createElement('li');li.textContent='Nessuna board in trasmissione.';ul.appendChild(li)}
 }
 async function pollStatus(){
   if($('playlistView').classList.contains('hidden')||!plDid())return;
@@ -3737,7 +3745,6 @@ async function pollStatus(){
     for(const[k,v]of Object.entries(all||{})){onAir[k]=!!(v&&(v.running||v.api_playlist||v.message?.showing));running[k]=!!(v&&v.running)}
     if(JSON.stringify(onAir)!==JSON.stringify(plBoardOnAir)||JSON.stringify(running)!==JSON.stringify(plBoardRunning)){plBoardOnAir=onAir;plBoardRunning=running;renderPlBoardButtons()}
     const st=all[plDid()],el=$('plRun');
-    renderStream(st&&st.stream);
     const m=st&&st.message,showing=m&&m.showing,queued=m&&m.pending?` (+${m.pending} in coda)`:'';
     const msg=showing?` · ✉ messaggio in onda: "${showing}"${queued}`:'';
     if(st&&st.api_playlist){el.className='muted on';el.textContent=`● Palinsesto API: ${st.api_playlist.name||st.api_playlist.playlist_id} · priorità ${st.api_playlist.priority}`+(st.api_playlist.state==='resuming'?' · ripresa':'')}
@@ -4040,6 +4047,8 @@ async function loadDashboardStats() {
         playUl.appendChild(li);
       });
     }
+
+    renderStreams(data.streams);
 
     if (errBox) {
       errBox.replaceChildren();

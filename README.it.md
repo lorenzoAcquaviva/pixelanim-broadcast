@@ -305,7 +305,7 @@ L'opzione **Conferma di ricezione dei frame**, nel palinsesto di ogni board, sce
 - **Spenta** (default): i frame partono a tempo fisso, senza aspettare. Se la rete rallenta non si perdono, ma restano in coda e arrivano in ritardo, tutti insieme.
 - **Accesa**: parte un frame alla volta e si aspetta la risposta della board; i frame che nel frattempo scadono si saltano, così l'animazione resta a tempo. Se la board non risponde entro `ACK_TIMEOUT` (2 s) il collegamento viene riaperto.
 
-Sotto lo stato del palinsesto compaiono FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta (anche in `stream`, dentro `GET /api/playlists/status`). Una conferma dice che la board ha ricevuto e accettato il frame, non che i LED lo hanno mostrato. Serve ESPHome 2025.12 o successivo con `supports_response` e `api.respond` sulle azioni `mostra_frame` / `mostra_frame_colore`; altrimenti si trasmette come con l'opzione spenta e la pagina lo segnala.
+Nella pagina **Statistiche**, riquadro *Trasmissione alle board*, compaiono per ogni board collegata FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta (anche in `streams`, dentro `GET /api/stats`, e in `stream`, dentro `GET /api/playlists/status`). Una conferma dice che la board ha ricevuto e accettato il frame, non che i LED lo hanno mostrato. Serve ESPHome 2025.12 o successivo con `supports_response` e `api.respond` sulle azioni `mostra_frame` / `mostra_frame_colore`; altrimenti si trasmette come con l'opzione spenta e la pagina lo segnala.
 
 ### Messaggi urgenti (n8n, Home Assistant, script)
 

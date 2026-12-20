@@ -106,7 +106,6 @@
   <p class="muted" style="margin:6px 0 0">Dopo ogni intervallo di riproduzione fa una pausa. Scatta al primo cambio di elemento entro la tolleranza; se un elemento la supererebbe viene accorciato. Vale per questo palinsesto, non per quelli API.</p>
 </div>
 <div id="plRun" class="muted"></div>
-<div id="plStream" class="muted hidden" data-no-translate></div>
 <p id="plNote" class="muted hidden">Board a colori: con <b>Palette</b> attiva i pixel usano i colori della palette.</p>
 <div id="plTrAll" class="trall hidden"></div>
 <div id="plItems"></div>
@@ -178,8 +177,8 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
   <button id="backFromNodes" type="button" class="small">← Indietro</button>
   <select id="ngSelect" class="hidden" title="Grafo" aria-label="Grafo"></select>
   <div class="ng-picker">
-    <button id="ngPickBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Apri un grafo o una transizione"><span id="ngPickLabel"></span><span aria-hidden="true"> ▾</span></button>
     <button id="ngArchBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Grafi e transizioni archiviati: si possono aprire o ripristinare">🗄 <span>Archivio</span><span id="ngArchCount" data-no-translate></span><span aria-hidden="true"> ▾</span></button>
+    <button id="ngPickBtn" type="button" class="small" aria-haspopup="listbox" aria-expanded="false" title="Apri un grafo o una transizione"><span id="ngPickLabel"></span><span aria-hidden="true"> ▾</span></button>
     <div id="ngPickPop" class="ng-pick-pop hidden">
       <input id="ngPickSearch" type="search" placeholder="Cerca grafo…" autocomplete="off" aria-label="Cerca grafo">
       <div id="ngPickList" role="listbox" aria-label="Grafi"></div>
@@ -510,6 +509,11 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
       <h2 style="margin-top:0">RIPRODUZIONI &amp; SCOPE</h2>
       <ul id="st-play-list" style="margin:0;padding-left:18px;line-height:1.7;font-size:13px"></ul>
     </div>
+  </div>
+
+  <div style="background:#101720;border:1px solid #2d3a4b;border-radius:8px;padding:12px;margin-bottom:16px">
+    <h2 style="margin-top:0">TRASMISSIONE ALLE BOARD</h2>
+    <ul id="st-stream-list" style="margin:0;padding-left:18px;line-height:1.7;font-size:13px"></ul>
   </div>
 
   <div style="background:#101720;border:1px solid #2d3a4b;border-radius:8px;padding:12px">

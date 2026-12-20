@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.23.0] - 2026-12-20
+
+- Nodi: il menu **Archivio** ora sta a sinistra di quello dei grafi, che si trova così accanto al nome.
+- Statistiche: nuovo riquadro **Trasmissione alle board** con FPS effettivi, frame confermati, saltati, rifiutati o senza risposta e tempi di risposta di tutte le board collegate. Prima si vedevano solo nel palinsesto, una board alla volta. I dati sono anche in `GET /api/stats`, nel campo `streams`.
+
 ## [0.22.0] - 2026-12-20
 
 - Nuovo formato **32×32**: si sceglie nelle Impostazioni della board, nell'anteprima dell'editor dei nodi e come dimensione del nodo Grafo. Il firmware della board deve accettare i frame più lunghi (256 cifre hex a un colore, 1024 a colori).

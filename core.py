@@ -467,6 +467,9 @@ def _build_stats() -> dict:
             "by_kind": p["by_kind"],
             "by_device": p["by_device"],
         },
+        # Trasmissione verso le board con un collegamento aperto (frame inviati, confermati, saltati…)
+        "streams": {str(did): link.stream_stats() for did, link in list(links.items())
+                    if link is not None and not link.closed},
         "cache": {
             "disabled": RENDER_CACHE_DISABLED,
             "entries": len(_render_result_cache),
@@ -554,6 +557,13 @@ def _format_stats_text(s: dict) -> str:
             lines.append("  Per device:")
             for k, n in sorted((p.get("by_device") or {}).items()):
                 lines.append(f"   device={k:10s} {n:5d}")
+
+    if s.get("streams"):
+        lines += ["", " TRASMISSIONE"]
+        for k, x in sorted(s["streams"].items(), key=lambda kv: int(kv[0])):
+            lines.append(f"   device={k:4s} conferma={'sì' if x['ack_active'] else 'no'}  fps={x['fps_real']}/{x['fps']}  "
+                         f"inviati={x['sent']}  saltati={x['dropped']}  rifiutati={x.get('rejected', 0)}  "
+                         f"senza risposta={x.get('timeouts', 0)}")
 
     c = s.get("cache")
     if c:

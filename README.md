@@ -289,7 +289,7 @@ The **Frame delivery confirmation** option, in each board's playlist, selects ho
 - **Off** (default): frames leave at a fixed pace, without waiting. If the network slows down they are not lost, but they queue up and arrive late, all at once.
 - **On**: frames are sent one at a time, waiting for the board to reply; frames that expire meanwhile are skipped, so the animation stays on time. If the board does not reply within `ACK_TIMEOUT` (2 s) the connection is reopened.
 
-Below the playlist status you can see the actual FPS, the confirmed, skipped, rejected and unanswered frames, and the reply times (also in `stream`, inside `GET /api/playlists/status`). A confirmation means the board received and accepted the frame, not that the LEDs displayed it. It requires ESPHome 2025.12 or later with `supports_response` and `api.respond` on the `mostra_frame` / `mostra_frame_colore` actions; otherwise streaming works as with the option off, and the page says so.
+The **Statistics** page, under *Streaming to boards*, shows for each connected board the actual FPS, the confirmed, skipped, rejected and unanswered frames, and the reply times (also in `streams`, inside `GET /api/stats`, and in `stream`, inside `GET /api/playlists/status`). A confirmation means the board received and accepted the frame, not that the LEDs displayed it. It requires ESPHome 2025.12 or later with `supports_response` and `api.respond` on the `mostra_frame` / `mostra_frame_colore` actions; otherwise streaming works as with the option off, and the page says so.
 
 ### Urgent messages (n8n, Home Assistant, scripts)
 
