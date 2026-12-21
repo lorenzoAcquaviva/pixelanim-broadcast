@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.24.0] - 2026-12-21
+
+- Palinsesti: due nuovi flag per riga, anche nei palinsesti API. **Inizio** sceglie l'elemento da cui parte il palinsesto, anche con la riproduzione casuale. **Overlay** tiene un elemento sovrapposto a tutti gli altri (pixel spenti = trasparenti), comprese le transizioni: *Sempre*, *Per la durata* o *Un ciclo*, solo all'avvio oppure a ogni elemento. Si possono dare al massimo a una riga per palinsesto, anche la stessa. La pagina Monitor mostra anche l'overlay.
+
 ## [0.23.0] - 2026-12-20
 
 - Nodi: il menu **Archivio** ora sta a sinistra di quello dei grafi, che si trova così accanto al nome.

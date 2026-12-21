@@ -268,6 +268,14 @@ Common parameters: duration (1 s – 24 h), FPS (1–30), colour, brightness (1�
 
 **Subpixel (smooth motion):** on Graph rows, when something moves by fractions of a pixel per frame (**Time** nodes linked to X/Y, **Move** with decimal speeds, **Rotate**, **Scale**), the neighbouring LEDs light up at partial brightness instead of the image jumping a whole pixel. Each frame is the average of 4 sub-frames computed at intermediate instants, so rendering costs about 2–4 times as much; blinking, bitmap frames, random values and Algorithmic scripts stay sharp. Colours drawn by the nodes stay exact and the blends use the remaining slots of the 16-colour palette. It works on **colour boards** only (on monochrome boards LEDs are just on or off) and changes nothing in graphs without motion.
 
+**Start and overlay:** two optional flags; at most one row per playlist can have each of them (the same row can have both).
+
+- **Start**: the playlist begins with that item, when it is started and when the time slot changes, even with random playback. The loop then continues in list order.
+- **Overlay**: the item leaves the loop and stays on top of all the others, transitions included; its unlit pixels are transparent. **Overlay visible** can be *Always*, *For the duration (s)* of the row or *One cycle* (the whole animation or text scroll, once; still content such as a short text or the clock uses the duration). In the last two cases **Overlay appears** selects *Only at start* or *On every item*. The position in the list does not matter.
+- **Start + Overlay** on the same row: the item opens the playlist on its own, for its duration, then stays on top of the others.
+
+The two images share the board's 15 colours: if together they have more, the closest ones are merged. On monochrome boards the overlay takes the colour of the item below. The overlay does not cover urgent messages, is not shown during a `release` pause and is not available with `STREAM_VIA_PIXELANIM=1`. If it is the only active item, it plays normally.
+
 The **Solo** button is for a quick test: the rows in Solo (more than one is fine, unsaved changes included) go on air right away, looping on the board with their transitions, in place of the playlist. Nothing is saved: removing every Solo, switching board or section, or reloading the page ends the test and the board goes back to how it was (if the playlist was on air it restarts, otherwise the board stays stopped). If the page closes without notice, the test expires by itself after 15 seconds. **▶ Start** and **■ Stop** end the test.
 
 **Pause modes:**

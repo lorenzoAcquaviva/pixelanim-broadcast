@@ -425,7 +425,7 @@ async def get_frames(anim_id: int):
 async def get_monitor_frame(device_id: int):
     if device_id not in active_frames:
         return {"ok": False}
-    return {"ok": True, **active_frames[device_id]}
+    return {"ok": True, **active_frames[device_id], "overlay": core_runtime.overlay_monitor(device_id)}
 
 
 class SettingsRequest(BaseModel):
@@ -557,6 +557,10 @@ class PlaylistItem(BaseModel):
     transition_id: int = Field(default=0, ge=0)  # transizione in ingresso, 0 = nessuna
     transition_out_id: int = Field(default=0, ge=0)  # transizione in uscita, 0 = nessuna
     subpixel: bool = False  # movimento fluido (solo grafi, solo board a colori)
+    first_item: bool = False  # inizio: il palinsesto parte da questo elemento
+    overlay: bool = False     # sovrapposto a tutti gli altri elementi, fuori dal giro
+    overlay_mode: Literal["start", "each"] = "start"            # compare all'avvio o a ogni elemento
+    overlay_len: Literal["always", "time", "cycle"] = "always"  # resta sempre, per `duration` secondi o un ciclo
 
     @model_validator(mode="after")
     def check_type(self):
@@ -566,11 +570,26 @@ class PlaylistItem(BaseModel):
             raise ValueError("Scegli un grafo")
         if self.type == "text" and not self.text.strip():
             raise ValueError("Il testo non può essere vuoto")
+        if self.type == "pause":
+            self.overlay = False
         return self
+
+
+def check_flags(items):
+    """Inizio e overlay: al massimo un elemento per palinsesto (anche lo stesso per entrambi)."""
+    for key, label in (("first_item", "inizio"), ("overlay", "overlay")):
+        if sum(getattr(it, key) for it in items) > 1:
+            raise ValueError(f"Un solo elemento può essere «{label}»")
+    return items
 
 
 class PlaylistRequest(BaseModel):
     items: list[PlaylistItem] = Field(max_length=MAX_PLAYLIST_ITEMS)
+
+    @model_validator(mode="after")
+    def validate_flags(self):
+        check_flags(self.items)
+        return self
 
 
 class ApiPlaylistRequest(BaseModel):
@@ -586,6 +605,7 @@ class ApiPlaylistRequest(BaseModel):
             raise ValueError("Le board devono essere ID positivi e non duplicati")
         if not any(item.enabled for item in self.items):
             raise ValueError("Attiva almeno un oggetto nel palinsesto")
+        check_flags(self.items)
         return self
 
 
@@ -712,7 +732,11 @@ async def import_playlist(device_id: int, req: ImportRequest):
         raise HTTPException(400, "Origine e destinazione coincidono")
     items = playlist_items(req.source_id, req.source_slot_id)
     if req.mode == "append":
-        items = playlist_items(device_id, req.slot_id) + items
+        mine = playlist_items(device_id, req.slot_id)
+        for key in ("first_item", "overlay"):       # inizio e overlay sono unici: restano quelli già presenti
+            if any(it[key] for it in mine):
+                items = [{**it, key: False} for it in items]
+        items = mine + items
     if len(items) > MAX_PLAYLIST_ITEMS:
         raise HTTPException(400, "Troppi elementi")
     save_playlist(device_id, items, req.slot_id)

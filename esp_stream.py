@@ -34,6 +34,13 @@ def esp_error(exc):
     return str(exc) or exc.__class__.__name__
 
 
+def overlay_frame(base, top, color):
+    """Sovrappone un frame codificato a un altro: i pixel spenti di `top` sono trasparenti."""
+    if color:                           # una cifra hex per pixel (indice della palette)
+        return "".join(o if o != "0" else b for o, b in zip(top, base))
+    return f"{int(base, 16) | int(top, 16):0{len(base)}x}"      # un bit per pixel
+
+
 class EspSession:
     def __init__(self, ip, port, key, color=False, ack=False, on_event=None):
         self.ip, self.port, self.key, self.color = ip, int(port or 6053), key, bool(color)
@@ -123,7 +130,10 @@ class EspSession:
         self.stop()
         if items:
             fps = max(1, min(30, int(msg.get("fps") or 8)))
-            self._player = asyncio.create_task(self._play_loop(items, fps, bool(msg.get("loop", True))))
+            loop = bool(msg.get("loop", True))
+            self._player = asyncio.create_task(
+                self._play_overlay(items, fps, loop, msg["ov"], msg["type"] == "cplay") if msg.get("ov")
+                else self._play_loop(items, fps, loop))
 
     def stop(self):
         player, self._player = self._player, None
@@ -143,6 +153,33 @@ class EspSession:
                     return
                 i = 0
             due += period
+            await asyncio.sleep(max(0.0, due - time.monotonic()))
+
+    async def _play_overlay(self, items, fps, loop, ov, color):
+        """Come _play_loop, ma con l'overlay del palinsesto sopra. L'overlay ha un ritmo suo, legato agli istanti
+        assoluti `t0` e `end` (time.monotonic, comune ai processi): prosegue senza salti tra un messaggio e
+        l'altro e a `end` sparisce da solo."""
+        frames, ov_fps, t0, end = ov["frames"], max(1, ov["fps"]), ov["t0"], ov["end"]
+        start = due = time.monotonic()
+        n, m = len(items), len(frames)
+        while True:
+            i = int((due - start) * fps + 1e-3)
+            last = not loop and i >= n - 1
+            data = items[min(i, n - 1) if not loop else i % n]
+            visible = end is None or due < end
+            if visible:
+                top = frames[int(max(0.0, due - t0) * ov_fps + 1e-3) % m]
+                data = {**data, "hex_data": overlay_frame(data["hex_data"], top, color)}
+            if self._latest is not None:
+                self._dropped += 1
+            self._latest = data
+            self._wake.set()
+            if last and not visible:
+                return
+            rate = fps if not visible or m == 1 else ov_fps if n == 1 else max(fps, ov_fps)
+            due += 1.0 / rate
+            if visible and end is not None:
+                due = min(due, end)
             await asyncio.sleep(max(0.0, due - time.monotonic()))
 
     async def _send_frame(self, data):

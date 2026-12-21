@@ -1069,5 +1069,18 @@
   "Conferma di ricezione dei frame (sperimentale)": "Frame delivery confirmation (experimental)",
   "Con la conferma parte un frame alla volta e si aspetta che la board risponda: se tarda, i frame nel frattempo scaduti si saltano. Senza, i frame partono a tempo fisso e se la rete rallenta arrivano in ritardo, tutti insieme.": "With confirmation, frames are sent one at a time, waiting for the board to reply: if it is late, the frames that expired meanwhile are skipped. Without it, frames leave at a fixed pace and, if the network slows down, they arrive late, all at once.",
   "Conferma di ricezione attivata.": "Delivery confirmation enabled.",
-  "Conferma di ricezione disattivata.": "Delivery confirmation disabled."
+  "Conferma di ricezione disattivata.": "Delivery confirmation disabled.",
+  "INIZIO": "START",
+  "OVERLAY": "OVERLAY",
+  "OVERLAY VISIBILE": "OVERLAY VISIBLE",
+  "OVERLAY APPARE": "OVERLAY APPEARS",
+  "Sempre": "Always",
+  "Per la durata (s)": "For the duration (s)",
+  "Un ciclo": "One cycle",
+  "Solo all'avvio": "Only at start",
+  "A ogni elemento": "On every item",
+  "Il palinsesto parte da questo elemento, anche con la riproduzione casuale. Una sola riga può averlo.": "The playlist starts from this item, even with random playback. Only one row can have it.",
+  "Resta sovrapposto a tutti gli altri elementi, fuori dal giro: i pixel spenti sono trasparenti. Una sola riga può averlo.": "Stays on top of all the other items, outside the loop: unlit pixels are transparent. Only one row can have it.",
+  "Un ciclo = una volta tutta l'animazione o lo scorrimento del testo. Se il contenuto è fermo (testo corto, orologio) vale la durata.": "One cycle = the whole animation or text scroll, once. If the content is still (short text, clock) the duration applies.",
+  "Una volta sola quando parte il palinsesto, oppure all'inizio di ogni elemento.": "Only once when the playlist starts, or at the beginning of every item."
 }

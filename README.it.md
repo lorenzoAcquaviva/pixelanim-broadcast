@@ -270,6 +270,14 @@ Parametri comuni: durata (1 s – 24 h), FPS (1–30), colore, luminosità (1–
 
 **Subpixel (movimento fluido):** sulle righe Grafo, quando qualcosa si sposta di frazioni di pixel per frame (nodi **Tempo** collegati a X/Y, **Muovi** con velocità decimali, **Ruota**, **Scala**), i LED vicini si accendono a luminosità parziale invece di far saltare l'immagine di un pixel intero. Ogni frame è la media di 4 sotto-frame calcolati a istanti intermedi, quindi il render costa circa 2–4 volte tanto; lampeggi, frame delle bitmap, valori casuali e script Algoritmici restano netti. I colori disegnati dai nodi restano esatti e le sfumature usano gli slot rimasti della palette a 16 colori. Funziona solo sulle **board a colori** (su quelle monocromatiche i LED sono solo accesi o spenti) e non cambia nulla nei grafi senza movimento.
 
+**Inizio e overlay:** due flag facoltativi, che può avere al massimo una riga per palinsesto (anche la stessa per entrambi).
+
+- **Inizio**: il palinsesto parte da quell'elemento, all'avvio e al cambio di fascia oraria, anche con la riproduzione casuale. Poi il giro prosegue nell'ordine dell'elenco.
+- **Overlay**: l'elemento esce dal giro e resta sovrapposto a tutti gli altri, transizioni comprese; i suoi pixel spenti sono trasparenti. **Overlay visibile** può essere *Sempre*, *Per la durata (s)* della riga o *Un ciclo* (una volta tutta l'animazione o lo scorrimento del testo; se il contenuto è fermo, come un testo corto o l'orologio, vale la durata). Negli ultimi due casi **Overlay appare** sceglie se mostrarlo *Solo all'avvio* o *A ogni elemento*. La posizione nell'elenco non conta.
+- **Inizio + Overlay** sulla stessa riga: l'elemento apre il palinsesto da solo, per la sua durata, poi resta sovrapposto agli altri.
+
+Le due immagini si dividono i 15 colori della board: se insieme ne hanno di più, i più simili vengono uniti. Sulle board monocromatiche l'overlay prende il colore dell'elemento sotto. L'overlay non copre i messaggi urgenti, non si vede con la pausa `release` e non è disponibile con `STREAM_VIA_PIXELANIM=1`. Se è l'unico elemento attivo va in onda normalmente.
+
 Il pulsante **Solo** serve per una prova veloce: le righe in Solo (anche più di una, anche con modifiche non salvate) vanno subito in onda in ciclo sulla board, con le loro transizioni, al posto del palinsesto. Non viene salvato niente: togliendo tutti i Solo, cambiando board o sezione o ricaricando la pagina il test finisce e la board torna com'era (se il palinsesto era in onda riparte, altrimenti resta ferma). Se la pagina viene chiusa senza avvisare, il test scade da solo dopo 15 secondi. **▶ Avvia** e **■ Ferma** chiudono il test.
 
 **Modalità di pausa:**

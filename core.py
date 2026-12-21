@@ -4576,8 +4576,12 @@ class BoardLink:
         """Statistiche di trasmissione da quando il collegamento è aperto (o dall'ultimo cambio di modalità).
         Senza conferma «sent» dice solo che il frame è stato affidato alla rete."""
         st, now = self._stats, time.monotonic()
+        fps = self._playing[0]["fps"] if self._playing else None
+        ov = self._playing[0].get("ov") if self._playing else None
+        if ov and len(ov["frames"]) > 1 and (ov["end"] is None or now < ov["end"]):
+            fps = ov["fps"] if len(self._playing[0]["frames"]) == 1 else max(fps, ov["fps"])
         out = {"ack": self.ack, "ack_active": self.ack_active, "seconds": int(now - self._since),
-               "fps": self._playing[0]["fps"] if self._playing else None, "fps_real": None,
+               "fps": fps, "fps_real": None,
                "sent": st.get("n", 0), "dropped": st.get("dropped", 0)}
         if self._samples and now - self._samples[-1][0] < 5:
             recent = [x for x in self._samples if now - x[0] <= 12]
@@ -4626,15 +4630,15 @@ class BoardLink:
                 self._samples.clear()         # FPS diversi: la media riparte
             self._playing = (msg, time.monotonic())
 
-    async def play(self, frames, fps, rgb, loop=True):
+    async def play(self, frames, fps, rgb, loop=True, ov=None):
         await self._play({"type": "play", "frames": frames, "fps": fps,
                           "r": rgb[0], "g": rgb[1], "b": rgb[2], "loop": loop,
-                          "width": self.width, "height": self.height})
+                          "width": self.width, "height": self.height, **({"ov": ov} if ov else {})})
 
-    async def cplay(self, frames, palette96, fps, loop=True):
+    async def cplay(self, frames, palette96, fps, loop=True, ov=None):
         await self._play({"type": "cplay", "frames": frames, "pal": palette96,
                           "fps": fps, "loop": loop,
-                          "width": self.width, "height": self.height})
+                          "width": self.width, "height": self.height, **({"ov": ov} if ov else {})})
 
     async def close(self):
         self.closed = True
@@ -4770,6 +4774,163 @@ async def load_content(device, item):
     return info, [{"pixels": f} for f in frames]
 
 
+# ─── Overlay del palinsesto ──────────────────────────────────────────────────
+# Un elemento del palinsesto può stare sopra a tutti gli altri (pixel spenti = trasparenti). Non fa parte del
+# giro: lo compone il processo di invio (esp_stream.py) frame per frame, così prosegue senza interruzioni tra
+# un elemento e l'altro e durante le transizioni. `active_frames` contiene sempre e solo l'elemento sotto.
+overlays = {}   # device_id -> stato (vedi overlay_new)
+OVERLAY_RETRY = 15.0
+
+
+def overlay_new(item, elapsed=None):
+    """`elapsed`: secondi già trascorsi quando il palinsesto è stato sospeso (None = parte da zero)."""
+    return {"item": item, "payload": None, "key": None, "retry": 0.0, "touch": 0.0,
+            "live": False, "clock": None, "expiry": None,
+            "pending": False,             # parte con il prossimo invio alla board
+            "elapsed": elapsed, "t0": None, "end": None}
+
+
+def overlay_elapsed(device_id):
+    ov = overlays.get(device_id)
+    if ov is None:
+        return None
+    return ov["elapsed"] if ov["t0"] is None else time.monotonic() - ov["t0"]
+
+
+def overlay_visible(ov):
+    return (ov is not None and ov["payload"] is not None and ov["t0"] is not None
+            and (ov["end"] is None or time.monotonic() < ov["end"]))
+
+
+async def overlay_prepare(device, ov, force=False):
+    """Carica l'overlay, o lo rifà quando non è più attuale (board modificata, orologio, input esterni).
+    True se c'è un contenuto nuovo. Un errore non ferma il palinsesto: resta il contenuto precedente."""
+    item, now = ov["item"], time.monotonic()
+    if ov["payload"] is None or force:
+        ov["live"] = item_has_external_input(item)
+        ov["clock"] = (clock_key_seconds if item_has_seconds_clock(item)
+                       else clock_key if item_has_clock(item) else None)
+    live = ov["live"]
+    key = (int(device["width"]), int(device["height"]), bool(device["color"]), bool(device.get("rotate")),
+           ov["clock"]() if ov["clock"] else None, external_input_revision() if live else None)
+    if live and now - ov["touch"] >= 60:
+        ov["touch"] = now                 # i suoi sensori restano richiesti
+        ha_want_graph(item.get("graph") or graph_data(item.get("graph_id", 0)))
+    expired = live and ov["expiry"] is not None and time.time() >= ov["expiry"]
+    if (ov["payload"] is not None and ov["key"] == key and not expired and not force) or now < ov["retry"]:
+        return False
+    try:
+        ov["payload"] = await _prepare_item_payload(dict(device), item)
+        ov["key"], ov["retry"] = key, 0.0
+        ov["expiry"] = item_external_next_expiry(item) if live else None
+        return True
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        ov["retry"] = time.monotonic() + OVERLAY_RETRY
+        detail = exc.msg if isinstance(exc, PlayError) else str(exc)
+        log.warning(f"[overlay] board={device['id']} non disponibile: {detail}")
+        _stats_record_error(f"overlay device={device['id']}: {detail}")
+        return False
+
+
+def _overlay_begin(ov):
+    p, item = ov["payload"], ov["item"]
+    ov["t0"] = time.monotonic() - (ov["elapsed"] or 0.0)
+    ov["pending"], ov["elapsed"], ov["end"] = False, None, None
+    length = item.get("overlay_len", "always")
+    if length != "always":
+        # Un contenuto di un solo frame (testo corto, orologio) non ha un ciclo: vale la durata.
+        cycle = length == "cycle" and len(p["enc"]) > 1
+        ov["end"] = ov["t0"] + (len(p["enc"]) / p["fps"] if cycle else float(item.get("duration", 10)))
+
+
+def merge_palettes(base, base_pal, top, top_pal):
+    """Le due animazioni devono dividersi i 15 colori della board: (frame sotto, frame sopra, palette96).
+    Se i colori sono troppi si uniscono i più simili, partendo da quelli meno usati."""
+    def usage(frames, pal, boost):
+        return {d: (pal[i * 6:i * 6 + 6].lower(), boost * sum(f.count(d) for f in frames) / max(1, len(frames)))
+                for i, d in enumerate("0123456789abcdef") if i and any(d in f for f in frames)}
+    used = (usage(base, base_pal, 1.0), usage(top, top_pal, 4.0))     # l'overlay ha pochi pixel ma sta davanti
+    weight = {}
+    for side in used:
+        for color, w in side.values():
+            weight[color] = weight.get(color, 0.0) + w
+    rgb = {c: tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in weight}
+    merged = {}
+    while len(weight) > 15:
+        colors = sorted(weight)
+        _, a, b = min((sum((x - y) ** 2 for x, y in zip(rgb[a], rgb[b])) * min(weight[a], weight[b]), a, b)
+                      for i, a in enumerate(colors) for b in colors[i + 1:])
+        keep, drop = (a, b) if weight[a] >= weight[b] else (b, a)
+        weight[keep] += weight.pop(drop)
+        merged[drop] = keep
+    slots = {c: f"{i:x}" for i, c in enumerate(sorted(weight), 1)}
+
+    def remap(frames, side):
+        table = {}
+        for digit, (color, _) in side.items():
+            while color in merged:
+                color = merged[color]
+            table[ord(digit)] = slots[color]
+        return [f.translate(table) for f in frames]
+    palette = "000000" + "".join(slots) + "000000" * (15 - len(slots))
+    return remap(base, used[0]), remap(top, used[1]), palette
+
+
+async def send_frames(device, link, enc, palette96, fps, rgb, loop, active_palette, overlay=True):
+    """Manda in onda dei frame già codificati (palette96 None = board monocromatica), con l'overlay sopra."""
+    did, w, h, color = device["id"], int(device["width"]), int(device["height"]), palette96 is not None
+    link = await ensure_link(device, link, color)
+    # Il vecchio percorso via PixelAnim non sa comporre i frame.
+    ov = overlays.get(did) if overlay and not STREAM_VIA_PIXELANIM else None
+    p = ov["payload"] if ov is not None else None
+    if p is not None and (p["color"], p["dev_w"], p["dev_h"]) != (color, w, h):
+        p = None
+    if p is not None and ov["pending"]:
+        _overlay_begin(ov)
+    layer, out_enc, out_pal, out_rgb = None, enc, palette96, rgb
+    if p is not None and overlay_visible(ov):
+        top = p["enc"]
+        if color:
+            out_enc, top, out_pal = await asyncio.to_thread(merge_palettes, enc, palette96, top, p["palette96"])
+        elif not any(rgb):
+            out_rgb = p["rgb"]            # sotto c'è lo schermo spento: vale il colore dell'overlay
+        layer = {"frames": top, "fps": p["fps"], "t0": ov["t0"], "end": ov["end"]}
+    if color:
+        await link.cplay(out_enc, out_pal, fps, loop, ov=layer)
+    else:
+        await link.play(out_enc, fps, out_rgb, loop, ov=layer)
+    _set_active_frame(did, enc, fps, w, h, color, active_palette, rgb, running=True)
+    active_frames[did]["has_overlay"] = layer is not None
+    return link
+
+
+async def resend_with_overlay(device, link):
+    """Rimanda l'elemento in onda, dal punto in cui è, con l'overlay aggiornato."""
+    active = active_frames.get(device["id"])
+    if not active or not active.get("frames"):
+        return link
+    enc, fps = active["frames"], active["fps"]
+    if active["running"]:
+        k = int(max(0.0, time.time() - active["updated_at"]) * fps) % len(enc)
+        enc = enc[k:] + enc[:k]
+    else:
+        enc = [enc[active["frame_index"] % len(enc)]]
+    pal96 = "".join(c.lstrip("#") for c in active["palette"]) if active["color"] else None
+    return await send_frames(device, link, enc, pal96, fps, active["rgb"], True, active["palette"])
+
+
+def overlay_monitor(device_id):
+    """Overlay per la pagina Monitor (tempi relativi ad adesso), None se non è visibile."""
+    ov = overlays.get(device_id)
+    if not overlay_visible(ov) or not (active_frames.get(device_id) or {}).get("has_overlay"):
+        return None
+    p, now = ov["payload"], time.monotonic()
+    return {"frames": p["enc"], "fps": p["fps"], "color": p["color"], "palette": p.get("active_palette"),
+            "rgb": p["rgb"], "age": now - ov["t0"], "left": None if ov["end"] is None else ov["end"] - now}
+
+
 async def play_pause(device, item, link):
     mode = item.get("pause_mode", "hold")
     w, h = int(device["width"]), int(device["height"])
@@ -4781,19 +4942,18 @@ async def play_pause(device, item, link):
         active_frames.pop(did, None)
         return None, info
     if mode == "hold":
-        if link is not None and not link.closed:
-            await link.stop()
         _mark_running(did, False)
+        if link is not None and not link.closed:
+            ov = overlays.get(did)
+            if ov is not None and (ov["pending"] or overlay_visible(ov)) and active_frames.get(did):
+                link = await resend_with_overlay(device, link)     # fermo l'elemento, l'overlay continua
+            else:
+                await link.stop()
         return link, info
-    link = await ensure_link(device, link, bool(device["color"]))
     if device["color"]:
-        empty = "0" * (w * h)
-        await link.cplay([empty], "0" * 96, 1, True)
-        _set_active_frame(did, [empty], 1, w, h, True, get_palette(), [0, 0, 0], running=True)
+        link = await send_frames(device, link, ["0" * (w * h)], "0" * 96, 1, [0, 0, 0], True, get_palette())
     else:
-        empty = "0" * (w * h // 4)
-        await link.play([empty], 1, [0, 0, 0], True)
-        _set_active_frame(did, [empty], 1, w, h, False, get_palette(), [0, 0, 0], running=True)
+        link = await send_frames(device, link, ["0" * (w * h // 4)], None, 1, [0, 0, 0], True, get_palette())
     return link, info
 
 
@@ -4861,13 +5021,14 @@ async def _prepare_item_payload(device, item, content=None):
     return payload
 
 
-async def play_item(device, item, link, loop=True, frame_offset=0, phase_started=None, prepared=None):
+async def play_item(device, item, link, loop=True, frame_offset=0, phase_started=None, prepared=None,
+                    overlay=True):
     kind = item.get("type", "animation")
     if kind == "pause":
         return await play_pause(device, item, link)
 
     p = prepared if prepared is not None else await _prepare_item_payload(device, item)
-    fps, did, dev_w, dev_h, rgb = p["fps"], p["did"], p["dev_w"], p["dev_h"], p["rgb"]
+    fps, did, rgb = p["fps"], p["did"], p["rgb"]
     _stats_record_play(did, kind)
     if phase_started is not None:
         # calcolato al momento dell'invio: include anche il tempo speso a preparare/codificare
@@ -4878,14 +5039,8 @@ async def play_item(device, item, link, loop=True, frame_offset=0, phase_started
         if offset:
             enc = enc[offset:] + enc[:offset]
 
-    if p["color"]:
-        link = await ensure_link(device, link, True)
-        await link.cplay(enc, p["palette96"], fps, loop)
-        _set_active_frame(did, enc, fps, dev_w, dev_h, True, p["active_palette"], rgb, running=True)
-    else:
-        link = await ensure_link(device, link, False)
-        await link.play(enc, fps, rgb, loop)
-        _set_active_frame(did, enc, fps, dev_w, dev_h, False, get_palette(), rgb, running=True)
+    link = await send_frames(device, link, enc, p.get("palette96"), fps, rgb, loop,
+                             p.get("active_palette") or get_palette(), overlay=overlay)
     return link, {"frames": len(enc), **p["meta"]}
 
 
@@ -5108,26 +5263,19 @@ async def play_playlist_transition(device, item, link, transition_id, prev_item=
                 prep.cancel()
             return link, None, None
         palette = result.get("palette") or get_palette()
-        color_board = bool(device["color"])
-        link = await ensure_link(device, link, color_board)
         wrapped = [{"pixels": frame} for frame in frames]
-        if color_board:
+        if device["color"]:
             encoded = encode_color(wrapped, width, height, rotate=False)
             palette96 = build_palette(
                 True, look.get("color", "#00ff66"),
                 int(look.get("brightness", 100)), palette)
             active_palette = ["#" + palette96[i:i + 6] for i in range(0, 96, 6)]
-            await link.cplay(encoded, palette96, fps, False)
-            started = time.monotonic()
-            _set_active_frame(did, encoded, fps, width, height, True,
-                              active_palette, [0, 0, 0], running=True)
+            link = await send_frames(device, link, encoded, palette96, fps, [0, 0, 0], False, active_palette)
         else:
             encoded = encode_animation(wrapped, width, height, rotate=False)
             rgb = rgb_from(look.get("color", "#00ff66"), int(look.get("brightness", 100)))
-            await link.play(encoded, fps, rgb, False)
-            started = time.monotonic()
-            _set_active_frame(did, encoded, fps, width, height, False,
-                              palette, rgb, running=True)
+            link = await send_frames(device, link, encoded, None, fps, rgb, False, palette)
+        started = time.monotonic()
         # Aggiorna la stima del ritardo (media mobile) per allineare meglio la prossima transizione.
         measured = max(0.0, min(1.5, started - t0))
         _tr_lead[did] = 0.5 * _tr_lead.get(did, measured) + 0.5 * measured
@@ -5184,10 +5332,11 @@ def _api_queue_top(device_id):
     return max(queue, key=lambda x: (x["priority"], -x["order"])) if queue else None
 
 
-def _checkpoint_at_now(checkpoint, items):
+def _checkpoint_at_now(device_id, items):
+    checkpoint = runner_progress.get(device_id)
     if checkpoint is None:
         return None
-    checkpoint = dict(checkpoint)
+    checkpoint = {**checkpoint, "ov_elapsed": overlay_elapsed(device_id)}
     started = checkpoint.get("playback_started")
     idx = checkpoint.get("index")
     if started is not None and isinstance(idx, int) and 0 <= idx < len(items):
@@ -5210,7 +5359,7 @@ async def _api_board_worker(device_id):
             source_items = cyclic_override
         else:
             cyclic_slot, _slot_name, source_items = active_playlist(device_id)
-    cyclic_resume = _checkpoint_at_now(runner_progress.get(device_id), source_items)
+    cyclic_resume = _checkpoint_at_now(device_id, source_items)
     if cyclic_resume is not None:
         cyclic_resume = {**cyclic_resume, "slot_id": cyclic_slot}   # il runner la scarta se la fascia è cambiata
     if was_running:
@@ -5248,8 +5397,7 @@ async def _api_board_worker(device_id):
                 await asyncio.gather(event_task, return_exceptions=True)
                 top = _api_queue_top(device_id)
                 if top is not None and top["order"] != current["order"] and top["priority"] > current["priority"]:
-                    current["resume"] = _checkpoint_at_now(
-                        runner_progress.get(device_id), current["items"])
+                    current["resume"] = _checkpoint_at_now(device_id, current["items"])
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
                     preempted = True
@@ -5325,6 +5473,7 @@ async def _stop_device(key):
     api_board_events.pop(key, None)
     runner_progress.pop(key, None)
     runner_context.pop(key, None)
+    overlays.pop(key, None)
     task = runners.pop(key, None)
     if task is not None:
         task.cancel()
@@ -5475,7 +5624,7 @@ async def deliver_messages(device_id, device, link):
         item = message_item(device, msg)
         ms["showing"] = msg["text"]
         try:
-            link, _ = await play_item(device, item, link)
+            link, _ = await play_item(device, item, link, overlay=False)    # il messaggio resta leggibile
             links[device_id] = link
             end = time.monotonic() + item["duration"]
             while time.monotonic() < end:
@@ -5588,10 +5737,11 @@ async def run_periodic_pause(device_id, device, cfg, link):
 _shuffle_decks = {}   # (device_id, slot_id) -> {"sig", "rest": indici ancora da mandare in onda, "last"}
 
 
-def next_shuffled(device_id, slot_id, active):
+def next_shuffled(device_id, slot_id, active, first=None):
     """Prossimo elemento (indice, item) in ordine casuale: prima di ripetersi passano tutti gli elementi attivi.
     Finito il mazzo si rimescola, senza ripartire dall'ultimo mostrato. Se cambia l'elenco degli elementi attivi
-    (non le loro impostazioni, come durata o luminosità) si ricomincia con un mazzo nuovo."""
+    (non le loro impostazioni, come durata o luminosità) si ricomincia con un mazzo nuovo.
+    `first`: indice dell'elemento «inizio», da mandare in onda adesso (e tolto dal giro in corso)."""
     sig = [(i, it.get("type"), it.get("animation_id"), it.get("graph_id"), it.get("text")) for i, it in active]
     deck = _shuffle_decks.setdefault((device_id, slot_id), {"sig": None, "rest": [], "last": None})
     if deck["sig"] != sig:
@@ -5603,6 +5753,8 @@ def next_shuffled(device_id, slot_id, active):
             j = random.randrange(1, len(rest))
             rest[0], rest[j] = rest[j], rest[0]
         deck["rest"] = rest
+    if first is not None:
+        deck["rest"] = [first] + [i for i in deck["rest"] if i != first]
     idx = deck["last"] = deck["rest"].pop(0)
     return idx, dict(active)[idx]
 
@@ -5613,6 +5765,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
     link = None
     last_item = None
     pp_t0 = time.monotonic()      # inizio della riproduzione dopo l'ultima pausa periodica
+    session = None                # palinsesto (fascia) già avviato da questa riproduzione
+    ov = None                     # stato dell'overlay, anche in overlays[device_id]
 
     def replaced():
         """True se la board è passata a un'altra riproduzione: questa deve farsi da parte."""
@@ -5639,6 +5793,20 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     st["error"] = "Palinsesto vuoto"
                     return
             active = [(i, it) for i, it in enumerate(items) if it.get("enabled", True)]
+            fresh = resume_state is None and session != slot_id      # avvio del palinsesto o cambio di fascia
+            first = next((i for i, it in active if it.get("first_item")), None)
+            ov_idx = next((i for i, it in active if it.get("overlay") and it.get("type") != "pause"), None)
+            if ov_idx is not None and len(active) == 1:
+                ov_idx = None         # non c'è niente a cui sovrapporsi: va in onda come un elemento normale
+            if ov_idx is None:
+                ov = None
+                overlays.pop(device_id, None)
+            else:
+                if ov is None or ov["item"] != items[ov_idx] or session != slot_id:
+                    ov = overlays[device_id] = overlay_new(
+                        items[ov_idx], (resume_state or {}).get("ov_elapsed"))
+                active = [(i, it) for i, it in active if i != ov_idx]
+            session = slot_id
             if not active:
                 st["index"] = None
                 st["error"] = "In attesa della prossima fascia oraria" if gap else "Nessun elemento attivo"
@@ -5667,6 +5835,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
             shuffle = override is None and bool(dev_check["shuffle"])
             if resume_state and resume_state.get("indices"):
                 by_index = {i: it for i, it in active}
+                if ov is not None and first == ov_idx == resume_state.get("index"):
+                    by_index[ov_idx] = items[ov_idx]        # sospeso mentre apriva il palinsesto
                 indices = list(resume_state["indices"])
                 step_list = [(i, by_index[i]) for i in indices if i in by_index]
                 if shuffle:
@@ -5675,10 +5845,14 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     resume_state = None
                     continue
                 resume_state = dict(resume_state)
+            elif fresh and first is not None and first == ov_idx:
+                step_list = [(first, items[first])]         # apre da solo, poi resta sopra agli altri
             elif shuffle and len(active) > 1:
-                step_list = [next_shuffled(device_id, slot_id, active)]
+                step_list = [next_shuffled(device_id, slot_id, active, first if fresh and first != ov_idx else None)]
             else:
-                step_list = active
+                # il giro comincia dall'elemento «inizio» (l'ordine non cambia)
+                k = next((k for k, (i, _) in enumerate(active) if i == first), 0)
+                step_list = active[k:] + active[:k]
 
             for step_pos, (idx, item) in enumerate(step_list):
                 if not item.get("enabled", True):
@@ -5715,6 +5889,10 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     log.info(f"[playlist] device={device_id} idx={idx + 1}/{len(items)} shuffle={bool(dict(device).get('shuffle'))}")
                     trans_started = None
                     prep_task = None
+                    alone = ov is None or idx == ov_idx         # l'overlay che apre il palinsesto è un elemento normale
+                    if not alone:
+                        # il grafo potrebbe essere stato modificato: si rilegge a ogni elemento
+                        await overlay_prepare(dict(device), ov, force=ov["item"].get("type") == "graph")
                     out_id, in_id = _playlist_transition_ids(last_item, item)
                     if out_id and in_id:
                         # uscita verso lo schermo spento, poi ingresso dallo schermo spento
@@ -5739,6 +5917,9 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     elapsed_before = min(float(item.get("duration", 0)),
                                          max(0.0, float(resume_current.get("elapsed", 0)))) if resume_current else 0.0
                     frame_offset = int(resume_current.get("frame_offset", 0)) if resume_current else 0
+                    if not alone and (ov["t0"] is None or (ov["item"].get("overlay_mode") == "each"
+                                                           and ov["item"].get("overlay_len") != "always")):
+                        ov["pending"] = True      # parte nel momento in cui l'elemento arriva sulla board
                     runner_progress[device_id] = {
                         "index": idx, "elapsed": elapsed_before, "frame_offset": frame_offset,
                         "frame_count": max(1, int(resume_current.get("frame_count", 1))) if resume_current else 1,
@@ -5780,6 +5961,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     refresh_clock = item_has_clock(item) and not refresh_seconds
                     shown, shown_sec = clock_key(), clock_key_seconds()
                     tick = 0.25 if (refresh_seconds or live_external) else 1.0
+                    if not alone and (ov["live"] or ov["clock"] is clock_key_seconds):
+                        tick = 0.25
                     slot_chk, slot_switch = time.monotonic(), False
                     while time.monotonic() < end:
                         await wait_tick(device_id, min(tick, max(0.0, end - time.monotonic())))
@@ -5831,6 +6014,10 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                                 links.pop(device_id, None)
                             end += time.monotonic() - t0
                             shown, shown_sec = clock_key(), clock_key_seconds()
+                        if (not alone and link is not None and (ov["pending"] or overlay_visible(ov))
+                                and await overlay_prepare(dict(device), ov)):
+                            link = await resend_with_overlay(dict(device), link)
+                            links[device_id] = link
                         # Aggiornamento dell'orologio: il grafo si renderizza di nuovo ma prosegue dal frame
                         # in cui era (phase_started), invece di ripartire da capo a ogni secondo/minuto.
                         if refresh_seconds:
@@ -5859,7 +6046,7 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                         link = None
                     links.pop(device_id, None)
                     await asyncio.sleep(5)
-            if once:
+            if once and step_list[-1][0] != ov_idx:     # se ha solo aperto con l'overlay, il giro è ancora da fare
                 return
     finally:
         st["running"] = False
@@ -5867,6 +6054,7 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
             if not asyncio.current_task().cancelling():
                 runner_progress.pop(device_id, None)
             runner_context.pop(device_id, None)
+            overlays.pop(device_id, None)
             _mark_running(device_id, False)
         if link is not None:
             await link.close()

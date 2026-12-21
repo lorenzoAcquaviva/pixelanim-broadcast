@@ -72,6 +72,13 @@ def init_devices_db():
                           ("transition_out_id", "INTEGER NOT NULL DEFAULT 0"),
                           # movimento fluido (subpixel) per i grafi: 0 = spento
                           ("subpixel", "INTEGER NOT NULL DEFAULT 0"),
+                          # inizio: il palinsesto parte da qui; overlay: sempre sopra agli altri elementi
+                          # (al massimo una riga per flag). overlay_mode: 'start' | 'each';
+                          # overlay_len: 'always' | 'time' (durata della riga) | 'cycle'
+                          ("first_item", "INTEGER NOT NULL DEFAULT 0"),
+                          ("overlay", "INTEGER NOT NULL DEFAULT 0"),
+                          ("overlay_mode", "TEXT NOT NULL DEFAULT 'start'"),
+                          ("overlay_len", "TEXT NOT NULL DEFAULT 'always'"),
                           # 0 = palinsesto base (sempre valido); >0 = id di una fascia oraria (playlist_slots)
                           ("slot_id", "INTEGER NOT NULL DEFAULT 0")):
             if name not in pcols:
@@ -147,7 +154,9 @@ def item_dict(row):
             "scale": row["scale"] if "scale" in row.keys() else 1,
             "transition_id": row["transition_id"] if "transition_id" in row.keys() else 0,
             "transition_out_id": row["transition_out_id"] if "transition_out_id" in row.keys() else 0,
-            "subpixel": bool(row["subpixel"]) if "subpixel" in row.keys() else False}
+            "subpixel": bool(row["subpixel"]) if "subpixel" in row.keys() else False,
+            "first_item": bool(row["first_item"]), "overlay": bool(row["overlay"]),
+            "overlay_mode": row["overlay_mode"], "overlay_len": row["overlay_len"]}
 
 
 def playlist_items(device_id, slot_id=0):
@@ -173,14 +182,17 @@ def save_playlist(device_id, items, slot_id=0):
         db.executemany(
             "INSERT INTO playlist_items(device_id,position,animation_id,duration,fps,color,"
             "brightness,rotate,use_palette,type,text,pause_mode,graph_id,enabled,"
-            "auto_duration,repeat_x,scale,transition_id,transition_out_id,subpixel,slot_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "auto_duration,repeat_x,scale,transition_id,transition_out_id,subpixel,slot_id,"
+            "first_item,overlay,overlay_mode,overlay_len) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(device_id, pos, it["animation_id"], it["duration"], it["fps"], it["color"],
               it["brightness"], int(it["rotate"]), int(it["use_palette"]), it["type"],
               it["text"], it["pause_mode"], it["graph_id"], int(it["enabled"]),
               int(it["auto_duration"]), int(it.get("repeat_x", 0)), int(it.get("scale", 1) or 1),
               int(it.get("transition_id", 0) or 0), int(it.get("transition_out_id", 0) or 0),
-              int(bool(it.get("subpixel", False))), slot_id)
+              int(bool(it.get("subpixel", False))), slot_id,
+              int(bool(it.get("first_item"))), int(bool(it.get("overlay"))),
+              it.get("overlay_mode") or "start", it.get("overlay_len") or "always")
              for pos, it in enumerate(items)])
         db.commit()
 

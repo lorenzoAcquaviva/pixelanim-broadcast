@@ -480,18 +480,26 @@ async function pollMonitors(){
       st.noSignal = false;
       updatePlayStopButton(did, st);
 
-      if (st.rev !== res.rev) {
+      const ov = res.overlay;
+      st.ov = ov ? { ...ov, t0: Date.now() - ov.age * 1000, end: ov.left == null ? Infinity : Date.now() + ov.left * 1000 } : null;
+      const ovFps = ov && ov.frames.length > 1 ? ov.fps : 0;
+      if (st.rev !== res.rev || st.ovFps !== ovFps) {
+        st.ovFps = ovFps;
         st.rev = res.rev; st.frames = res.frames; st.fps = res.fps || 8;
         st.width = res.width; st.height = res.height; st.color = res.color;
         st.palette = res.palette; st.rgb = res.rgb; st.k = 0;
         if (st.timer) { clearInterval(st.timer); st.timer = null; }
+        const start = Date.now();
         const draw = () => {
           if (!st.frames || !st.frames.length || st.noSignal) return;
+          if (ovFps) st.k = Math.floor((Date.now() - start) * st.fps / 1000) % st.frames.length;
           drawMonitorFrame(did, st);
-          st.k = (st.k + 1) % st.frames.length;
+          if (!ovFps) st.k = (st.k + 1) % st.frames.length;
         };
         draw();
-        if (st.frames.length > 1) st.timer = setInterval(draw, 1000 / st.fps);
+        // Con un overlay (anche fermo) si ridisegna comunque, così sparisce quando finisce.
+        const rate = Math.max(st.frames.length > 1 ? st.fps : 0, ovFps, ov ? 1 : 0);
+        if (rate) st.timer = setInterval(draw, 1000 / rate);
       }
 
       const info = $(`mon_info_${did}`);
@@ -590,28 +598,29 @@ function drawMonitorFrame(did, st) {
   const hex = st.frames[st.k % st.frames.length];
   if (!hex) return;
 
-  const bpr = W / 8;
-  const rgb = st.rgb || [0, 255, 102];
-  const monoColor = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   const cx_off = sc / 2;
   const radius = sc * 0.38;      // ~76% del passo → gap visibile tra LED
+  // Colore del LED in un frame codificato, null se spento
+  const ledColor = (src, frame, r, c) => {
+    if (src.color) {
+      const v = parseInt(frame[r * W + c] || '0', 16);
+      return v > 0 ? (src.palette && src.palette[v]) || '#39c98a' : null;
+    }
+    const byteVal = parseInt(frame.substr(r * (W / 8) * 2 + Math.floor(c / 8) * 2, 2), 16) || 0;
+    const rgb = src.rgb || [0, 255, 102];
+    return (byteVal >> (7 - c % 8)) & 1 ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : null;
+  };
+  // Overlay del palinsesto: sta sopra, i suoi pixel spenti sono trasparenti
+  const now = Date.now(), ov = st.ov && now < st.ov.end ? st.ov : null;
+  const top = ov && ov.frames[Math.max(0, Math.floor((now - ov.t0) * ov.fps / 1000)) % ov.frames.length];
+  // Sulle board a un colore vale quello dell'elemento sotto, se non è lo schermo spento
+  const ovSrc = ov && !ov.color && (st.rgb || []).some(v => v > 0) ? { ...ov, rgb: st.rgb } : ov;
 
   for (let r = 0; r < H; r++) {
     for (let c = 0; c < W; c++) {
       const x = rot ? (W - 1 - c) : c;
       const y = rot ? (H - 1 - r) : r;
-      let color = null;
-
-      if (st.color) {
-        const idx = r * W + c;
-        const v = parseInt(hex[idx] || '0', 16);
-        if (v > 0) color = (st.palette && st.palette[v]) || '#39c98a';
-      } else {
-        const block = Math.floor(c / 8);
-        const bit = c % 8;
-        const byteVal = parseInt(hex.substr(r * bpr * 2 + block * 2, 2), 16) || 0;
-        if ((byteVal >> (7 - bit)) & 1) color = monoColor;
-      }
+      const color = (top && ledColor(ovSrc, top, r, c)) || ledColor(st, hex, r, c);
 
       drawLED(ctx, x * sc + cx_off, y * sc + cx_off, radius, color, color !== null);
     }
@@ -3445,6 +3454,31 @@ function makePlaylistTransitionFields(it,onChange,fieldFn){
   };
   return [fieldFn('TRANSIZIONE IN INGRESSO',tin,'tr'),fieldFn('',copy,'trbtn'),fieldFn('TRANSIZIONE IN USCITA',tout,'tr')];
 }
+// Inizio e overlay: al massimo una riga per palinsesto (anche la stessa per entrambi).
+// rerender ridisegna l'elenco, perché accenderne uno lo spegne sulle altre righe.
+function makePlaylistFlagFields(it,items,onChange,rerender,fieldFn){
+  const flag=(key,label,title)=>{
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!it[key];cb.title=title;
+    cb.onchange=()=>{if(cb.checked)items.forEach(x=>{x[key]=false});it[key]=cb.checked;onChange();rerender()};
+    return fieldFn(label,cb,'chk');
+  };
+  const out=[flag('first_item','INIZIO','Il palinsesto parte da questo elemento, anche con la riproduzione casuale. Una sola riga può averlo.')];
+  if(itemType(it)==='pause')return out;
+  out.push(flag('overlay','OVERLAY','Resta sovrapposto a tutti gli altri elementi, fuori dal giro: i pixel spenti sono trasparenti. Una sola riga può averlo.'));
+  if(!it.overlay)return out;
+  const select=(key,opts,title,after)=>{
+    const s=document.createElement('select');s.title=title;
+    opts.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;s.appendChild(o)});
+    s.value=it[key]||opts[0][0];s.onchange=()=>{it[key]=s.value;onChange();after?.()};
+    return s;
+  };
+  out.push(fieldFn('OVERLAY VISIBILE',select('overlay_len',[['always','Sempre'],['time','Per la durata (s)'],['cycle','Un ciclo']],
+    'Un ciclo = una volta tutta l\'animazione o lo scorrimento del testo. Se il contenuto è fermo (testo corto, orologio) vale la durata.',rerender),'ovl'));
+  if((it.overlay_len||'always')!=='always')
+    out.push(fieldFn('OVERLAY APPARE',select('overlay_mode',[['start','Solo all\'avvio'],['each','A ogni elemento']],
+      'Una volta sola quando parte il palinsesto, oppure all\'inizio di ogni elemento.'),'ovl'));
+  return out;
+}
 // Barra sopra le righe: imposta la stessa transizione (ingresso e/o uscita) su tutte le righe che non sono pause.
 // Il menu mostra il valore comune, oppure «Diverse» se le righe non coincidono.
 function renderTransitionBulkBar(box,items,onApply){
@@ -3586,6 +3620,7 @@ function renderPlaylist(){
     const en=document.createElement('input');en.type='checkbox';en.checked=it.enabled!==false;
     en.onchange=()=>{it.enabled=en.checked;plDirty=true;row.classList.toggle('off',!en.checked)};
     const parts=[field('pos','N°',pos),field('chk en','ATTIVO',en),first,field('num','DURATA (s)',dur)];
+    parts.push(...makePlaylistFlagFields(it,plItems,()=>{plDirty=true},renderPlaylist,(l,el,c)=>field(c,l,el)));
     if(t!=='pause')parts.push(...makePlaylistTransitionFields(it,()=>{plDirty=true;renderPlTransitionBar()},(l,el,c)=>field(c,l,el)));
     if(t!=='pause'){
       const a=t==='animation'?animations.find(x=>Number(x.id)===it.animation_id):null;
@@ -3810,6 +3845,7 @@ function renderApiPlItems(){
     const type=document.createElement('select');[['animation','Animazione'],['graph','Grafo'],['text','Testo'],['clock','Orologio'],['pause','Pausa']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;type.append(o)});type.value=it.type||'animation';
     type.onchange=()=>{it.type=type.value;apiPlDirty=true;renderApiPlItems()};
     row.append(apiPlField('TIPO',type,'num'));
+    row.append(...makePlaylistFlagFields(it,apiPlItems,()=>{apiPlDirty=true},renderApiPlItems,apiPlField));
     if(it.type!=='pause')row.append(...makePlaylistTransitionFields(it,()=>{apiPlDirty=true;renderApiPlTransitionBar()},apiPlField));
     if(it.type==='animation'||!it.type){
       const sel=document.createElement('select');animations.forEach(a=>{const o=document.createElement('option');o.value=a.id;o.textContent=a.name;sel.append(o)});
