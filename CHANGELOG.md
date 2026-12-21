@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.24.1] - 2026-12-21
+
+- Licenza: il progetto ora è distribuito con la **PolyForm Noncommercial 1.0.0** (`LICENSE.md`): uso, modifica e ridistribuzione liberi per scopi non commerciali, conservando la licenza e l'attribuzione all'autore.
+
 ## [0.24.0] - 2026-12-21
 
 - Palinsesti: due nuovi flag per riga, anche nei palinsesti API. **Inizio** sceglie l'elemento da cui parte il palinsesto, anche con la riproduzione casuale. **Overlay** tiene un elemento sovrapposto a tutti gli altri (pixel spenti = trasparenti), comprese le transizioni: *Sempre*, *Per la durata* o *Un ciclo*, solo all'avvio oppure a ogni elemento. Si possono dare al massimo a una riga per palinsesto, anche la stessa. La pagina Monitor mostra anche l'overlay.

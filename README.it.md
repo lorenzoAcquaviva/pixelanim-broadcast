@@ -615,3 +615,7 @@ Il nodo Bitmap supporta immagini pixel-art a colori da 1×1 fino a 128×128 pixe
 
 ### Importazione GIF e PNG nel nodo Bitmap
 Il nodo Bitmap può importare GIF e PNG, anche animati (APNG), tramite il pulsante **⇧ GIF/PNG**. Sono importati tutti i frame fino a un massimo di 1000 (meno per le bitmap grandi, perché il grafo resti entro i 200 KB): se la GIF ne ha di più si importano i primi e l'editor lo segnala. La trasparenza diventa pixel spento e i colori vengono associati alla palette attiva. Le dimensioni vengono ridotte proporzionalmente solo se superano 128×128. Le durate originali sono conservate. I campi IN/OUT permettono di mantenere un intervallo temporale; la durata del singolo frame è modificabile con **Durata frame**. Se l'immagine ha un solo frame e la bitmap ne ha più di uno, con **Destinazione** puoi metterla solo nel frame corrente (alle misure della bitmap) invece di sostituire tutti i frame.
+
+## Licenza
+
+Copyright 2026 Lorenzo Acquaviva. PixelAnim Broadcast è distribuito con la [PolyForm Noncommercial License 1.0.0](LICENSE.md): puoi usarlo, modificarlo e ridistribuirlo gratuitamente per scopi **non commerciali**. Chi lo ridistribuisce, anche modificato, deve includere la licenza e la riga `Required Notice` con il nome dell'autore. Per un uso commerciale serve un accordo con l'autore. Il testo che fa fede è quello di `LICENSE.md`.

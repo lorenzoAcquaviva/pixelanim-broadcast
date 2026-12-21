@@ -599,3 +599,7 @@ Each input with keyframes has a row in the timeline (click its name to select th
 The Bitmap node supports full-colour pixel art from 1×1 up to 128×128 pixels and up to 5 frames. New frames are blank. Its editor includes continuous brush drawing, eraser, line, circle, rectangle, triangle, and onion skin for adjacent frames. Connect a Bitmap directly to a Viewport to select the portion displayed on the board.
 
 With **⇧ GIF/PNG** the Bitmap imports a GIF or PNG image, including animated ones (APNG): all frames up to 1000 (fewer for large bitmaps, so the graph stays within 200 KB), with size, fit (contain, fill with crop, stretch) and resampling filter to choose. Transparency becomes an off pixel and colours are matched to the active palette; original frame durations are kept. If the image has a single frame and the bitmap has more than one, **Destination** lets you put it into the current frame only (at the bitmap's size) instead of replacing all frames.
+
+## License
+
+Copyright 2026 Lorenzo Acquaviva. PixelAnim Broadcast is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, modify and redistribute it free of charge for **noncommercial** purposes. Anyone redistributing it, modified or not, must include the license and the `Required Notice` line naming the author. Commercial use requires an agreement with the author. The text of `LICENSE.md` prevails.
