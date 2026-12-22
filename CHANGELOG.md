@@ -3,6 +3,11 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.27.0] - 2026-12-22
+
+- Nuovo formato **32×16**: si sceglie nelle Impostazioni della board e nell'anteprima dell'editor dei nodi. Il firmware della board deve accettare frame di 128 cifre hex a un colore e 512 a colori.
+- Documentazione: diagramma dell'architettura in `docs/architettura.png` e `docs/architettura.pdf`, collegato dai README.
+
 ## [0.26.0] - 2026-12-22
 
 - Board non raggiungibili: se una board smette di rispondere in rete, il suo palinsesto si sospende (niente invii né render) e Broadcast riprova a collegarsi una volta al minuto; quando la board torna, il palinsesto riparte dall'inizio. Il riquadro della board ha il pallino arancione e lo stato dice quando è il prossimo tentativo. Prima si riprovava ogni 5 secondi facendo avanzare il palinsesto, e una board caduta durante la trasmissione riprendeva da dove era arrivata.

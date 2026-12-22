@@ -1,6 +1,6 @@
 # PixelAnim Broadcast
 
-Palinsesto e trasmissione in tempo reale per le **board LED ESPHome** (matrici 8×8, 16×16, 32×8, 32×32, monocromatiche o a colori).
+Palinsesto e trasmissione in tempo reale per le **board LED ESPHome** (matrici 8×8, 16×16, 32×8, 32×16, 32×32, monocromatiche o a colori).
 
 Broadcast non disegna le animazioni da solo e non le salva nella RAM delle board: le **legge da PixelAnim**, le monta in un *palinsesto* (loop di elementi programmati) e le **trasmette in streaming** alle board, insieme a testo, orologio, pause e animazioni generate da **grafi a nodi**.
 
@@ -43,13 +43,15 @@ Da PixelAnim Broadcast legge solo le animazioni; i frame li invia **direttamente
 - Python 3.12+ (usa `zoneinfo`, `pydantic` v2 e `math.lcm`)
 - Un'istanza di **PixelAnim** raggiungibile via rete
 - Una o più board ESPHome con il firmware compatibile (servizi di streaming) e la chiave `noise_psk`
-- Dimensioni supportate dal firmware: **8×8, 32×8, 16×16, 32×32** (vedi `FIRMWARE_DIMS` in `core.py`)
+- Dimensioni supportate dal firmware: **8×8, 32×8, 16×16, 32×16, 32×32** (vedi `FIRMWARE_DIMS` in `core.py`)
 
 Dipendenze Python: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets`, `pydantic`, `tzdata`.
 
 ---
 
 ## Struttura del progetto
+
+Il diagramma dell'[architettura](docs/architettura.png) (anche in [PDF](docs/architettura.pdf)) mostra come i dati passano dalle sorgenti alle board.
 
 ```
 .
@@ -362,7 +364,7 @@ Il nodo **Viewport** riceve una sorgente più grande del display e ne ritaglia u
 - **Scorciatoie**: Ctrl+A seleziona tutto, Canc elimina i nodi selezionati, Ctrl+D li duplica (mantenendo i collegamenti fra loro), Esc deseleziona, Ctrl+S salva il grafo, **Ctrl+Z** annulla l'ultima modifica e **Ctrl+Y** (o Ctrl+Maiusc+Z) la ripristina (fino a 100 passi, ricominciano da capo aprendo un altro grafo; sopra l'editor pixel art valgono per i pixel).
 - Il menu dei grafi ha una **ricerca** (anche per più parole, senza badare agli accenti), mostra i grafi **recenti** in cima e la data dell'ultima modifica; si naviga con ↑/↓ e Invio.
 - L'icona 🗄 accanto a ogni nome **archivia** il grafo o la transizione (per esempio le prove): sparisce dal menu, dai palinsesti e dal nodo Grafo, e si ritrova nel menu **Archivio** lì accanto, da cui si può aprire o ripristinare con ↩. I palinsesti e i grafi che lo usano già continuano a riprodurlo; nei loro selettori compare come «(archiviato)».
-- Le **misure** dell'anteprima (8×8, 16×16, 32×8, 32×32) si salvano con il grafo e tornano quando lo riapri. Non sono un vincolo: puoi cambiarle quando vuoi e il grafo funziona su qualsiasi board. I grafi salvati in precedenza le memorizzano al prossimo salvataggio.
+- Le **misure** dell'anteprima (8×8, 16×16, 32×8, 32×16, 32×32) si salvano con il grafo e tornano quando lo riapri. Non sono un vincolo: puoi cambiarle quando vuoi e il grafo funziona su qualsiasi board. I grafi salvati in precedenza le memorizzano al prossimo salvataggio.
 - **⌖ Inquadra** mostra tutti i nodi.
 - Il pannello dell'**anteprima** a destra si allarga o si stringe trascinandone il bordo sinistro (doppio clic: larghezza normale); con **»** si riduce a una striscia per dare più spazio al grafo, con **«** si riapre.
 - Ogni nodo si può **comprimere** (▾/▸), **rinominare** (doppio clic sull'intestazione o ✎), **duplicare** (⧉) ed **eliminare** (✕). **Comprimi/Espandi** agisce su tutti i nodi.
@@ -578,7 +580,8 @@ La documentazione interattiva generata da FastAPI è su `/docs`.
 
 ## Limiti
 
-- Dimensioni board accettate nelle Impostazioni: larghezza 8/16/32, altezza 8/16/32. Il firmware disegna correttamente solo 8×8, 32×8, 16×16 e 32×32.
+- Dimensioni board accettate nelle Impostazioni: larghezza 8/16/32, altezza 8/16/32. Il firmware disegna correttamente solo 8×8, 32×8, 16×16, 32×16 e 32×32.
+- Sulle board **32×16** `mostra_frame` riceve 128 cifre hex (4 byte per riga) e `mostra_frame_colore` 512, una per pixel, riga per riga dall'alto. Con lo **Zoom** 2× del palinsesto un'animazione 16×8 di PixelAnim occupa tutta la board.
 - Sulle board **32×32** i frame sono più lunghi: `mostra_frame` riceve 256 cifre hex e `mostra_frame_colore` 1024, quindi il firmware della board deve accettarli. Le animazioni di PixelAnim arrivano al massimo a 32×8 o 16×16: si usano con lo **Zoom** 2× o 4× del palinsesto. Grafi, testi e orologio si disegnano direttamente a 32×32. Con `STREAM_VIA_PIXELANIM=1` il 32×32 non è disponibile.
 - Palinsesto: max 100 elementi. Grafo: max 100 nodi, 200 KB, al massimo 3 livelli di grafi incorporati. Coda messaggi: 20 per board.
 - L'anteprima dei grafi mostra al massimo i primi 2000 frame; il ciclo di rendering è limitato a 4000 frame.

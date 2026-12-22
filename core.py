@@ -47,7 +47,7 @@ PIXELANIM_WS = os.getenv("PIXELANIM_WS") or (
 STREAM_VIA_PIXELANIM = os.getenv("STREAM_VIA_PIXELANIM", "0").lower() in ("1", "true", "yes", "on")
 
 
-FIRMWARE_DIMS = {(8, 8), (32, 8), (16, 16), (32, 32)}
+FIRMWARE_DIMS = {(8, 8), (32, 8), (16, 16), (32, 16), (32, 32)}
 
 # ─── Opzioni cache (via env) ─────────────────────────────────────────────────
 # RENDER_CACHE_DISABLED=1  → disattiva completamente la cache dei render

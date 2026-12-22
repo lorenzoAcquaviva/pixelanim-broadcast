@@ -1,6 +1,6 @@
 # PixelAnim Broadcast
 
-Scheduling and real-time broadcasting for **ESPHome LED boards** (8×8, 16×16, 32×8 and 32×32 matrices, monochrome or full-colour).
+Scheduling and real-time broadcasting for **ESPHome LED boards** (8×8, 16×16, 32×8, 32×16 and 32×32 matrices, monochrome or full-colour).
 
 Broadcast does not create animations itself or store them in the boards' RAM: it **reads them from PixelAnim**, arranges them into a *playlist* (a loop of scheduled items), and **streams them** to the boards, together with text, a clock, pauses and animations generated using **node graphs**.
 
@@ -44,13 +44,15 @@ Broadcast only reads animations from PixelAnim; it sends frames **directly to th
 - Python 3.12+ (uses `zoneinfo`, Pydantic v2 and `math.lcm`)
 - A **PixelAnim** instance reachable over the network
 - One or more ESPHome boards running compatible firmware (streaming services) and configured with the `noise_psk` key
-- Firmware-supported dimensions: **8×8, 32×8, 16×16, 32×32** (see `FIRMWARE_DIMS` in `core.py`)
+- Firmware-supported dimensions: **8×8, 32×8, 16×16, 32×16, 32×32** (see `FIRMWARE_DIMS` in `core.py`)
 
 Python dependencies: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets`, `pydantic`, `tzdata`.
 
 ---
 
 ## Project structure
+
+The [architecture diagram](docs/architettura.png) (also as [PDF](docs/architettura.pdf), in Italian) shows how data flows from the sources to the boards.
 
 ```
 .
@@ -346,7 +348,7 @@ The **Viewport** node takes a source larger than the display and crops a window 
 - **Shortcuts**: Ctrl+A selects everything, Del deletes the selected nodes, Ctrl+D duplicates them (keeping the links between them), Esc clears the selection, Ctrl+S saves the graph, **Ctrl+Z** undoes the last change and **Ctrl+Y** (or Ctrl+Shift+Z) redoes it (up to 100 steps, reset when another graph is opened; over the pixel art editor they apply to the pixels).
 - The graph menu has a **search** box (several words, accent-insensitive), lists **recent** graphs at the top and shows the last-modified date; use ↑/↓ and Enter to navigate.
 - The 🗄 icon next to each name **archives** the graph or transition (test graphs, for instance): it disappears from the menu, from playlists and from the Graph node, and is kept in the **Archive** menu next to it, where it can be opened or restored with ↩. Playlists and graphs already using it keep playing it; their selectors show it as “(archived)”.
-- The preview **size** (8×8, 16×16, 32×8, 32×32) is saved with the graph and restored when you reopen it. It is not a constraint: change it whenever you like, and the graph works on any board. Graphs saved earlier store it the next time you save them.
+- The preview **size** (8×8, 16×16, 32×8, 32×16, 32×32) is saved with the graph and restored when you reopen it. It is not a constraint: change it whenever you like, and the graph works on any board. Graphs saved earlier store it the next time you save them.
 - **⌖ Frame all** displays all nodes.
 - The **preview** panel on the right can be widened or narrowed by dragging its left edge (double-click: default width); **»** collapses it to a thin strip to give the graph more room, **«** opens it again.
 - Each node can be **collapsed** (▾/▸), **renamed** (double-click its header or use ✎), **duplicated** (⧉) and **deleted** (✕). **Collapse/Expand** applies to all nodes.
@@ -563,7 +565,8 @@ FastAPI's interactive documentation is available at `/docs`.
 
 ## Limits
 
-- Board dimensions accepted in Settings: width 8/16/32, height 8/16/32. The firmware correctly draws only 8×8, 32×8, 16×16 and 32×32.
+- Board dimensions accepted in Settings: width 8/16/32, height 8/16/32. The firmware correctly draws only 8×8, 32×8, 16×16, 32×16 and 32×32.
+- On **32×16** boards `mostra_frame` receives 128 hex digits (4 bytes per row) and `mostra_frame_colore` 512, one per pixel, row by row from the top. With the playlist's 2× **Zoom** a 16×8 PixelAnim animation fills the whole board.
 - **32×32** boards receive longer frames: 256 hex digits for `mostra_frame` and 1024 for `mostra_frame_colore`, so the board firmware must accept them. PixelAnim animations go up to 32×8 or 16×16: use them with the playlist's 2× or 4× **Zoom**. Graphs, text and the clock are drawn natively at 32×32. 32×32 is not available with `STREAM_VIA_PIXELANIM=1`.
 - Playlist: max. 100 items. Graph: max. 100 nodes, 200 KB and up to 3 levels of embedded graphs. Message queue: 20 per board.
 - Graph preview displays at most the first 2000 frames; the rendering cycle is limited to 4000 frames.
