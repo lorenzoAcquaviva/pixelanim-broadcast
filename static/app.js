@@ -3462,16 +3462,20 @@ function makePlaylistFlagFields(it,items,onChange,rerender,fieldFn){
     cb.onchange=()=>{if(cb.checked)items.forEach(x=>{x[key]=false});it[key]=cb.checked;onChange();rerender()};
     return fieldFn(label,cb,'chk');
   };
-  const out=[flag('first_item','INIZIO','Il palinsesto parte da questo elemento, anche con la riproduzione casuale. Una sola riga può averlo.')];
-  if(itemType(it)==='pause')return out;
-  out.push(flag('overlay','OVERLAY','Resta sovrapposto a tutti gli altri elementi, fuori dal giro: i pixel spenti sono trasparenti. Una sola riga può averlo.'));
-  if(!it.overlay)return out;
   const select=(key,opts,title,after)=>{
     const s=document.createElement('select');s.title=title;
     opts.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;s.appendChild(o)});
     s.value=it[key]||opts[0][0];s.onchange=()=>{it[key]=s.value;onChange();after?.()};
     return s;
   };
+  const out=[flag('first_item','INIZIO','Il palinsesto parte da questo elemento, anche con la riproduzione casuale. Una sola riga può averlo.')];
+  // Con anche il flag Overlay l'elemento resta comunque fuori dal giro: la scelta non serve
+  if(it.first_item&&!it.overlay)
+    out.push(fieldFn('DOPO L\'AVVIO',select('first_mode',[['keep','Resta nel giro'],['once','Non torna più']],
+      'Resta nel giro con gli altri elementi, oppure va in onda solo all\'avvio del palinsesto e al cambio di fascia oraria.'),'ovl'));
+  if(itemType(it)==='pause')return out;
+  out.push(flag('overlay','OVERLAY','Resta sovrapposto a tutti gli altri elementi, fuori dal giro: i pixel spenti sono trasparenti. Una sola riga può averlo.'));
+  if(!it.overlay)return out;
   out.push(fieldFn('OVERLAY VISIBILE',select('overlay_len',[['always','Sempre'],['time','Per la durata (s)'],['cycle','Un ciclo']],
     'Un ciclo = una volta tutta l\'animazione o lo scorrimento del testo. Se il contenuto è fermo (testo corto, orologio) vale la durata.',rerender),'ovl'));
   if((it.overlay_len||'always')!=='always')

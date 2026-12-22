@@ -75,7 +75,9 @@ def init_devices_db():
                           # inizio: il palinsesto parte da qui; overlay: sempre sopra agli altri elementi
                           # (al massimo una riga per flag). overlay_mode: 'start' | 'each';
                           # overlay_len: 'always' | 'time' (durata della riga) | 'cycle'
+                          # first_mode: 'keep' = dopo l'avvio resta nel giro | 'once' = solo all'avvio
                           ("first_item", "INTEGER NOT NULL DEFAULT 0"),
+                          ("first_mode", "TEXT NOT NULL DEFAULT 'keep'"),
                           ("overlay", "INTEGER NOT NULL DEFAULT 0"),
                           ("overlay_mode", "TEXT NOT NULL DEFAULT 'start'"),
                           ("overlay_len", "TEXT NOT NULL DEFAULT 'always'"),
@@ -155,7 +157,7 @@ def item_dict(row):
             "transition_id": row["transition_id"] if "transition_id" in row.keys() else 0,
             "transition_out_id": row["transition_out_id"] if "transition_out_id" in row.keys() else 0,
             "subpixel": bool(row["subpixel"]) if "subpixel" in row.keys() else False,
-            "first_item": bool(row["first_item"]), "overlay": bool(row["overlay"]),
+            "first_item": bool(row["first_item"]), "first_mode": row["first_mode"], "overlay": bool(row["overlay"]),
             "overlay_mode": row["overlay_mode"], "overlay_len": row["overlay_len"]}
 
 
@@ -183,8 +185,8 @@ def save_playlist(device_id, items, slot_id=0):
             "INSERT INTO playlist_items(device_id,position,animation_id,duration,fps,color,"
             "brightness,rotate,use_palette,type,text,pause_mode,graph_id,enabled,"
             "auto_duration,repeat_x,scale,transition_id,transition_out_id,subpixel,slot_id,"
-            "first_item,overlay,overlay_mode,overlay_len) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "first_item,overlay,overlay_mode,overlay_len,first_mode) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(device_id, pos, it["animation_id"], it["duration"], it["fps"], it["color"],
               it["brightness"], int(it["rotate"]), int(it["use_palette"]), it["type"],
               it["text"], it["pause_mode"], it["graph_id"], int(it["enabled"]),
@@ -192,7 +194,8 @@ def save_playlist(device_id, items, slot_id=0):
               int(it.get("transition_id", 0) or 0), int(it.get("transition_out_id", 0) or 0),
               int(bool(it.get("subpixel", False))), slot_id,
               int(bool(it.get("first_item"))), int(bool(it.get("overlay"))),
-              it.get("overlay_mode") or "start", it.get("overlay_len") or "always")
+              it.get("overlay_mode") or "start", it.get("overlay_len") or "always",
+              it.get("first_mode") or "keep")
              for pos, it in enumerate(items)])
         db.commit()
 

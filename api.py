@@ -558,6 +558,7 @@ class PlaylistItem(BaseModel):
     transition_out_id: int = Field(default=0, ge=0)  # transizione in uscita, 0 = nessuna
     subpixel: bool = False  # movimento fluido (solo grafi, solo board a colori)
     first_item: bool = False  # inizio: il palinsesto parte da questo elemento
+    first_mode: Literal["keep", "once"] = "keep"  # dopo l'avvio resta nel giro, oppure va in onda solo all'avvio
     overlay: bool = False     # sovrapposto a tutti gli altri elementi, fuori dal giro
     overlay_mode: Literal["start", "each"] = "start"            # compare all'avvio o a ogni elemento
     overlay_len: Literal["always", "time", "cycle"] = "always"  # resta sempre, per `duration` secondi o un ciclo

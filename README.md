@@ -270,7 +270,7 @@ Common parameters: duration (1 s – 24 h), FPS (1–30), colour, brightness (1�
 
 **Start and overlay:** two optional flags; at most one row per playlist can have each of them (the same row can have both).
 
-- **Start**: the playlist begins with that item, when it is started and when the time slot changes, even with random playback. The loop then continues in list order.
+- **Start**: the playlist begins with that item, when it is started and when the time slot changes, even with random playback. The loop then continues in list order. **After start** selects whether the item *Stays in the loop* with the others or *Never comes back*: then it plays only at start and when the time slot changes, like an opening theme (if it is the only active item, it repeats anyway).
 - **Overlay**: the item leaves the loop and stays on top of all the others, transitions included; its unlit pixels are transparent. **Overlay visible** can be *Always*, *For the duration (s)* of the row or *One cycle* (the whole animation or text scroll, once; still content such as a short text or the clock uses the duration). In the last two cases **Overlay appears** selects *Only at start* or *On every item*. The position in the list does not matter.
 - **Start + Overlay** on the same row: the item opens the playlist on its own, for its duration, then stays on top of the others.
 

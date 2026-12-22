@@ -272,7 +272,7 @@ Parametri comuni: durata (1 s – 24 h), FPS (1–30), colore, luminosità (1–
 
 **Inizio e overlay:** due flag facoltativi, che può avere al massimo una riga per palinsesto (anche la stessa per entrambi).
 
-- **Inizio**: il palinsesto parte da quell'elemento, all'avvio e al cambio di fascia oraria, anche con la riproduzione casuale. Poi il giro prosegue nell'ordine dell'elenco.
+- **Inizio**: il palinsesto parte da quell'elemento, all'avvio e al cambio di fascia oraria, anche con la riproduzione casuale. Poi il giro prosegue nell'ordine dell'elenco. **Dopo l'avvio** sceglie se l'elemento *Resta nel giro* con gli altri oppure *Non torna più*: in quel caso va in onda solo all'avvio e al cambio di fascia, come una sigla di apertura (se è l'unico elemento attivo, si ripete comunque).
 - **Overlay**: l'elemento esce dal giro e resta sovrapposto a tutti gli altri, transizioni comprese; i suoi pixel spenti sono trasparenti. **Overlay visibile** può essere *Sempre*, *Per la durata (s)* della riga o *Un ciclo* (una volta tutta l'animazione o lo scorrimento del testo; se il contenuto è fermo, come un testo corto o l'orologio, vale la durata). Negli ultimi due casi **Overlay appare** sceglie se mostrarlo *Solo all'avvio* o *A ogni elemento*. La posizione nell'elenco non conta.
 - **Inizio + Overlay** sulla stessa riga: l'elemento apre il palinsesto da solo, per la sua durata, poi resta sovrapposto agli altri.
 

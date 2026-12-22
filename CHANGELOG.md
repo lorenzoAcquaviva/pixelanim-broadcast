@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.25.0] - 2026-12-22
+
+- Palinsesti: l'elemento **Inizio** può andare in onda solo all'avvio del palinsesto e al cambio di fascia oraria, come una sigla di apertura, senza tornare nel giro: si sceglie con **Dopo l'avvio** → *Non torna più*. Il comportamento di prima (*Resta nel giro*) resta quello predefinito.
+
 ## [0.24.1] - 2026-12-21
 
 - Licenza: il progetto ora è distribuito con la **PolyForm Noncommercial 1.0.0** (`LICENSE.md`): uso, modifica e ridistribuzione liberi per scopi non commerciali, conservando la licenza e l'attribuzione all'autore.

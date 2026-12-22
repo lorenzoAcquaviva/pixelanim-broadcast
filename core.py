@@ -5806,6 +5806,12 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                     ov = overlays[device_id] = overlay_new(
                         items[ov_idx], (resume_state or {}).get("ov_elapsed"))
                 active = [(i, it) for i, it in active if i != ov_idx]
+            # Inizio «solo all'avvio»: apre il palinsesto (o la nuova fascia), poi non torna più nel giro.
+            # Resta se è l'unico elemento attivo, e conta come overlay se la riga ha anche quel flag.
+            start_once = (first is not None and first != ov_idx and items[first].get("first_mode") == "once"
+                          and len(active) > 1)
+            if start_once and not fresh:
+                active = [(i, it) for i, it in active if i != first]
             session = slot_id
             if not active:
                 st["index"] = None
@@ -5837,6 +5843,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                 by_index = {i: it for i, it in active}
                 if ov is not None and first == ov_idx == resume_state.get("index"):
                     by_index[ov_idx] = items[ov_idx]        # sospeso mentre apriva il palinsesto
+                if start_once and first == resume_state.get("index"):
+                    by_index[first] = items[first]          # sospeso mentre andava in onda l'inizio «solo all'avvio»
                 indices = list(resume_state["indices"])
                 step_list = [(i, by_index[i]) for i in indices if i in by_index]
                 if shuffle:
