@@ -225,6 +225,12 @@ class EspSession:
                     self.on_event({"type": "error", "detail": f"La board ha rifiutato il frame: {exc}"})
             except Exception as exc:
                 detail = esp_error(exc)
+                if self._cli is None and detail in ("Dispositivo non raggiungibile", "La board non risponde"):
+                    # Non si è lasciata ricollegare: Broadcast sospende il palinsesto e riprova più tardi
+                    log.warning(f"[stream] {self.ip}: {detail}; invio sospeso")
+                    self.on_event({"type": "offline", "detail": detail})
+                    self.stop()
+                    return
                 if self._cli is not None and isinstance(exc, asyncio.TimeoutError):
                     self._timeouts += 1
                     detail = f"La board non ha confermato entro {ACK_TIMEOUT:g} s"

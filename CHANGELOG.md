@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.26.0] - 2026-12-22
+
+- Board non raggiungibili: se una board smette di rispondere in rete, il suo palinsesto si sospende (niente invii né render) e Broadcast riprova a collegarsi una volta al minuto; quando la board torna, il palinsesto riparte dall'inizio. Il riquadro della board ha il pallino arancione e lo stato dice quando è il prossimo tentativo. Prima si riprovava ogni 5 secondi facendo avanzare il palinsesto, e una board caduta durante la trasmissione riprendeva da dove era arrivata.
+
 ## [0.25.1] - 2026-12-22
 
 - README: link al [sito di PixelAnim Broadcast](https://www.lorenzoacquaviva.it/pixelanim-broadcast/it/) (guida, galleria di grafi e firmware di esempio) e indirizzo corretto nel comando `git clone`.

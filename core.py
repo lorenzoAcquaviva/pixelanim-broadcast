@@ -622,6 +622,15 @@ class PlayError(Exception):
         self.msg, self.status = msg, status
 
 
+class BoardOffline(PlayError):
+    """La board non risponde in rete: il palinsesto si sospende e si riprova ogni OFFLINE_RETRY secondi."""
+
+
+# Errori del processo di invio (esp_stream.esp_error) che vogliono dire «board irraggiungibile»
+OFFLINE_ERRORS = ("Dispositivo non raggiungibile", "La board non risponde")
+OFFLINE_RETRY = 60.0
+
+
 async def resolve_host(host):
     try:
         return str(ipaddress.ip_address(host))
@@ -631,7 +640,8 @@ async def resolve_host(host):
         infos = await asyncio.get_running_loop().getaddrinfo(
             host, None, family=socket.AF_INET, type=socket.SOCK_STREAM)
     except socket.gaierror:
-        raise PlayError(f"Impossibile risolvere il nome host: {host}", 400)
+        # spesso è una board spenta che non annuncia più il suo nome in rete
+        raise BoardOffline(f"Impossibile risolvere il nome host: {host}", 400)
     return infos[0][4][0]
 
 
@@ -4678,7 +4688,7 @@ class DirectBoardLink(BoardLink):
         except Exception as exc:
             self.closed = True
             self.last_error = str(exc) or exc.__class__.__name__
-            raise PlayError(self.last_error)
+            raise (BoardOffline if self.last_error in OFFLINE_ERRORS else PlayError)(self.last_error)
         self.session = session
         self.closed = False
         self.last_error = None
@@ -4686,12 +4696,23 @@ class DirectBoardLink(BoardLink):
         log.info(f"[stream] aperto verso {self.ip} ({'colore' if self.color else 'singolo'}"
                  f"{', con conferma' if session.ack_active else ''})")
 
+    offline = False
+
     def _on_lost(self, detail):
         self.last_error = detail
         self.closed = True                    # il runner si ricollega da capo
 
+    def _on_event(self, msg):
+        if msg.get("type") == "offline":      # la board è caduta e non si è lasciata ricollegare
+            self.last_error = msg.get("detail") or "La board non risponde"
+            self.offline = self.closed = True
+            return
+        super()._on_event(msg)
+
     async def _send(self, payload):
         if self.closed or self.session is None:
+            if self.offline:
+                raise BoardOffline(self.last_error)
             raise PlayError("Connessione con la board chiusa")
         kind = payload["type"]
         if kind in ("stop", "play", "cplay"):
@@ -5759,6 +5780,43 @@ def next_shuffled(device_id, slot_id, active, first=None):
     return idx, dict(active)[idx]
 
 
+async def wait_board_online(device_id, st, detail, replaced):
+    """Palinsesto sospeso per una board irraggiungibile: un tentativo di collegamento ogni OFFLINE_RETRY secondi.
+    Restituisce (True, collegamento aperto o None) quando la board risponde di nuovo (None se dà un errore che
+    non è di rete: lo gestisce il runner), (False, None) se la riproduzione è stata sostituita o la board eliminata."""
+    st.update(offline=True, error="Board non raggiungibile", index=None, offline_detail=detail)
+    log.warning(f"[playlist] device={device_id} board non raggiungibile ({detail}): palinsesto sospeso, "
+                f"nuovo tentativo ogni {OFFLINE_RETRY:g} s")
+    try:
+        while True:
+            st["retry_at"] = time.time() + OFFLINE_RETRY
+            await asyncio.sleep(OFFLINE_RETRY)
+            if replaced():
+                return False, None
+            device = get_device(device_id)
+            if device is None:
+                st["error"] = "Board eliminata"
+                return False, None
+            st["retry_at"] = None             # tentativo in corso
+            try:
+                probe = await ensure_link(dict(device), None, bool(device["color"]))
+            except BoardOffline as exc:
+                st["offline_detail"] = exc.msg
+                continue
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                return True, None             # risponde, ma c'è altro che non va: lo segnala il runner
+            # Il collegamento resta aperto per il primo elemento (ensure_link lo riusa o lo sostituisce)
+            log.info(f"[playlist] device={device_id} board di nuovo raggiungibile: il palinsesto riparte dall'inizio")
+            return True, probe
+    finally:
+        for k in ("offline", "retry_at", "offline_detail"):
+            st.pop(k, None)
+        if st.get("error") == "Board non raggiungibile":
+            st["error"] = None
+
+
 async def playlist_runner(device_id, override=None, resume_state=None, once=False):
     runner_context[device_id] = {"override": override, "once": once}
     st = runner_status[device_id] = {"running": True, "index": None, "total": 0, "error": None}
@@ -5862,6 +5920,7 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                 k = next((k for k, (i, _) in enumerate(active) if i == first), 0)
                 step_list = active[k:] + active[:k]
 
+            restart = False
             for step_pos, (idx, item) in enumerate(step_list):
                 if not item.get("enabled", True):
                     continue
@@ -6008,6 +6067,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                             end += time.monotonic() - t0
                             shown, shown_sec = clock_key(), clock_key_seconds()
                         if link is not None and link.closed:
+                            if getattr(link, "offline", False):
+                                raise BoardOffline(link.last_error or "La board non risponde")
                             raise PlayError(link.last_error or "Connessione persa")
                         if message_queues.get(device_id):
                             t0 = time.monotonic()
@@ -6046,6 +6107,22 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                         break
                 except asyncio.CancelledError:
                     raise
+                except BoardOffline as exc:
+                    # Board irraggiungibile: niente più invii né render finché non torna, poi si riparte da capo
+                    if link is not None:
+                        await link.close()
+                        link = None
+                    links.pop(device_id, None)
+                    runner_progress.pop(device_id, None)
+                    _stats_record_error(f"device={device_id} board non raggiungibile: {exc.msg}")
+                    back, link = await wait_board_online(device_id, st, exc.msg, replaced)
+                    if not back:
+                        return
+                    session, resume_state, ov = None, None, None
+                    overlays.pop(device_id, None)
+                    _shuffle_decks.pop((device_id, slot_id), None)
+                    restart = True
+                    break
                 except Exception as exc:
                     st["error"] = exc.msg if isinstance(exc, PlayError) else str(exc)
                     _stats_record_error(f"device={device_id} {st['error']}")
@@ -6054,6 +6131,8 @@ async def playlist_runner(device_id, override=None, resume_state=None, once=Fals
                         link = None
                     links.pop(device_id, None)
                     await asyncio.sleep(5)
+            if restart:
+                continue                                # la board è tornata: il palinsesto riparte dall'inizio
             if once and step_list[-1][0] != ov_idx:     # se ha solo aperto con l'overlay, il giro è ancora da fare
                 return
     finally:

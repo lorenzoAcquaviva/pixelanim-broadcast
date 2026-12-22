@@ -241,6 +241,7 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 .pal input{height:38px;padding:2px}
 #plRun{margin:10px 0;font-size:13px}
 #plRun.on{color:#39c98a}
+#plRun.err{color:#ffb52e}
 #st-stream-list li.warn{color:#f0a640}
 #preview{display:grid;grid-template-columns:repeat(32,7px);gap:2px;background:#0b1016;padding:8px;margin-top:12px;width:max-content;max-width:100%;overflow:auto}
 .pixel{width:7px;height:7px;background:#26313e;border-radius:1px}
@@ -445,6 +446,7 @@ pre.doc{background:#101720;border:1px solid #2d3a4b;border-radius:6px;padding:10
 .board-btn .bn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board-btn .bs{font-size:11px;font-weight:400;color:#7f8ea3}
 .board-btn .bdot{position:absolute;top:7px;right:8px;width:9px;height:9px;border-radius:50%;background:#394657}
+.board-btn .bdot.off{background:#ffb52e;box-shadow:0 0 6px #ffb52e}
 .board-btn .bdot.on{background:#39c98a;box-shadow:0 0 6px #39c98a;animation:bdot 1.6s ease-in-out infinite}
 @keyframes bdot{50%{opacity:.45}}
 .board-btn{cursor:pointer;user-select:none}

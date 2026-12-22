@@ -3381,15 +3381,16 @@ function fillSelect(sel,list,keep,empty){
 }
 // Pulsanti delle board nel palinsesto (il <select id="plDevice"> nascosto resta la fonte del valore).
 // Il riquadro della board è un <div> (non un <button>) perché contiene il pulsante Avvia/Ferma.
-let plBoardOnAir={},plBoardRunning={};
+let plBoardOnAir={},plBoardRunning={},plBoardOffline={};
 function renderPlBoardButtons(){
   const box=$('plBoardBtns');if(!box)return;box.replaceChildren();
   devices.forEach(d=>{
     const b=document.createElement('div');b.className='board-btn'+(String(d.id)===plDid()?' active':'');
     b.tabIndex=0;b.setAttribute('role','button');
     b.dataset.id=d.id;b.title=`${d.name} · ${d.host}:${d.port}`;
-    const dot=document.createElement('span');dot.className='bdot'+(plBoardOnAir[d.id]?' on':'');
-    dot.title=plBoardOnAir[d.id]?'In onda':'Fermo';
+    const off=!!plBoardOffline[d.id];
+    const dot=document.createElement('span');dot.className='bdot'+(off?' off':plBoardOnAir[d.id]?' on':'');
+    dot.title=off?'Non raggiungibile':plBoardOnAir[d.id]?'In onda':'Fermo';
     const n=document.createElement('span');n.className='bn';n.textContent=d.name;n.dataset.noTranslate='1';
     const sub=document.createElement('span');sub.className='bs';const en=getAppLanguage()==='en';sub.textContent=`${d.width}×${d.height} · ${d.color?(en?'color':'colori'):'mono'}`;sub.dataset.noTranslate='1';
     const run=!!plBoardRunning[d.id];
@@ -3780,14 +3781,20 @@ async function pollStatus(){
   if($('playlistView').classList.contains('hidden')||!plDid())return;
   try{
     const all=await api('/api/playlists/status');
-    const onAir={},running={};
-    for(const[k,v]of Object.entries(all||{})){onAir[k]=!!(v&&(v.running||v.api_playlist||v.message?.showing));running[k]=!!(v&&v.running)}
-    if(JSON.stringify(onAir)!==JSON.stringify(plBoardOnAir)||JSON.stringify(running)!==JSON.stringify(plBoardRunning)){plBoardOnAir=onAir;plBoardRunning=running;renderPlBoardButtons()}
-    const st=all[plDid()],el=$('plRun');
+    const onAir={},running={},offline={};
+    for(const[k,v]of Object.entries(all||{})){onAir[k]=!!(v&&(v.running||v.api_playlist||v.message?.showing));running[k]=!!(v&&v.running);offline[k]=!!(v&&v.offline)}
+    if(JSON.stringify(onAir)!==JSON.stringify(plBoardOnAir)||JSON.stringify(running)!==JSON.stringify(plBoardRunning)||JSON.stringify(offline)!==JSON.stringify(plBoardOffline)){plBoardOnAir=onAir;plBoardRunning=running;plBoardOffline=offline;renderPlBoardButtons()}
+    const st=all[plDid()],el=$('plRun');el.title='';
     const m=st&&st.message,showing=m&&m.showing,queued=m&&m.pending?` (+${m.pending} in coda)`:'';
     const msg=showing?` · ✉ messaggio in onda: "${showing}"${queued}`:'';
     if(st&&st.api_playlist){el.className='muted on';el.textContent=`● Palinsesto API: ${st.api_playlist.name||st.api_playlist.playlist_id} · priorità ${st.api_playlist.priority}`+(st.api_playlist.state==='resuming'?' · ripresa':'')}
     else if(st&&st.test){el.className='muted on test';el.textContent=`● Test Solo (non salvato): elemento ${(st.index??-1)+1}/${st.total}`+(st.error?` · ⚠ ${st.error}`:'')}
+    else if(st&&st.running&&st.offline){
+      // Board irraggiungibile: palinsesto sospeso, un tentativo al minuto (retry_at null = tentativo in corso)
+      el.className='muted err';
+      el.textContent=st.retry_at?`⚠ Board non raggiungibile: palinsesto sospeso, nuovo tentativo alle ${new Date(st.retry_at*1000).toLocaleTimeString(getAppLanguage()==='en'?'en-GB':'it-IT')}`:'⚠ Board non raggiungibile: nuovo tentativo in corso…';
+      el.title=st.offline_detail||'';
+    }
     else if(st&&st.running){el.className='muted on';el.textContent=`● In onda${st.slot?` (fascia "${st.slot}")`:''}: elemento ${(st.index??-1)+1}/${st.total}`+msg+(st.error?` · ⚠ ${st.error}`:'');if((st.slot_id||0)!==plActiveSlot)loadSlots()}
     else if(showing){el.className='muted on';el.textContent=`● Messaggio in onda: "${showing}"${queued}`}
     else{el.className='muted';el.textContent='Fermo'+(st&&st.error?` · ⚠ ${st.error}`:'')}

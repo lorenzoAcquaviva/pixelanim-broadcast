@@ -85,6 +85,7 @@
     [/^Avviato: in onda adesso la fascia "(.*)" \(non quello che stai modificando\)\.$/u, {en:'Started: the time slot "$1" is on air now (not the one you are editing).'}],
     [/^Avviato: in onda adesso il palinsesto base \(non quello che stai modificando\)\.$/u, {en:'Started: the base playlist is on air now (not the one you are editing).'}],
     [/^In onda: elemento (\d+)\/(\d+)$/u, {en:'On air: item $1/$2'}],
+    [/^Board non raggiungibile: palinsesto sospeso, nuovo tentativo alle (\S+)$/u, {en:'Board unreachable: playlist paused, next attempt at $1'}],
     [/^In onda \(fascia "(.*)"\): elemento (\d+)\/(\d+)$/u, {en:'On air (time slot "$1"): item $2/$3'}],
     [/^Test Solo \(non salvato\): elemento (\d+)\/(\d+)$/u, {en:'Solo test (not saved): item $1/$2'}],
     [/^Test Solo non avviato: (.*)$/u, {en:(m, tr) => `Solo test not started: ${tr(m[1])}`}],
