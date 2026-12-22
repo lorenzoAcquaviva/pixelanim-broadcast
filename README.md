@@ -13,6 +13,8 @@ Broadcast does not create animations itself or store them in the boards' RAM: it
 - Sign-in with username and password, user management from Settings
 - **Home Assistant** sensor values in graphs (temperature, weather, states), with credentials for external sources kept on the server
 
+🌐 **[PixelAnim Broadcast website](https://www.lorenzoacquaviva.it/pixelanim-broadcast/en/)**: getting-started guide, a gallery of graphs to copy and paste into the editor, and an example ESPHome firmware for a 32×8 matrix.
+
 [🇮🇹 Leggi in italiano](README.it.md)
 
 ![Node editor with the Plasma graph and the colour preview](docs/screenshots/en/nodi-plasma.png)
@@ -86,7 +88,7 @@ Python dependencies: `fastapi`, `uvicorn`, `httpx`, `aioesphomeapi`, `websockets
 Clone the repository, create the local configuration file and start the service:
 
 ```bash
-git clone https://github.com/OWNER/pixelanim-broadcast.git
+git clone https://github.com/lorenzoAcquaviva/pixelanim-broadcast.git
 cd pixelanim-broadcast
 cp .env.example .env
 docker compose up -d --build

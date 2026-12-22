@@ -3,6 +3,10 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.25.1] - 2026-12-22
+
+- README: link al [sito di PixelAnim Broadcast](https://www.lorenzoacquaviva.it/pixelanim-broadcast/it/) (guida, galleria di grafi e firmware di esempio) e indirizzo corretto nel comando `git clone`.
+
 ## [0.25.0] - 2026-12-22
 
 - Palinsesti: l'elemento **Inizio** può andare in onda solo all'avvio del palinsesto e al cambio di fascia oraria, come una sigla di apertura, senza tornare nel giro: si sceglie con **Dopo l'avvio** → *Non torna più*. Il comportamento di prima (*Resta nel giro*) resta quello predefinito.
