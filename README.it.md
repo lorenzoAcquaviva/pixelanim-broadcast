@@ -59,6 +59,7 @@ Il diagramma dell'[architettura](docs/architettura.png) (anche in [PDF](docs/arc
 ├── api.py               # endpoint REST
 ├── core.py              # renderer, grafi e gestione palinsesti
 ├── database.py          # accesso al database SQLite
+├── fonts.py             # font a pixel creati nella scheda Font
 ├── esp_client.py        # comandi al processo di invio
 ├── esp_stream.py        # processo di invio dei frame alle board
 ├── backup.py            # backup automatico del database su FTP/FTPS o SFTP
@@ -407,8 +408,8 @@ Doppio clic su una porta per scollegarla: su un ingresso toglie il suo collegame
 | **Cerchio / Ellisse** | X, Y, raggio X, raggio Y (0 = cerchio), pieno, colore; i raggi sono collegabili |
 | **Arco / Settore** | X, Y (centro), raggio, inizio e ampiezza in gradi (0° in alto, senso orario; 360° = anello completo), spessore verso l'interno, pieno (settore, cioè fetta di torta), colore; tutti tranne pieno e colore sono collegabili (es. Tempo sull'ampiezza per un indicatore di avanzamento, sull'inizio per uno spinner) |
 | **Gauge** | Indicatore a quadrante: X, Y, Largh., Alt. del riquadro che contiene il giro completo (il perno è al centro; con misure dispari cade esattamente su un pixel), angolo iniziale e finale in gradi (0° in alto, senso orario; con finale minore dell'iniziale gira in senso antiorario), minimo, massimo e valore corrente (anche decimali; fuori scala si ferma all'estremo), indicatore (linea, freccia, punto, tacca sul bordo, arco riempito) con lunghezza in % del raggio e spessore, arco visibile o no e suo spessore, colori di arco e indicatore; tutti i campi numerici sono collegabili (es. Home Assistant sul valore corrente) |
-| **Testo** | testo (statico o collegato a un valore numerico), fisso/scorrevole, allineamento, X, Y, colore |
-| **Ora** | HH:MM, ore, minuti, secondi, HH:MM:SS o ore/minuti alternati; font 5×7 o 3×5; due punti lampeggianti; X, Y, colore |
+| **Testo** | testo (statico o collegato a un valore numerico), fisso/scorrevole, allineamento, font (5×7, 3×5 solo cifre, oppure uno della [scheda Font](#font)), X, Y, colore |
+| **Ora** | HH:MM, ore, minuti, secondi, HH:MM:SS o ore/minuti alternati; font 5×7, 3×5 oppure uno della [scheda Font](#font) (cifre e due punti presi dal font); due punti lampeggianti; X, Y, colore |
 | **Grafo** | Incorpora un **altro grafo salvato** (vedi sotto): grafo, dimensione, X, Y, colori o monocromatico |
 | **Animazione** | Inserisce un'**animazione di PixelAnim** (vedi sotto): animazione, X, Y, colori o monocromatico, rallentamento |
 
@@ -516,6 +517,24 @@ Formato dei file:
 ```
 
 Ogni nodo è `{ "id", "type", "x", "y", "params": { … } }` (più `name` e `collapsed` opzionali); ogni collegamento è `{ "from", "to", "to_port" }`, con `to: "out"` per l'uscita. I file vengono controllati dal server: tipi di nodo, id duplicati, anelli e posizioni non valide vengono respinti o corretti.
+
+I font personalizzati (vedi sotto) **non** vengono inclusi nel file: prima di esportare un grafo che ne usa, Broadcast lo segnala. All'importazione i font si cercano per nome: se in questa installazione ne esiste uno con lo stesso nome viene usato quello, altrimenti il nodo torna al 5×7 e il messaggio dice quali mancano.
+
+### Font
+
+Nella scheda **🔤 Font** si creano font a pixel per i nodi **Testo** e **Ora**. Sono monocromatici: il colore lo decide il nodo.
+
+- I font di serie **5×7** e **3×5** (solo cifre, due punti, trattino e punto) non si modificano, ma con **Duplica** se ne fa una copia da cui partire. **Nuovo font** parte da zero.
+- Ogni font ha un **nome**, un'**altezza** (da 1 a 16 pixel) e uno **spazio tra le lettere** (da 0 a 4 pixel). Abbassando l'altezza, le righe che restano sotto vengono tagliate.
+- In **Caratteri** scrivi i simboli da aggiungere e premi **Aggiungi**; con un clic su un carattere lo apri nell'editor: clic o trascinamento accendono e spengono i pixel, **Larghezza** (fino a 32 colonne) aggiunge o toglie colonne a destra, le frecce spostano il disegno, **Svuota**, **Inverti** ed **Elimina carattere** fanno quello che dicono. Massimo 512 caratteri per font.
+- **Anteprima** mostra un testo qualsiasi con il font, così come lo scriverà il nodo.
+- **Importa TTF…** converte un font TrueType o OpenType (`.ttf`, `.otf`, fino a 10 MB): ogni carattere viene disegnato a pixel senza sfumature all'**altezza** scelta. Con **Dimensione** a 0 si usa la più grande in cui tutte le lettere ASCII stanno nell'altezza; altrimenti è la dimensione del font in pixel. Vengono importati ASCII, `àèéìòù`, `ÀÈÉÌÒÙ`, `°`, `€` e i **caratteri in più** che scrivi (per esempio simboli come ★☀♥). Il risultato è un font nuovo non ancora salvato, da controllare e ritoccare prima di premere Salva; il messaggio dice quali caratteri mancano nel file e quali sono stati tagliati perché non stavano nell'altezza (di solito le maiuscole accentate). Vengono meglio i font nati per i pixel, alla loro dimensione esatta: i font normali sotto i 10–12 pixel perdono dettagli.
+
+Se nel font manca un carattere si prova con la stessa lettera maiuscola o minuscola, poi senza accento, poi con `?`; se manca anche quello, il carattere viene saltato (lo spazio, se non è definito, è largo un terzo dell'altezza). Il nodo Ora usa del font le cifre e i due punti.
+
+Un carattere non deve per forza essere una lettera: un font di **simboli** (sole, nuvola, goccia, frecce…) con un nodo Testo collegato a un valore, per esempio tramite un nodo Se o Formato, diventa un'icona che cambia, disegnata una sola volta e riusabile in tutti i grafi.
+
+Modificare un font aggiorna da solo tutti i grafi che lo usano, anche sulle board in onda. Un font usato da un grafo non si può eliminare: il messaggio dice quali grafi lo usano. I font stanno nel database, quindi finiscono anche nel [backup](#backup-del-database).
 
 ---
 

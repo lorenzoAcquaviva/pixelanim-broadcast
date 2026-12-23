@@ -107,6 +107,11 @@ def init_devices_db():
         if "archived" not in {r[1] for r in db.execute("PRAGMA table_info(graphs)")}:
             db.execute("ALTER TABLE graphs ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
         db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        # Font a pixel creati dall'utente: glyphs = JSON {carattere: [colonne]}, bit r della colonna = riga r
+        db.execute("""CREATE TABLE IF NOT EXISTS fonts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            height INTEGER NOT NULL DEFAULT 7, spacing INTEGER NOT NULL DEFAULT 1,
+            glyphs TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
 
         # Palinsesti attivati da API: configurazione indipendente dal palinsesto ciclico.
         db.execute("""CREATE TABLE IF NOT EXISTS api_playlists (

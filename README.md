@@ -60,6 +60,7 @@ The [architecture diagram](docs/architettura.png) (also as [PDF](docs/architettu
 ├── api.py               # REST endpoints
 ├── core.py              # renderer, graphs and playlist management
 ├── database.py          # SQLite database access
+├── fonts.py             # pixel fonts created in the Fonts tab
 ├── esp_client.py        # commands to the sending process
 ├── esp_stream.py        # process that sends frames to the boards
 ├── backup.py            # automatic database backup to FTP/FTPS or SFTP
@@ -391,8 +392,8 @@ Double-click a port to disconnect it: on an input it removes its connection, on 
 | **Circle / Ellipse** | X, Y, radius X, radius Y (0 = circle), filled, colour; both radii can be bound |
 | **Arc / Sector** | X, Y (centre), radius, start and sweep in degrees (0° at the top, clockwise; 360° = full ring), inward thickness, filled (sector, i.e. a pie slice), colour; all but filled and colour can be bound (e.g. Time on the sweep for a progress indicator, on the start for a spinner) |
 | **Gauge** | Dial gauge: X, Y, width, height of the box holding the full circle (the pivot is at its centre; with odd sizes it falls exactly on a pixel), start and end angle in degrees (0° at the top, clockwise; an end smaller than the start runs counterclockwise), minimum, maximum and current value (decimals allowed; out-of-range values stop at the end of the scale), indicator (line, arrow, dot, tick on the edge, filled arc) with length in % of the radius and thickness, arc shown or hidden and its thickness, arc and indicator colours; all numeric fields can be bound (e.g. Home Assistant on the current value) |
-| **Text** | text (static or bound to a numeric value), static/scrolling, alignment, X, Y, colour |
-| **Time** | HH:MM, hours, minutes, seconds, HH:MM:SS or alternating hours/minutes; 5×7 or 3×5 font; blinking colon; X, Y, colour |
+| **Text** | text (static or bound to a numeric value), static/scrolling, alignment, font (5×7, 3×5 digits only, or one from the [Fonts tab](#fonts)), X, Y, colour |
+| **Time** | HH:MM, hours, minutes, seconds, HH:MM:SS or alternating hours/minutes; 5×7, 3×5 or a font from the [Fonts tab](#fonts) (digits and colon taken from the font); blinking colon; X, Y, colour |
 | **Graph** | Embeds **another saved graph** (see below): graph, size, X, Y, colours or monochrome |
 | **Animation** | Inserts a **PixelAnim animation** (see below): animation, X, Y, colours or monochrome, slowdown |
 
@@ -500,6 +501,24 @@ File formats:
 ```
 
 Each node is `{ "id", "type", "x", "y", "params": { … } }` (with optional `name` and `collapsed`); each connection is `{ "from", "to", "to_port" }`, with `to: "out"` for the output. Files are validated by the server: node types, duplicate IDs, loops and invalid positions are rejected or corrected.
+
+Custom fonts (see below) are **not** included in the file: before exporting a graph that uses them, Broadcast tells you. On import fonts are looked up by name: if this installation has a font with the same name it is used, otherwise the node falls back to 5×7 and the message lists the missing ones.
+
+### Fonts
+
+In the **🔤 Fonts** tab you create pixel fonts for the **Text** and **Clock** nodes. They are monochrome: the colour is set by the node.
+
+- The built-in **5×7** and **3×5** fonts (digits, colon, dash and dot only) cannot be edited, but **Duplicate** makes a copy to start from. **New font** starts from scratch.
+- Each font has a **name**, a **height** (1 to 16 pixels) and a **letter spacing** (0 to 4 pixels). Lowering the height cuts the rows that end up below it.
+- In **Characters** type the symbols to add and press **Add**; click a character to open it in the editor: click or drag to turn pixels on and off, **Width** (up to 32 columns) adds or removes columns on the right, the arrows move the drawing, **Clear**, **Invert** and **Delete character** do what they say. At most 512 characters per font.
+- **Preview** shows any text with the font, as the node will draw it.
+- **Import TTF…** converts a TrueType or OpenType font (`.ttf`, `.otf`, up to 10 MB): each character is drawn as pixels without smoothing at the chosen **height**. With **Size** set to 0 the largest size at which every ASCII letter fits the height is used; otherwise it is the font size in pixels. ASCII, `àèéìòù`, `ÀÈÉÌÒÙ`, `°`, `€` and the **extra characters** you type (for example symbols such as ★☀♥) are imported. The result is a new font, not saved yet, to check and touch up before pressing Save; the message lists the characters missing from the file and those cut because they did not fit the height (usually accented capitals). Fonts designed for pixels, at their exact size, work best: regular fonts lose detail below 10–12 pixels.
+
+If a character is missing from the font, Broadcast tries the same letter in upper or lower case, then without accent, then `?`; if that is missing too, the character is skipped (a space, if not defined, is a third of the height wide). The Clock node takes the digits and the colon from the font.
+
+A character does not have to be a letter: a font of **symbols** (sun, cloud, drop, arrows…) with a Text node bound to a value, for example through an If or Format node, becomes an icon that changes, drawn once and reusable in every graph.
+
+Editing a font automatically updates every graph that uses it, on the boards on air too. A font used by a graph cannot be deleted: the message lists the graphs that use it. Fonts live in the database, so they are also part of the [backup](#database-backup).
 
 ---
 

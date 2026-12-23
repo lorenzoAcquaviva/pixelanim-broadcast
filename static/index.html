@@ -15,6 +15,7 @@
   <button id="openPlaylist" type="button" class="small">☰ Palinsesto</button>
   <button id="openApiPlaylists" type="button" class="small">⚡ Palinsesti API</button>
   <button id="openNodes" type="button" class="small">◈ Nodi</button>
+  <button id="openFonts" type="button" class="small">🔤 Font</button>
   <button id="openSettings" type="button" class="small" title="Impostazioni">⚙ Impostazioni</button>
   <button id="openStats" type="button" class="small">📊 Statistiche</button>
   <span id="userChip" class="user-chip hidden"><span>👤 <b id="userName" data-no-translate></b></span><button id="logoutBtn" type="button" class="small" title="Chiudi la sessione">Esci</button></span></div>
@@ -344,6 +345,66 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <div class="actions"><button id="ngPlay" type="button" class="small">▶ Prova</button><button id="ngStop" type="button" class="small">■ Ferma</button></div>
 <div id="ngStatus"></div>
 </aside>
+</main>
+
+<main id="fontsView" class="hidden">
+<section>
+<div class="actions font-toolbar">
+  <button id="backFromFonts" type="button" class="small">← Indietro</button>
+  <select id="fontSelect" aria-label="Font"></select>
+  <button id="fontNew" type="button" class="small">＋ Nuovo font</button>
+  <button id="fontDup" type="button" class="small">⧉ Duplica</button>
+  <button id="fontImportOpen" type="button" class="small">⤓ Importa TTF…</button>
+  <button id="fontSave" type="button" class="small primary">💾 Salva</button>
+  <button id="fontDelete" type="button" class="small danger">Elimina</button>
+</div>
+<p class="muted">Font a pixel per i nodi Testo e Ora, monocromatici: il colore lo decide il nodo. Un carattere può essere anche un simbolo (un sole, una freccia…): con un nodo Testo e un valore collegato diventa un’icona che cambia, disegnata una volta sola e riusabile in tutti i grafi.</p>
+<form id="fontImportPanel" class="font-import hidden">
+<h2>IMPORTA DA TTF / OTF</h2>
+<p class="muted">Ogni carattere viene disegnato a pixel, senza sfumature, all’altezza scelta. Il risultato è un font nuovo, non ancora salvato: controllalo e ritoccalo nell’editor, poi premi Salva. I font nati per i pixel (alla loro dimensione esatta) vengono meglio dei font normali, che sotto i 10–12 pixel perdono dettagli.</p>
+<div class="grid">
+<div><label for="fontImportFile">FILE DEL FONT</label><input id="fontImportFile" type="file" accept=".ttf,.otf"></div>
+<div class="font-nums">
+<div><label for="fontImportHeight">ALTEZZA (PIXEL)</label><input id="fontImportHeight" type="number" min="1" max="16" step="1" value="8"></div>
+<div><label for="fontImportSize">DIMENSIONE (0 = AUTOMATICA)</label><input id="fontImportSize" type="number" min="0" max="200" step="1" value="0"></div>
+</div>
+<div><label for="fontImportChars">CARATTERI IN PIÙ</label><input id="fontImportChars" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Oltre ad ASCII, àèéìòù e °: per esempio ★☀♥" data-no-translate></div>
+</div>
+<div class="actions"><button id="fontImportRun" type="button" class="small primary">Importa</button><button id="fontImportCancel" type="button" class="small">Annulla</button></div>
+</form>
+<p id="fontReadonly" class="muted hidden">Font di serie: non si può modificare. Premi Duplica per crearne una copia da modificare.</p>
+<div class="grid font-props">
+<div><label for="fontName">NOME</label><input id="fontName" maxlength="40" autocomplete="off" data-no-translate></div>
+<div class="font-nums">
+<div><label for="fontHeight">ALTEZZA (PIXEL)</label><input id="fontHeight" type="number" min="1" max="16" step="1"></div>
+<div><label for="fontSpacing">SPAZIO TRA LE LETTERE</label><input id="fontSpacing" type="number" min="0" max="4" step="1"></div>
+</div>
+</div>
+<p id="fontStatus" class="muted user-status" role="status"></p>
+</section>
+<section>
+<h2>CARATTERI</h2>
+<div class="font-add"><input id="fontAddChars" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Caratteri da aggiungere, per esempio ABC àè ★" data-no-translate><button id="fontAddBtn" type="button" class="small">Aggiungi</button></div>
+<div id="fontGlyphs" class="font-glyphs"></div>
+</section>
+<section id="fontEditorSection" class="hidden">
+<h2 id="fontGlyphTitle" data-no-translate></h2>
+<div class="font-editor">
+<div id="fontGrid" class="font-grid" data-no-translate></div>
+<div class="font-side">
+<div><label for="fontGlyphWidth">LARGHEZZA</label><input id="fontGlyphWidth" type="number" min="0" max="32" step="1"></div>
+<div class="font-moves"><button type="button" class="small" data-move="left" title="Sposta a sinistra">←</button><button type="button" class="small" data-move="up" title="Sposta in alto">↑</button><button type="button" class="small" data-move="down" title="Sposta in basso">↓</button><button type="button" class="small" data-move="right" title="Sposta a destra">→</button></div>
+<div class="font-moves"><button id="fontGlyphClear" type="button" class="small">Svuota</button><button id="fontGlyphInvert" type="button" class="small">Inverti</button></div>
+<button id="fontGlyphDelete" type="button" class="small danger">Elimina carattere</button>
+<p class="muted">Clic o trascinamento per accendere e spegnere i pixel.</p>
+</div>
+</div>
+</section>
+<section>
+<h2>ANTEPRIMA</h2>
+<input id="fontPreviewText" maxlength="120" autocomplete="off" value="Ciao 12:34" data-no-translate>
+<div class="font-preview-box"><canvas id="fontPreview" width="8" height="8"></canvas></div>
+</section>
 </main>
 
 <main id="settingsView" class="hidden">

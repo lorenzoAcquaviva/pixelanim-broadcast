@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-import backup, esp_client
+import backup, esp_client, fonts as font_store
 from database import (
     DEVICES_DB, PALETTE_CACHE_TTL, init_devices_db, device_db, public_device,
     autostart_devices, get_device, item_dict, playlist_items, save_playlist,
@@ -844,6 +844,68 @@ def text_columns(text):
     return cols
 
 
+# ─── Font dei nodi Testo e Ora ───────────────────────────────────────────────
+# Parametro "font" dei nodi: "5x7" (o assente) = font storico, disegnato con text_columns come sempre;
+# "3x5" = cifre piccole; un numero = font creato nella scheda Font (con "font_name" per ritrovarlo per nome).
+
+def _builtin_fonts():
+    f57 = {"id": "5x7", "name": "5×7", "height": 7, "spacing": 1, "builtin": True,
+           "glyphs": {ch: list(cols) for ch, cols in FONT_5X7.items()}}
+    g35 = {d: [sum(1 << r for r in range(5) if DIGITS_3X5[d][r][c] == "1") for c in range(3)] for d in DIGITS_3X5}
+    g35.update({":": [10], " ": [0], "-": [4, 4, 4], ".": [16]})
+    f35 = {"id": "3x5", "name": "3×5", "height": 5, "spacing": 1, "builtin": True, "glyphs": g35}
+    return {"5x7": f57, "3x5": f35}
+
+
+BUILTIN_FONTS = _builtin_fonts()
+_FONT_CACHE = {}          # font letti dal database durante un render (svuotata a ogni render_graph)
+
+
+def _node_font(p):
+    """Font scelto in un nodo Testo/Ora: None = 5×7 storico; altrimenti {height, spacing, glyphs}."""
+    f = str(p.get("font") or "")
+    if f in ("", "5x7"):
+        return None
+    if f in BUILTIN_FONTS:
+        return BUILTIN_FONTS[f]
+    key = (f, str(p.get("font_name") or ""))
+    if key not in _FONT_CACHE:
+        try:
+            _FONT_CACHE[key] = font_store.load_font(f, key[1])
+        except Exception:
+            _FONT_CACHE[key] = None
+    return _FONT_CACHE[key]          # None (font cancellato o mancante) = si torna al 5×7
+
+
+def font_text_columns(text, font):
+    """Colonne del testo con il font del nodo (None = 5×7 storico, identico a text_columns)."""
+    if font is None:
+        return text_columns(text)
+    glyphs, gap = font["glyphs"], [0] * font["spacing"]
+    cols = []
+    for ch in unicodedata.normalize("NFC", text):
+        for c in _PUNCT.get(ch, ch) if ch not in glyphs else ch:
+            g = glyphs.get(c)
+            if g is None:
+                base = unicodedata.normalize("NFD", c)[0]
+                for alt in (c.swapcase(), base, base.swapcase(), "?"):
+                    if alt in glyphs:
+                        g = glyphs[alt]
+                        break
+            if g is None:
+                g = [0] * max(1, font["height"] // 3) if c == " " else None
+            if g is None:
+                continue                      # carattere che il font non ha
+            if cols:
+                cols.extend(gap)
+            cols.extend(g)
+    return cols
+
+
+def _font_rows(font):
+    return 7 if font is None else font["height"]
+
+
 def _default_y0(height):
     return 1 if height <= 8 else max(1, (height - 8) // 2 + 1)
 
@@ -1432,6 +1494,14 @@ def check_graph(graph):
                                                   if n["params"].get("mode") in GRAPH_TIME_MODES else "linear")
         if n["type"] == "width":
             n.setdefault("params", {})["misura"] = "box" if n["params"].get("misura") == "box" else "ink"
+        if n["type"] in ("text", "clock") and "font" in (n.get("params") or {}):
+            fp = n["params"]
+            f = str(fp.get("font") or "5x7")
+            fp["font"] = f if f in BUILTIN_FONTS or (f.isdigit() and len(f) < 10) else "5x7"
+            if fp["font"] in BUILTIN_FONTS:
+                fp.pop("font_name", None)
+            else:
+                fp["font_name"] = str(fp.get("font_name") or "")[:font_store.MAX_NAME]
         if n["type"] == "subgraph":
             sp = n.setdefault("params", {})
             sp["graph_id"] = max(0, _pi(sp, "graph_id", 0, 10**9, 0))
@@ -1669,13 +1739,21 @@ def _digit3_cols(d):
 def _clock_cols(p, k, fps, now, width=32):
     part = p.get("part", "HH:MM")
     hh, mm, ss = f"{now.hour:02d}", f"{now.minute:02d}", f"{now.second:02d}"
-    small = p.get("font") == "3x5" or part == "alterna" or part == "HH:MM:SS"
-    dig = _digit3_cols if small else _digit_cols
-    colon = [10] if small else list(FONT_5X7[":"])
+    custom = _node_font(p) if str(p.get("font") or "") not in ("", "5x7", "3x5") else None
+    if custom is not None:                   # font della scheda Font: cifre e due punti presi da lì
+        gl = custom["glyphs"]
+        dig = lambda d: list(gl.get(d, []))
+        colon = list(gl.get(":", [0]))
+        sep = [0] * custom["spacing"]
+    else:
+        small = p.get("font") == "3x5" or part == "alterna" or part == "HH:MM:SS"
+        dig = _digit3_cols if small else _digit_cols
+        colon = [10] if small else list(FONT_5X7[":"])
+        sep = [0]
     blink = p.get("blink", True)
 
     def pair(s):
-        return dig(s[0]) + [0] + dig(s[1])
+        return dig(s[0]) + sep + dig(s[1])
 
     def colon_k():
         if not blink:
@@ -1698,14 +1776,14 @@ def _clock_cols(p, k, fps, now, width=32):
     if part == "HH:MM:SS":
         if width >= 32:
             c = colon_sec()
-            return pair(hh) + [0] + c + [0] + pair(mm) + [0] + c + [0] + pair(ss)
+            return pair(hh) + sep + c + sep + pair(mm) + sep + c + sep + pair(ss)
         phase = (now.second // 2) % 3
         if phase == 0:
             return pair(hh)
         if phase == 1:
             return pair(mm)
         return pair(ss)
-    return pair(hh) + [0] + colon_k() + [0] + pair(mm)
+    return pair(hh) + sep + colon_k() + sep + pair(mm)
 
 
 def _anchor_x(ncols, width, x, align):
@@ -1924,12 +2002,12 @@ def finalize_frames(frames, graph):
     return out, palette
 
 
-def _draw_cols(canvas, cols, x0, y0, color, width, height):
+def _draw_cols(canvas, cols, x0, y0, color, width, height, rows=7):
     for i in range(max(0, -x0), min(len(cols), width - x0)):
         bits = cols[i]
         if not bits:
             continue
-        for r in range(7):
+        for r in range(rows):
             if (bits >> r) & 1 and 0 <= y0 + r < height:
                 canvas[y0 + r][x0 + i] = color
 
@@ -1961,9 +2039,9 @@ def node_period(node, width, fps, time_nodes, binds_for_node, loops=None):
     if t == "text" and p.get("mode") == "scroll":
         src_kf = ((time_nodes.get(binds_for_node.get("text")) or {}).get("params") or {}).get("kf")
         if src_kf and isinstance(src_kf[0]["v"], str):      # testo con keyframe: conta il più lungo
-            text_len = max(len(text_columns(kf["v"])) for kf in src_kf)
+            text_len = max(len(font_text_columns(kf["v"], _node_font(p))) for kf in src_kf)
         else:
-            text_len = 120 if binds_for_node.get("text") else len(text_columns(str(p.get("text", ""))))
+            text_len = 120 if binds_for_node.get("text") else len(font_text_columns(str(p.get("text", "")), _node_font(p)))
         periods.append(text_len + width)
     elif t == "clock":
         part, blink = p.get("part", "HH:MM"), p.get("blink", True)
@@ -2366,15 +2444,17 @@ def _draw_node(canvas, node, k, width, height, fps, now, time_values, binds_for_
         text_value = time_values.get(text_src, p.get("text", "")) if text_src else p.get("text", "")
         if isinstance(text_value, float):
             text_value = str(int(text_value)) if text_value.is_integer() else str(round(text_value, 2))
-        cols = text_columns(str(text_value)[:120])
+        font = _node_font(p)
+        cols = font_text_columns(str(text_value)[:120], font)
         if p.get("mode") == "scroll":
             x0 = lw - (k % (len(cols) + lw)) + ox
         else:
             x0 = _anchor_x(len(cols), lw, x - ox, p.get("align", "left")) + ox
-        _draw_cols(canvas, cols, x0, y, color, width, height)
+        _draw_cols(canvas, cols, x0, y, color, width, height, _font_rows(font))
     elif t == "clock":
         cols = _clock_cols(p, k, fps, now, lw)
-        _draw_cols(canvas, cols, _anchor_x(len(cols), lw, x - ox, p.get("align", "center")) + ox, y, color, width, height)
+        _draw_cols(canvas, cols, _anchor_x(len(cols), lw, x - ox, p.get("align", "center")) + ox, y, color, width, height,
+                   _font_rows(_node_font(p)) if str(p.get("font") or "") not in ("", "5x7", "3x5") else 7)
 
 
 def _tri(x, period):
@@ -2420,7 +2500,7 @@ def measure_width(node_id, k, ctx, mode="ink"):
         finally:
             ctx["mbusy"].discard(node_id)
     if t == "text":
-        return _cols_width(text_columns(str(p.get("text", ""))[:120]), mode)
+        return _cols_width(font_text_columns(str(p.get("text", ""))[:120], _node_font(p)), mode)
     if t == "clock":
         return _cols_width(_clock_cols(p, k, ctx["fps"], ctx["now"], ctx["width"]), mode)
     if t == "animation":
@@ -3461,6 +3541,7 @@ def render_graph(graph, width, height, fps, now, max_frames=4000, values_out=Non
                  warnings_out=None, external_values=None, gpalette=None, transition=None, subpixel=1):
     if _depth == 0:
         _cs_reset(gpalette)
+        _FONT_CACHE.clear()
     tr = _tr_prepare(transition) if (transition and _depth == 0) else None
     graph = _expand_keyframes(graph)
     layers = graph_layers(graph)
@@ -4139,10 +4220,35 @@ def _graph_deps(graph, stack=(), depth=0, out=None):
     return out
 
 
+def _graph_fonts(graph, deps):
+    """Font della scheda Font usati dal grafo e da quelli incorporati: {riferimento: contenuto}.
+    Entrano nella chiave della cache, così modificare un font rigenera i grafi che lo usano."""
+    out = {}
+    for g in [graph, *deps.values()]:
+        for n in (g.get("nodes") or []) if isinstance(g, dict) else []:
+            if not isinstance(n, dict) or n.get("type") not in ("text", "clock"):
+                continue
+            p = n.get("params") or {}
+            f = str(p.get("font") or "")
+            if f in ("", "5x7") or f in BUILTIN_FONTS:
+                continue
+            ref = f"{f}|{p.get('font_name') or ''}"
+            if ref not in out:
+                try:
+                    font = font_store.load_font(f, str(p.get("font_name") or ""))
+                except Exception:
+                    font = None
+                out[ref] = [font["height"], font["spacing"], font["glyphs"]] if font else None
+    return out
+
+
 def _render_cache_key(graph, width, height, fps, max_frames, max_out, scope, gpal=None, transition=None,
                       deps=None, subpixel=1):
     deps = _graph_deps(graph) if deps is None else deps
     parts = [graph, width, height, fps, max_frames, max_out, gpal, transition, sorted(deps.items())]
+    used_fonts = _graph_fonts(graph, deps)
+    if used_fonts:
+        parts.append({"fonts": used_fonts})   # solo se servono: le chiavi già in cache restano valide
     if subpixel and subpixel > 1:
         parts.append({"subpixel": subpixel})   # solo se attivo: le chiavi già in cache restano valide
     blob = json.dumps(parts, sort_keys=True, separators=(",", ":"))

@@ -592,3 +592,21 @@ body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
 .ha-state.on{color:#9be15d}
 .ha-state.err{color:#ff8a8a}
 .cred-key-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:34px}
+/* Scheda Font */
+.font-toolbar{margin-top:0;align-items:center}.font-toolbar select{width:auto;min-width:180px;flex:0 1 260px}
+.font-nums{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.font-add{display:flex;gap:8px;margin-bottom:14px}.font-add input{flex:1}
+.font-glyphs{display:flex;flex-wrap:wrap;gap:6px}
+.font-glyph{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:4px;min-width:42px;min-height:58px;padding:5px 6px;background:#101720;border:1px solid #394657;border-radius:6px;color:#cfd8e3;font-weight:normal}
+.font-glyph.sel{border-color:#ff8a3d;box-shadow:0 0 0 1px #ff8a3d}
+.font-glyph span{font-size:13px;line-height:1}
+.font-glyph canvas{image-rendering:pixelated}
+.font-editor{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.font-grid{display:grid;gap:2px;padding:8px;background:#0a0f15;border-radius:8px;touch-action:none;user-select:none;max-width:100%;overflow:auto}
+.font-grid div{width:22px;height:22px;border-radius:4px;background:#1e2733;cursor:pointer}
+.font-grid div.on{background:#ff8a3d}
+.font-grid.readonly div{cursor:default}
+.font-side{display:flex;flex-direction:column;gap:10px;min-width:180px;max-width:260px}
+.font-moves{display:flex;gap:6px;flex-wrap:wrap}
+.font-preview-box{margin-top:12px;padding:10px;background:#0a0f15;border-radius:8px;overflow-x:auto}
+.font-preview-box canvas{display:block;image-rendering:pixelated}

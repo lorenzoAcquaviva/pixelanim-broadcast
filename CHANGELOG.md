@@ -3,6 +3,13 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.29.0] - 2026-12-23
+
+- Nuova scheda **🔤 Font**: si creano font a pixel monocromatici (altezza da 1 a 16 pixel, spazio tra le lettere, fino a 512 caratteri) disegnando ogni carattere pixel per pixel, con anteprima. I font di serie 5×7 e 3×5 si possono duplicare per partire da lì. Un carattere può essere anche un simbolo, così un font diventa una raccolta di icone riusabili.
+- I nodi **Testo** e **Ora** hanno la scelta del font (il nodo Testo prima usava solo il 5×7). Modificare un font aggiorna da solo i grafi che lo usano; un font in uso non si può eliminare.
+- **Importa TTF…** nella scheda Font: un font TrueType o OpenType viene convertito in un font a pixel all'altezza scelta (dimensione automatica o manuale, caratteri in più a scelta), da rivedere nell'editor prima di salvarlo.
+- Esportando un grafo che usa font personalizzati compare un avviso, perché i font non sono inclusi nel file; all'importazione i font vengono cercati per nome.
+
 ## [0.28.0] - 2026-12-23
 
 - **Backup del database**: nelle Impostazioni si sceglie una destinazione FTP/FTPS o SFTP e ogni quanto controllare se il database è cambiato; se è cambiato, Broadcast ne carica una copia con data e ora nel nome e tiene solo le ultime N. C'è anche il pulsante «Esegui backup ora». Le credenziali non fanno parte del backup.

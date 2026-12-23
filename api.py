@@ -4,6 +4,7 @@ from fastapi.responses import Response
 import math, re, secrets, os
 import core as core_runtime
 import backup
+import fonts as font_store
 import credentials as cred_store
 from auth import require_role
 from core import *  # condivide funzioni, configurazione e stato runtime
@@ -368,6 +369,61 @@ async def _ha_config(c):
         r = await client.get(c["url"] + "/api/config", headers={"Authorization": f"Bearer {c.get('secret', '')}"})
         r.raise_for_status()
         return r.json()
+
+
+# ─── Font (scheda Font) ────────────────────────────────────────────────────────
+
+@router.get("/api/fonts")
+async def get_fonts():
+    """Font di serie (sola lettura) e font creati dall'utente, con tutti i caratteri."""
+    builtin = [{**f, "glyphs": dict(f["glyphs"])} for f in BUILTIN_FONTS.values()]
+    return {"fonts": builtin + font_store.list_fonts(), "limits": {
+        "height": font_store.MAX_HEIGHT, "spacing": font_store.MAX_SPACING,
+        "width": font_store.MAX_GLYPH_WIDTH, "glyphs": font_store.MAX_GLYPHS, "name": font_store.MAX_NAME}}
+
+
+@router.post("/api/fonts")
+async def create_font(payload: dict):
+    try:
+        font = font_store.save_font(payload)
+    except font_store.FontError as exc:
+        raise HTTPException(400, str(exc))
+    return font
+
+
+@router.post("/api/fonts/import-ttf")
+async def import_font_ttf(file: UploadFile = File(...), height: int = Form(8), size: int = Form(0), chars: str = Form("")):
+    """Converte un TTF/OTF in un font a pixel da rivedere nell'editor: non viene salvato."""
+    if not (file.filename or "").lower().endswith((".ttf", ".otf")):
+        raise HTTPException(400, "Seleziona un file .ttf o .otf")
+    data = await file.read(font_store.IMPORT_MAX_BYTES + 1)
+    try:
+        return await asyncio.to_thread(font_store.import_ttf, data, height, size, chars[:500])
+    except font_store.FontError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.put("/api/fonts/{font_id}")
+async def update_font(font_id: int, payload: dict):
+    try:
+        font = font_store.save_font(payload, font_id)
+    except KeyError:
+        raise HTTPException(404, "Font non trovato")
+    except font_store.FontError as exc:
+        raise HTTPException(400, str(exc))
+    # La chiave della cache contiene i font usati: i grafi che lo usano si rigenerano da soli.
+    schedule_prewarm(None)
+    return font
+
+
+@router.delete("/api/fonts/{font_id}")
+async def remove_font(font_id: int):
+    users = font_store.font_users(font_id)
+    if users:
+        raise HTTPException(409, "Il font è usato da: " + ", ".join(users[:5]) + ("…" if len(users) > 5 else ""))
+    if not font_store.delete_font(font_id):
+        raise HTTPException(404, "Font non trovato")
+    return {"ok": True}
 
 
 # ─── Backup del database (FTP/SFTP) ────────────────────────────────────────────

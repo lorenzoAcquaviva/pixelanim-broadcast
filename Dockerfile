@@ -21,7 +21,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Backend suddiviso in moduli
-COPY main.py api.py auth.py backup.py core.py credentials.py database.py esp_client.py esp_stream.py VERSION ./
+COPY main.py api.py auth.py backup.py core.py credentials.py database.py fonts.py esp_client.py esp_stream.py VERSION ./
 
 # Frontend
 COPY static ./static

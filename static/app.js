@@ -47,6 +47,10 @@ async function navigateTo(name){
     clearInterval(ngLoop);clearInterval(ngMinute);clearInterval(ngSecLoop);clearTimeout(ngPrevT);
     stopTick();
   }
+  if(!$('fontsView').classList.contains('hidden') && name!=='fonts'){
+    if(!fontConfirmLeave())return false;
+    fontDirty=false;
+  }
   if(onSettings && name!=='settings'){ await loadDevices($('device').value); }
   showView(name);
   return true;
@@ -759,8 +763,8 @@ const NG_TYPES={
   // Gauge: il riquadro X, Y, Largh., Alt. contiene il giro completo (perno al centro); float = porte con valori decimali.
   gauge:{title:'Gauge',sel:[['ind','Indicatore',[['line','Linea'],['arrow','Freccia'],['dot','Punto'],['tick','Tacca sul bordo'],['bar','Arco riempito']]]],num:[['x','X',-256,256],['y','Y',-256,256],['w','Largh.',1,256],['h','Alt.',1,256],['a0','Angolo iniziale (°)',-3600,3600],['a1','Angolo finale (°)',-3600,3600],['vmin','Minimo',-1000000,1000000],['vmax','Massimo',-1000000,1000000],['val','Valore corrente',-1000000,1000000],['len','Lunghezza indicatore (%)',0,100],['nth','Spessore indicatore',1,16],['th','Spessore arco',1,64]],bind:['x','y','w','h','a0','a1','vmin','vmax','val','len','nth','th'],float:['vmin','vmax','val'],chk:[['track','Mostra arco']],colors:['COLORE ARCO','COLORE INDICATORE'],def:{ind:'line',x:0,y:0,w:15,h:15,a0:-90,a1:90,vmin:0,vmax:100,val:50,len:60,nth:1,th:1,track:true,color_a:1,color_b:2}},
   polygon:{title:'Poligono / Stella',sel:[['forma','Forma',[['poly','Poligono'],['star','Stella']]]],num:[['x','X',-256,256],['y','Y',-256,256],['r','Raggio',0,256],['lati','Lati / punte',3,10],['rot','Rotazione (°)',-3600,3600],['ri','Rientro stella (%)',5,95]],bind:['x','y','r','lati','rot','ri'],chk:[['fill','Pieno']],color:true,def:{forma:'poly',x:4,y:4,r:3,lati:5,rot:0,ri:50,fill:false,color:1}},
-  text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
-  clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',[['5x7','5×7'],['3x5','3×5']]],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
+  text:{title:'Testo',txt:[['text','Testo',120]],bind:['x','y','text'],sel:[['mode','Modo',[['static','Fisso'],['scroll','Scorre']]],['align','Allinea',NG_ALIGN],['font','Font',fontOptions]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y','text'],color:true,def:{text:'CIAO',mode:'static',align:'center',x:0,y:1,color:1}},
+  clock:{title:'Ora',sel:[['part','Parte',[['HH:MM','HH:MM'],['HH','Ore'],['MM','Minuti'],['SS','Secondi'],['HH:MM:SS','HH:MM:SS'],['alterna','Ore/minuti alternati']]],['font','Font',fontOptions],['align','Allinea',NG_ALIGN]],num:[['x','X',-256,256],['y','Y',-256,256]],bind:['x','y'],chk:[['blink','Due punti lampeggianti']],color:true,def:{part:'HH:MM',font:'5x7',align:'center',x:0,y:1,blink:true,color:1}},
   value:{title:'Valore',num:[['v','Valore',-1000000,1000000]],float:true,def:{v:0}},
   time:{title:'Tempo',sel:[['mode','Modo',[['linear','Cresce'],['pingpong','Avanti/indietro'],['sine','Sinusoide'],['once','Una volta (poi resta fermo)']]]],num:[['period','Periodo (s)',1,3600],['min','Min',-256,256],['max','Max',-256,256],['quantize','Passo',0,256],['delay','Ritardo (s, solo «Una volta»)',0,3600],['hold','Poi fermo per (s, solo «Una volta»)',0,3600]],def:{mode:'linear',period:4,min:0,max:31,quantize:1,delay:0,hold:0}},
   random:{title:'Casuale',num:[['min','Min',-256,256],['max','Max',-256,256],['step','Cambia ogni N frame',1,256],['quantize','Passo',0,256],['seed','Seed',0,99999]],def:{min:0,max:7,step:1,quantize:1,seed:1}},  
@@ -2075,6 +2079,9 @@ function buildNode(n){
       } else if(k==='graph_id'&&n.type==='subgraph'){
         const id=Number(s.value)||0; n.params.graph_id=id;
         n.params.graph_name=(anyGraph(id)||{}).name||'';
+      } else if(k==='font'){
+        const f=fontsList.find(x=>String(x.id)===s.value);n.params.font=s.value;
+        if(f&&!f.builtin)n.params.font_name=f.name;else delete n.params.font_name;
       } else n.params[k]=s.value;
       ngChanged();
       if(k==='modo'&&(n.type==='subgraph'||n.type==='animation'||n.type==='bitmap')){
@@ -2606,6 +2613,7 @@ function safeFileName(s){
 }
 function exportGraph(){
   if(!ng.graph) return;
+  if(!confirmCustomFontsExport(graphCustomFonts(ng.graph)))return;
   const name=$('ngName').value.trim()||'Senza nome';
   downloadJSON(`${safeFileName(name)}.pixelanim-graph.json`,
     {format:'pixelanim-graph',version:GRAPH_FILE_VERSION,name,exported_at:new Date().toISOString(),graph:graphWithSize()});
@@ -2637,6 +2645,8 @@ async function exportAllGraphs(){
   try{
     const d=await api('/api/graphs/export');
     if(!d.graphs.length){ngStatus('Nessun grafo salvato da esportare.');return}
+    await loadFonts();
+    if(!confirmCustomFontsExport([...new Set(d.graphs.flatMap(g=>graphCustomFonts(g.graph)))],true))return;
     downloadJSON(`pixelanim-grafi-${new Date().toISOString().slice(0,10)}.json`,d);
     ngStatus(`Esportati ${d.graphs.length} grafi.`);
   }catch(e){ngStatus('Errore esportazione: '+e.message)}
@@ -2649,13 +2659,16 @@ async function importBundle(data){
     .map(g=>({name:String(g.name||'Senza nome').slice(0,200),graph:g.graph,archived:g.archived===true}));
   if(!items.length){ngStatus('Il file non contiene grafi.');return}
   if(!confirm(`Importare ${items.length} grafi nel database? Quelli con un nome già esistente verranno rinominati.`)) return;
+  await loadFonts();
+  const lostFonts=[...new Set(items.flatMap(it=>remapImportedFonts(it.graph)))];
   try{
     const r=await api('/api/graphs/import',{method:'POST',headers:JSONH,body:JSON.stringify({graphs:items})});
     await loadGraphs();
     const bad=r.results.filter(x=>!x.ok);
     const warn=r.results.filter(x=>x.ok&&x.warnings&&x.warnings.length);
     ngStatus(`Importati ${r.imported} grafi`+(bad.length?`; scartati ${bad.length}: `+bad.map(b=>`${b.name} (${b.error})`).join('; '):'.')
-      +(warn.length?' Attenzione: '+warn.map(x=>`${x.name}: ${x.warnings.join(', ')}`).join('; ')+'.':''));
+      +(warn.length?' Attenzione: '+warn.map(x=>`${x.name}: ${x.warnings.join(', ')}`).join('; ')+'.':'')
+      +(lostFonts.length?` Font non trovati, sostituiti con il 5×7: ${lostFonts.join(', ')}.`:''));
   }catch(e){ngStatus('Importazione non riuscita: '+e.message)}
 }
 async function importFile(file){
@@ -2680,11 +2693,14 @@ async function importGraphData(data,base){
   }else if(Array.isArray(data.nodes)){graph=data;name=base}
   else{ngStatus('File non riconosciuto: non contiene un grafo.');return}
   if(ng.dirty&&!confirm('Hai modifiche non salvate: verranno perse. Continuare?')) return;
+  await loadFonts();
+  const lostFonts=remapImportedFonts(graph);
   try{
     const r=await api('/api/graphs/validate',{method:'POST',headers:JSONH,body:JSON.stringify({graph})});
     setGraph(null,String(name||base||'Grafo importato').trim().slice(0,60)||'Grafo importato',r.graph);
     fitView();ngDirtyOnly();
-    ngStatus('Grafo importato: controllalo e premi Salva per tenerlo.'+(r.warnings&&r.warnings.length?' Attenzione: '+r.warnings.join('; ')+'.':''));
+    ngStatus('Grafo importato: controllalo e premi Salva per tenerlo.'+(r.warnings&&r.warnings.length?' Attenzione: '+r.warnings.join('; ')+'.':'')
+      +(lostFonts.length?` Font non trovati, sostituiti con il 5×7: ${lostFonts.join(', ')}.`:''));
   }catch(e){ngStatus('Importazione non riuscita: '+e.message)}
 }
 async function deleteGraph(){
@@ -3254,7 +3270,7 @@ async function stopOnBoard(){
   catch(e){ngStatus('Errore: '+e.message)}
 }
 async function openNodesView(){
-  await loadPalette();await loadGraphs();await loadCredentials();
+  await loadPalette();await loadGraphs();await loadCredentials();await loadFonts();
   fillSelect($('ngBoard'),devices,$('ngBoard').value,'Scegli una board…');
   if(!ng.graph){
     if(graphs.length){try{const g=await api('/api/graphs/'+graphs[0].id);setGraph(g.id,g.name,g.graph)}catch{setGraph(null,'Nuovo grafo',defaultGraph())}}
@@ -3926,17 +3942,299 @@ async function pollApiPlaylistStatus(){
 
 let statsPollTimer = null;
 
+/* FONT: scheda per creare e modificare i font a pixel dei nodi Testo e Ora.
+   Un font: {id, name, height, spacing, glyphs:{carattere:[colonne]}, builtin}; nella colonna il bit r è la riga r. */
+let fontsList=[], fontCur=null, fontDirty=false, fontSelChar=null, fontPaint=null;
+const FONT_PUNCT={'’':"'",'‘':"'",'“':'"','”':'"','–':'-','—':'-','…':'...','\u00a0':' '};
+// Colonne di un testo con un font (stessa logica di font_text_columns in core.py)
+function fontTextCols(text,font){
+  const g=font.glyphs||{},gap=Array(Number(font.spacing)||0).fill(0),cols=[];
+  for(const ch of String(text).normalize('NFC')){
+    for(const c of (ch in g?ch:(FONT_PUNCT[ch]||ch))){
+      let cs=g[c];
+      if(cs===undefined){
+        const base=c.normalize('NFD')[0],sw=x=>x===x.toUpperCase()?x.toLowerCase():x.toUpperCase();
+        for(const alt of [sw(c),base,sw(base),'?']) if(alt in g){cs=g[alt];break}
+      }
+      if(cs===undefined&&c===' ')cs=Array(Math.max(1,Math.floor(font.height/3))).fill(0);
+      if(cs===undefined)continue;
+      if(cols.length)cols.push(...gap);
+      cols.push(...cs);
+    }
+  }
+  return cols;
+}
+// Disegna colonne su un canvas: px = lato del pixel, i pixel spenti come punti scuri
+function fontDrawCols(cv,cols,height,px,lit='#ff8a3d'){
+  const w=Math.max(1,cols.length);cv.width=w*px;cv.height=height*px;
+  const c=cv.getContext('2d');c.fillStyle='#0a0f15';c.fillRect(0,0,cv.width,cv.height);
+  for(let x=0;x<w;x++)for(let r=0;r<height;r++){
+    const on=((cols[x]||0)>>r)&1;c.fillStyle=on?lit:'#1a222d';
+    c.fillRect(x*px+(px>3?1:0),r*px+(px>3?1:0),px-(px>3?1:0),px-(px>3?1:0));
+  }
+}
+const fontLabel=f=>f.builtin?`${f.name} (${getAppLanguage()==='en'?'built-in':'di serie'})`:f.name;
+async function loadFonts(){
+  try{fontsList=(await api('/api/fonts')).fonts||[]}catch(e){fontsList=fontsList||[]}
+  return fontsList;
+}
+// Opzioni del parametro Font nei nodi Testo e Ora
+function fontOptions(n){
+  const cur=String(n.params.font||'5x7');
+  const opts=fontsList.map(f=>[String(f.id),fontLabel(f)]);
+  if(!opts.length)opts.push(['5x7','5×7'],['3x5','3×5']);
+  if(!opts.some(([v])=>v===cur))opts.push([cur,`${n.params.font_name||cur} (${getAppLanguage()==='en'?'missing: 5×7 is used':'mancante: si usa il 5×7'})`]);
+  return opts;
+}
+// Font personalizzati usati da un grafo (nodi Testo e Ora): nomi, per l'avviso all'esportazione
+function graphCustomFonts(graph){
+  const names=new Set();
+  ((graph&&graph.nodes)||[]).forEach(n=>{
+    if(!n||(n.type!=='text'&&n.type!=='clock'))return;
+    const f=String((n.params||{}).font||'5x7');
+    if(f==='5x7'||f==='3x5')return;
+    const font=fontsList.find(x=>String(x.id)===f);
+    names.add(font?font.name:((n.params||{}).font_name||f));
+  });
+  return [...names];
+}
+function confirmCustomFontsExport(names,many){
+  if(!names.length)return true;
+  return confirm((many?'Alcuni grafi usano':'Il grafo usa')+` font personalizzati (${names.join(', ')}), che non vengono esportati.\nChi importa il file deve avere font con gli stessi nomi; altrimenti il testo verrà mostrato con il 5×7.\n\nEsportare comunque?`);
+}
+// Grafo importato: i font personalizzati si ritrovano per nome in questa installazione
+function remapImportedFonts(graph){
+  const missing=new Set();
+  ((graph&&graph.nodes)||[]).forEach(n=>{
+    if(!n||(n.type!=='text'&&n.type!=='clock'))return;
+    const p=n.params||{},f=String(p.font||'5x7');
+    if(f==='5x7'||f==='3x5')return;
+    const byName=p.font_name?fontsList.find(x=>!x.builtin&&x.name.toLowerCase()===String(p.font_name).toLowerCase()):null;
+    if(byName){p.font=String(byName.id);p.font_name=byName.name}
+    else{missing.add(p.font_name||f);p.font='5x7';delete p.font_name}
+  });
+  return [...missing];
+}
+
+async function openFontsView(){
+  await loadFonts();
+  const keep=fontCur&&fontCur.id!=null?fontsList.find(f=>String(f.id)===String(fontCur.id)):null;
+  if(!fontDirty)fontLoad(keep||fontsList.find(f=>!f.builtin)||fontsList[0]);
+  else fontRender();
+}
+function fontLoad(f){
+  fontCur=f?JSON.parse(JSON.stringify(f)):null;fontDirty=false;
+  const chars=fontCur?fontSortedChars():[];
+  fontSelChar=chars.find(c=>c!==' ')??chars[0]??null;
+  fontRender();
+}
+function fontSortedChars(){return Object.keys(fontCur.glyphs).sort((a,b)=>a.codePointAt(0)-b.codePointAt(0))}
+function fontSetDirty(){fontDirty=true;fontRenderSelect();fontRenderPreview()}
+function fontRenderSelect(){
+  const sel=$('fontSelect');sel.replaceChildren();
+  fontsList.forEach(f=>{const o=document.createElement('option');o.value=String(f.id);o.textContent=fontLabel(f);o.dataset.noTranslate='1';sel.appendChild(o)});
+  if(fontCur&&fontCur.id==null){const o=document.createElement('option');o.value='';o.textContent=`${fontCur.name} (${getAppLanguage()==='en'?'not saved':'non salvato'})`;o.dataset.noTranslate='1';sel.appendChild(o)}
+  sel.value=fontCur?(fontCur.id==null?'':String(fontCur.id)):'';
+  $('fontSave').textContent=fontDirty?'💾 Salva *':'💾 Salva';
+}
+function fontRender(){
+  fontRenderSelect();
+  const ro=!fontCur||!!fontCur.builtin;
+  $('fontReadonly').classList.toggle('hidden',!fontCur||!fontCur.builtin);
+  ['fontName','fontHeight','fontSpacing','fontAddChars','fontAddBtn','fontSave','fontDelete'].forEach(id=>$(id).disabled=ro);
+  $('fontDup').disabled=!fontCur;
+  if(fontCur){$('fontName').value=fontCur.name;$('fontHeight').value=fontCur.height;$('fontSpacing').value=fontCur.spacing}
+  fontRenderGlyphs();fontRenderEditor();fontRenderPreview();
+}
+function fontRenderGlyphs(){
+  const box=$('fontGlyphs');box.replaceChildren();
+  if(!fontCur)return;
+  const chars=fontSortedChars();
+  if(!chars.length){const p=document.createElement('p');p.className='muted';p.textContent='Nessun carattere: scrivili qui sopra e premi Aggiungi.';box.appendChild(p);return}
+  chars.forEach(ch=>{
+    const b=document.createElement('button');b.type='button';b.className='font-glyph'+(ch===fontSelChar?' sel':'');
+    b.title=`U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0')}`;
+    const cv=document.createElement('canvas');fontDrawCols(cv,fontCur.glyphs[ch],fontCur.height,Math.max(2,Math.min(4,Math.floor(40/Math.max(fontCur.height,1)))));
+    const l=document.createElement('span');l.textContent=ch===' '?'␠':ch;l.dataset.noTranslate='1';
+    b.append(cv,l);b.onclick=()=>{fontSelChar=ch;fontRenderGlyphs();fontRenderEditor()};
+    box.appendChild(b);
+  });
+}
+function fontRenderEditor(){
+  const sec=$('fontEditorSection'),ch=fontSelChar;
+  if(!fontCur||ch==null||!(ch in fontCur.glyphs)){sec.classList.add('hidden');return}
+  sec.classList.remove('hidden');
+  const ro=!!fontCur.builtin,cols=fontCur.glyphs[ch],h=fontCur.height;
+  $('fontGlyphTitle').textContent=`${getAppLanguage()==='en'?'CHARACTER':'CARATTERE'} «${ch===' '?'␠':ch}» · ${cols.length}×${h}`;
+  const grid=$('fontGrid');grid.replaceChildren();grid.classList.toggle('readonly',ro);
+  grid.style.gridTemplateColumns=`repeat(${Math.max(cols.length,1)},22px)`;
+  for(let r=0;r<h;r++)for(let x=0;x<cols.length;x++){
+    const d=document.createElement('div');d.dataset.x=x;d.dataset.r=r;
+    if((cols[x]>>r)&1)d.classList.add('on');grid.appendChild(d);
+  }
+  $('fontGlyphWidth').value=cols.length;
+  ['fontGlyphWidth','fontGlyphClear','fontGlyphInvert','fontGlyphDelete'].forEach(id=>$(id).disabled=ro);
+  document.querySelectorAll('#fontEditorSection [data-move]').forEach(b=>b.disabled=ro);
+}
+function fontRenderPreview(){
+  const cv=$('fontPreview');
+  if(!fontCur){cv.width=cv.height=1;return}
+  const cols=fontTextCols($('fontPreviewText').value,fontCur);
+  fontDrawCols(cv,[0,...cols,0],fontCur.height,cols.length>80?4:6);
+}
+function fontSetPixel(x,r,on){
+  const cols=fontCur.glyphs[fontSelChar];if(!cols||x>=cols.length)return;
+  const v=on?cols[x]|(1<<r):cols[x]&~(1<<r);if(v===cols[x])return;
+  cols[x]=v;
+  const cell=$('fontGrid').querySelector(`div[data-x="${x}"][data-r="${r}"]`);if(cell)cell.classList.toggle('on',on);
+  fontSetDirty();
+}
+function fontGlyphChanged(){fontRenderGlyphs();fontRenderEditor();fontSetDirty()}
+function fontChangeGlyph(fn){
+  if(!fontCur||fontCur.builtin||fontSelChar==null)return;
+  const mask=(1<<fontCur.height)-1;
+  fontCur.glyphs[fontSelChar]=fn(fontCur.glyphs[fontSelChar],mask);fontGlyphChanged();
+}
+function fontAddChars(){
+  if(!fontCur||fontCur.builtin)return;
+  const added=[];
+  for(const ch of $('fontAddChars').value.normalize('NFC')){
+    if(ch in fontCur.glyphs||added.includes(ch)||/\p{C}/u.test(ch))continue;
+    if(Object.keys(fontCur.glyphs).length>=512){setUserMsg('fontStatus','Massimo 512 caratteri per font.',true);break}
+    fontCur.glyphs[ch]=Array(ch===' '?Math.max(1,Math.floor(fontCur.height/3)):Math.max(1,Math.round(fontCur.height*0.7))).fill(0);added.push(ch);
+  }
+  if(!added.length)return;
+  $('fontAddChars').value='';fontSelChar=added[0];fontGlyphChanged();
+}
+function fontConfirmLeave(){return !fontDirty||confirm('Hai modifiche non salvate al font: verranno perse. Continuare?')}
+function fontNew(){
+  if(!fontConfirmLeave())return;
+  fontCur={id:null,name:'Nuovo font',height:7,spacing:1,glyphs:{' ':[0,0]},builtin:false};fontSelChar=null;
+  fontDirty=true;fontRender();$('fontName').focus();$('fontName').select();
+}
+function fontDuplicate(){
+  if(!fontCur)return;
+  const base=fontCur.builtin?`Font ${fontCur.name}`:fontCur.name;
+  fontCur={...JSON.parse(JSON.stringify(fontCur)),id:null,builtin:false,name:`${base} (copia)`.slice(0,40)};
+  fontDirty=true;fontRender();$('fontName').focus();$('fontName').select();
+}
+async function fontSave(){
+  if(!fontCur||fontCur.builtin)return;
+  const body={name:$('fontName').value.trim(),height:Number($('fontHeight').value),spacing:Number($('fontSpacing').value),glyphs:fontCur.glyphs};
+  try{
+    const saved=fontCur.id==null?await api('/api/fonts',{method:'POST',headers:JSONH,body:JSON.stringify(body)})
+      :await api('/api/fonts/'+fontCur.id,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
+    await loadFonts();const sel=fontSelChar;fontLoad(fontsList.find(f=>String(f.id)===String(saved.id))||saved);
+    if(sel!=null&&sel in fontCur.glyphs){fontSelChar=sel;fontRenderGlyphs();fontRenderEditor()}
+    setUserMsg('fontStatus','Font salvato. I grafi che lo usano si aggiornano da soli.');
+  }catch(e){setUserMsg('fontStatus','Errore: '+e.message,true)}
+}
+async function fontDelete(){
+  if(!fontCur||fontCur.builtin)return;
+  if(fontCur.id==null){fontDirty=false;fontLoad(fontsList.find(f=>!f.builtin)||fontsList[0]);return}
+  if(!confirm(`Eliminare il font "${fontCur.name}"?`))return;
+  try{
+    await api('/api/fonts/'+fontCur.id,{method:'DELETE'});await loadFonts();
+    fontLoad(fontsList.find(f=>!f.builtin)||fontsList[0]);setUserMsg('fontStatus','Font eliminato.');
+  }catch(e){setUserMsg('fontStatus','Errore: '+e.message,true)}
+}
+$('backFromFonts').onclick=()=>navigateTo('main');
+$('fontSelect').onchange=e=>{
+  const v=e.target.value;
+  if(!fontConfirmLeave()){fontRenderSelect();return}
+  fontLoad(fontsList.find(f=>String(f.id)===v));setUserMsg('fontStatus','');
+};
+$('fontNew').onclick=fontNew;
+$('fontDup').onclick=fontDuplicate;
+$('fontSave').onclick=fontSave;
+$('fontDelete').onclick=fontDelete;
+$('fontName').oninput=()=>{if(fontCur&&!fontCur.builtin){fontCur.name=$('fontName').value;fontSetDirty()}};
+$('fontHeight').onchange=()=>{
+  if(!fontCur||fontCur.builtin)return;
+  const h=Math.max(1,Math.min(16,Math.round(Number($('fontHeight').value))||fontCur.height));$('fontHeight').value=h;
+  if(h===fontCur.height)return;
+  if(h<fontCur.height&&!confirm(`Abbassando l'altezza a ${h} pixel le righe sotto verranno tagliate. Continuare?`)){$('fontHeight').value=fontCur.height;return}
+  const mask=(1<<h)-1;Object.keys(fontCur.glyphs).forEach(k=>{fontCur.glyphs[k]=fontCur.glyphs[k].map(c=>c&mask)});
+  fontCur.height=h;fontGlyphChanged();
+};
+$('fontSpacing').onchange=()=>{
+  if(!fontCur||fontCur.builtin)return;
+  fontCur.spacing=Math.max(0,Math.min(4,Math.round(Number($('fontSpacing').value))||0));$('fontSpacing').value=fontCur.spacing;fontSetDirty();
+};
+$('fontImportOpen').onclick=()=>{$('fontImportPanel').classList.toggle('hidden')};
+$('fontImportCancel').onclick=()=>$('fontImportPanel').classList.add('hidden');
+$('fontImportPanel').addEventListener('submit',e=>e.preventDefault());
+$('fontImportRun').onclick=async()=>{
+  const file=$('fontImportFile').files[0];
+  if(!file){setUserMsg('fontStatus','Scegli prima un file .ttf o .otf.',true);return}
+  if(!fontConfirmLeave())return;
+  const fd=new FormData();fd.append('file',file);
+  fd.append('height',String(Math.round(Number($('fontImportHeight').value))||8));
+  fd.append('size',String(Math.round(Number($('fontImportSize').value))||0));
+  fd.append('chars',$('fontImportChars').value);
+  const btn=$('fontImportRun');btn.disabled=true;setUserMsg('fontStatus','Importazione in corso…');
+  try{
+    const r=await api('/api/fonts/import-ttf',{method:'POST',body:fd});
+    fontCur={id:null,name:r.name,height:r.height,spacing:r.spacing,glyphs:r.glyphs,builtin:false};
+    const chars=fontSortedChars();fontSelChar=chars.find(c=>/[A-Za-z]/.test(c))??chars[0]??null;
+    fontDirty=true;fontRender();$('fontImportPanel').classList.add('hidden');
+    const en=getAppLanguage()==='en',L=(it,e)=>en?e:it,list=a=>a.length>24?a.slice(0,24).join('')+'…':a.join('');
+    setUserMsg('fontStatus',L(`Importati ${chars.length} caratteri alla dimensione ${r.size}. Controlla il risultato e premi Salva.`,`Imported ${chars.length} characters at size ${r.size}. Check the result and press Save.`)
+      +(r.missing.length?L(` Mancano nel file: ${list(r.missing)}.`,` Missing from the file: ${list(r.missing)}.`):'')
+      +(r.clipped.length?L(` Tagliati in alto o in basso: ${list(r.clipped)}.`,` Cut at the top or bottom: ${list(r.clipped)}.`):'')
+      +(r.cut.length?L(` Troppo larghi, tagliati a 32 colonne: ${list(r.cut)}.`,` Too wide, cut to 32 columns: ${list(r.cut)}.`):''));
+  }catch(e){setUserMsg('fontStatus','Errore: '+e.message,true)}
+  finally{btn.disabled=false}
+};
+$('fontAddBtn').onclick=fontAddChars;
+$('fontAddChars').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();fontAddChars()}};
+$('fontPreviewText').oninput=fontRenderPreview;
+$('fontGlyphWidth').onchange=()=>fontChangeGlyph(cols=>{
+  const w=Math.max(0,Math.min(32,Math.round(Number($('fontGlyphWidth').value))||0));
+  return w<=cols.length?cols.slice(0,w):cols.concat(Array(w-cols.length).fill(0));
+});
+document.querySelectorAll('#fontEditorSection [data-move]').forEach(b=>b.onclick=()=>fontChangeGlyph((cols,mask)=>({
+  left:()=>cols.slice(1).concat(cols.length?[0]:[]),
+  right:()=>cols.length?[0].concat(cols.slice(0,-1)):cols,
+  up:()=>cols.map(c=>c>>1),
+  down:()=>cols.map(c=>(c<<1)&mask),
+})[b.dataset.move]()));
+$('fontGlyphClear').onclick=()=>fontChangeGlyph(cols=>cols.map(()=>0));
+$('fontGlyphInvert').onclick=()=>fontChangeGlyph((cols,mask)=>cols.map(c=>~c&mask));
+$('fontGlyphDelete').onclick=()=>{
+  if(!fontCur||fontCur.builtin||fontSelChar==null)return;
+  delete fontCur.glyphs[fontSelChar];
+  const chars=fontSortedChars();fontSelChar=chars.find(c=>c!==' ')??chars[0]??null;fontGlyphChanged();
+};
+// Disegno a mano libera: il primo pixel decide se si accende o si spegne per tutto il trascinamento
+function fontCellAt(e){const el=document.elementFromPoint(e.clientX,e.clientY);return el&&el.parentElement===$('fontGrid')&&el.dataset.x!=null?el:null}
+$('fontGrid').addEventListener('pointerdown',e=>{
+  if(!fontCur||fontCur.builtin)return;
+  const cell=fontCellAt(e);if(!cell)return;
+  e.preventDefault();fontPaint=!cell.classList.contains('on');
+  fontSetPixel(Number(cell.dataset.x),Number(cell.dataset.r),fontPaint);
+});
+$('fontGrid').addEventListener('pointermove',e=>{
+  if(fontPaint===null)return;
+  const cell=fontCellAt(e);if(cell)fontSetPixel(Number(cell.dataset.x),Number(cell.dataset.r),fontPaint);
+});
+window.addEventListener('pointerup',()=>{if(fontPaint!==null){fontPaint=null;fontRenderGlyphs()}});
+window.addEventListener('pointercancel',()=>{fontPaint=null});
+document.addEventListener('pixelanim:languagechange',()=>{if(!$('fontsView').classList.contains('hidden'))fontRender()});
+
 function updateNav(name){
   $('nav').classList.remove('hidden');
   $('openPlaylist').disabled = name==='playlist';
   $('openApiPlaylists').disabled = name==='api-playlists';
   $('openNodes').disabled    = name==='nodes';
+  $('openFonts').disabled    = name==='fonts';
   $('openSettings').disabled = name==='settings';
   $('openMonitor').disabled  = name==='monitor';
   $('openStats').disabled    = name==='stats';
   $('openPlaylist').classList.toggle('active', name==='playlist');
   $('openApiPlaylists').classList.toggle('active', name==='api-playlists');
   $('openNodes').classList.toggle('active', name==='nodes');
+  $('openFonts').classList.toggle('active', name==='fonts');
   $('openSettings').classList.toggle('active', name==='settings');
   $('openMonitor').classList.toggle('active', name==='monitor');
   $('openStats').classList.toggle('active', name==='stats');
@@ -3948,6 +4246,7 @@ function showView(name){
   $('playlistView').classList.toggle('hidden',name!=='playlist');
   $('apiPlaylistView').classList.toggle('hidden',name!=='api-playlists');
   $('nodesView').classList.toggle('hidden',name!=='nodes');
+  $('fontsView').classList.toggle('hidden',name!=='fonts');
   $('monitorView').classList.toggle('hidden',name!=='monitor');
   $('statsView').classList.toggle('hidden',name!=='stats');
   document.body.classList.toggle('nodes-active', name==='nodes');
@@ -3957,6 +4256,7 @@ function showView(name){
   if(name==='playlist')openPlaylistView();
   if(name==='api-playlists')openApiPlaylistsView();
   if(name==='nodes')openNodesView();
+  if(name==='fonts')openFontsView();
   if(name==='monitor')openMonitorView();
   if(name!=='monitor') stopMonitorPolling();
   if(name==='stats'){
@@ -4139,6 +4439,7 @@ $('apiPlPriority').oninput=()=>apiPlDirty=true;
 $('apiPlId').oninput=()=>apiPlDirty=true;
 $('backFromPlaylist').onclick=()=>navigateTo('main');
 $('openNodes').onclick=()=>navigateTo('nodes');
+$('openFonts').onclick=()=>navigateTo('fonts');
 $('backFromNodes').onclick=()=>navigateTo('main');
 $('openMonitor').onclick=()=>navigateTo('monitor');
 $('backFromMonitor').onclick=()=>navigateTo('main');
