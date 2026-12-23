@@ -31,6 +31,12 @@
     [/^(\d+) nodi selezionati$/u, {it:'$1 nodi selezionati',en:'$1 nodes selected'}],
     [/^Grafi \((\d+)\)$/u, {it:'Grafi ($1)',en:'Graphs ($1)'}],
     [/^Transizioni \((\d+)\)$/u, {it:'Transizioni ($1)',en:'Transitions ($1)'}],
+    [/^Backup inviato: (.*)$/u, {en:'Backup uploaded: $1'}],
+    [/^Collegamento riuscito \(cartella iniziale (.*?)\)(?:; impronta del server memorizzata: (.*))?$/u, {en:m => `Connection succeeded (initial folder ${m[1]})` + (m[2] ? `; server fingerprint stored: ${m[2]}` : '')}],
+    [/^Accesso rifiutato dal server (FTP|SFTP)(.*)$/u, {en:m => `Access denied by the ${m[1]} server` + (m[2].startsWith(' (') ? ' (user, password or key)' : m[2])}],
+    [/^L'impronta del server è cambiata \((.*)\): se è giusto, aggiornala nella credenziale$/u, {en:'The server fingerprint has changed ($1): if this is expected, update it in the credential'}],
+    [/^Server non raggiungibile: (.*)$/u, {en:'Server unreachable: $1'}],
+    [/^Certificato del server non valido: (.*)$/u, {en:'Invalid server certificate: $1'}],
     // Testi composti generati da app.js. Un template può essere una funzione (match, tr) dove tr traduce un pezzo.
     [/^(\d+) frame per ciclo \(anteprima dei primi (\d+)\)$/u, {en:'$1 frames per cycle (previewing the first $2)'}],
     [/^(\d+) frame$/u, {en:m => m[1] === '1' ? '1 frame' : `${m[1]} frames`}],

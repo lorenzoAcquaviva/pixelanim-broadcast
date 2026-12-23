@@ -3,6 +3,12 @@
 Modifiche rilevanti delle versioni pubblicate su GitHub.
 Le versioni seguono il [versionamento semantico](https://semver.org/lang/it/) (`MAGGIORE.MINORE.CORREZIONE`; finché la versione è 0.x il formato dei grafi e del database può ancora cambiare). Le voci in **[Unreleased]** verranno pubblicate con la prossima versione.
 
+## [0.28.0] - 2026-12-23
+
+- **Backup del database**: nelle Impostazioni si sceglie una destinazione FTP/FTPS o SFTP e ogni quanto controllare se il database è cambiato; se è cambiato, Broadcast ne carica una copia con data e ora nel nome e tiene solo le ultime N. C'è anche il pulsante «Esegui backup ora». Le credenziali non fanno parte del backup.
+- Credenziali di tipo **FTP / FTPS** e **SFTP**: per SFTP l'accesso può avvenire con password o con una chiave privata importata da file (Ed25519, ECDSA o RSA, anche protetta da passphrase), e l'impronta del server viene memorizzata al primo collegamento e controllata ai successivi. Il pulsante Prova verifica l'accesso.
+- Nuova dipendenza Python: `paramiko` (per SFTP), quindi l'immagine Docker va ricostruita.
+
 ## [0.27.0] - 2026-12-22
 
 - Nuovo formato **32×16**: si sceglie nelle Impostazioni della board e nell'anteprima dell'editor dei nodi. Il firmware della board deve accettare frame di 128 cifre hex a un colore e 512 a colori.

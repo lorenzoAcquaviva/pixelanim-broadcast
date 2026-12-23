@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-import esp_client
+import backup, esp_client
 from database import (
     DEVICES_DB, PALETTE_CACHE_TTL, init_devices_db, device_db, public_device,
     autostart_devices, get_device, item_dict, playlist_items, save_playlist,
@@ -6168,6 +6168,7 @@ async def lifespan(app):
     log.info(f"palette cache: TTL {PALETTE_CACHE_TTL:.1f}s")
     log.info(f"log file: {LOG_FILE}")
     ha_task = asyncio.create_task(ha_poller())
+    backup_task = asyncio.create_task(backup.backup_loop())
     for row in autostart_devices():
         runners[row["id"]] = asyncio.create_task(playlist_runner(row["id"]))
         log.info(f"autostart: '{row['name']}' (id {row['id']})")
@@ -6180,6 +6181,7 @@ async def lifespan(app):
         yield
     finally:
         ha_task.cancel()
+        backup_task.cancel()
         if _render_pool is not None:
             _render_pool.shutdown(wait=False, cancel_futures=True)
             _render_pool = None

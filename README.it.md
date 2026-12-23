@@ -61,6 +61,7 @@ Il diagramma dell'[architettura](docs/architettura.png) (anche in [PDF](docs/arc
 ├── database.py          # accesso al database SQLite
 ├── esp_client.py        # comandi al processo di invio
 ├── esp_stream.py        # processo di invio dei frame alle board
+├── backup.py            # backup automatico del database su FTP/FTPS o SFTP
 ├── credentials.py       # credenziali delle fonti esterne (data/credentials.json)
 ├── VERSION              # versione installata (vedi CHANGELOG.md)
 ├── static/
@@ -180,7 +181,21 @@ Il nodo **Home Assistant** legge lo stato di un'entità (un sensore, il meteo, u
 
 Broadcast interroga Home Assistant dal server, e solo per i nodi che servono: quelli di un grafo aperto nell'editor o in onda su una board (le letture si fermano 15 minuti dopo l'ultimo uso). Quando il valore cambia, l'anteprima e le board si aggiornano come per gli Input esterni; se non cambia non si ridisegna nulla. Se Home Assistant non risponde il nodo tiene l'ultimo valore per 3 letture (almeno 5 minuti), poi torna al **Valore predefinito**.
 
-Le **credenziali** possono essere anche di tipo *API HTTP* (indirizzo, intestazione e token), *Database* o *Altro*: per ora le usa solo il nodo Home Assistant, le altre sono pronte per le prossime fonti. Token e password stanno sul server in `data/credentials.json` (permessi 600, escluso da Git e dai backup del database) e non tornano mai al browser: in modifica il campo resta vuoto e, se non lo riempi, il segreto resta quello di prima. Le credenziali le vedono e le modificano solo gli amministratori.
+Le **credenziali** possono essere anche di tipo *API HTTP* (indirizzo, intestazione e token), *Database* o *Altro*: per ora le usa solo il nodo Home Assistant, le altre sono pronte per le prossime fonti. Quelle di tipo *FTP / FTPS* e *SFTP* servono per il [backup del database](#backup-del-database). Token e password stanno sul server in `data/credentials.json` (permessi 600, escluso da Git e dai backup del database) e non tornano mai al browser: in modifica il campo resta vuoto e, se non lo riempi, il segreto resta quello di prima. Le credenziali le vedono e le modificano solo gli amministratori.
+
+## Backup del database
+
+Broadcast può inviare da solo una copia del database (`devices.db`: board, palinsesti, grafi, impostazioni) a un server **FTP/FTPS** o **SFTP**.
+
+1. In **⚙ Impostazioni → Credenziali** crea una credenziale di tipo **FTP / FTPS** oppure **SFTP**. Il server si scrive come `host` o `host:porta`, poi servono utente e password.
+   - **FTP**: spunta **Usa FTPS** se il server lo supporta, così password e dati viaggiano cifrati. Il certificato viene verificato, a meno che non togli la spunta.
+   - **SFTP**: invece della password puoi usare **Importa chiave…** e scegliere il file della chiave privata (Ed25519, ECDSA o RSA, formato OpenSSH o PEM). Se la chiave è protetta da passphrase, scrivila nel campo della password. Al primo collegamento Broadcast memorizza l'**impronta del server** (`SHA256:…`, come la mostrano `ssh` e `ssh-keyscan -p PORTA HOST | ssh-keygen -lf -`) e ai collegamenti successivi la controlla: se cambia, il backup si ferma con un errore finché non la aggiorni o la svuoti nella credenziale.
+   - Con **Prova** verifichi l'accesso: per SFTP è anche il momento in cui viene memorizzata l'impronta.
+2. In **⚙ Impostazioni → Backup del database** scegli la **Destinazione**, ogni quanto **controllare** se il database è cambiato (da 5 minuti a 1 giorno), la **Cartella remota** (relativa alla cartella iniziale dell'utente, oppure assoluta se inizia con `/`; viene creata se manca) e quante **copie tenere** (0 = tutte).
+
+A ogni controllo Broadcast fa una copia consistente del database e la confronta con l'ultima inviata: se il contenuto è uguale non manda nulla, altrimenti carica `devices-AAAAMMGG-HHMMSS.db` (prima con il suffisso `.part`, rinominato a invio finito) e cancella le copie più vecchie oltre il numero da tenere. Anche cambiare destinazione o cartella fa partire un invio. **Esegui backup ora** invia subito una copia anche se il database non è cambiato. Sotto i campi trovi l'ora dell'ultimo invio, dell'ultimo controllo e l'eventuale ultimo errore, che finisce anche nel log. Se un invio non riesce, si riprova al controllo successivo.
+
+Il file delle credenziali (`data/credentials.json`) non fa parte del backup, quindi non lascia mai il server: dopo un ripristino le credenziali vanno create di nuovo. Per ripristinare basta fermare il container e mettere la copia scaricata al posto di `data/devices.db`.
 
 ## Configurazione
 

@@ -388,7 +388,7 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 </section>
 <section id="credSection" class="hidden">
 <h2>CREDENZIALI</h2>
-<p class="muted">Accessi alle fonti di dati esterne (Home Assistant, API, database). Token e password restano sul server, in un file separato dal database, e non vengono mai mostrati di nuovo.</p>
+<p class="muted">Accessi alle fonti di dati esterne (Home Assistant, API, database) e ai server per il backup (FTP, SFTP). Token, password e chiavi restano sul server, in un file separato dal database, e non vengono mai mostrati di nuovo.</p>
 <div id="credList"></div>
 <div class="actions" style="margin-top:12px"><button id="newCred" type="button" class="small">＋ Nuova credenziale</button></div>
 <form id="credForm" class="hidden">
@@ -401,12 +401,30 @@ Authorization: Bearer IL_TUO_TOKEN</pre>
 <div class="cred-f cred-user"><label for="credUser">UTENTE</label><input id="credUser" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
 <div class="cred-f cred-header"><label for="credHeader">INTESTAZIONE HTTP</label><input id="credHeader" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Authorization"></div>
 <div><label for="credSecret" id="credSecretLabel">TOKEN</label><input id="credSecret" type="password" maxlength="4096" autocomplete="new-password"></div>
+<div class="cred-f cred-key"><label for="credKeyFile">CHIAVE PRIVATA</label><div class="cred-key-row"><button id="credKeyPick" type="button" class="small">Importa chiave…</button><span id="credKeyInfo" class="muted"></span><button id="credKeyDrop" type="button" class="small danger hidden">Rimuovi</button></div><input id="credKeyFile" type="file" class="hidden"></div>
+<div class="cred-f cred-hostkey"><label for="credHostKey">IMPRONTA DEL SERVER</label><input id="credHostKey" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Vuota = memorizzata al primo collegamento"></div>
 </div>
 <p id="credHelp" class="muted"></p>
-<label class="check cred-f cred-tls"><input id="credTls" type="checkbox" checked> Verifica il certificato HTTPS</label>
+<label class="check cred-f cred-ftps"><input id="credFtps" type="checkbox"> Usa FTPS (TLS esplicito)</label>
+<label class="check cred-f cred-tls"><input id="credTls" type="checkbox" checked> <span id="credTlsLabel">Verifica il certificato HTTPS</span></label>
 <div class="actions"><button id="saveCred" type="button" class="small primary">Salva credenziale</button><button id="cancelCred" type="button" class="small">Annulla</button></div>
 </form>
 <p id="credStatus" class="muted user-status" role="status"></p>
+</section>
+<section id="backupSection" class="hidden">
+<h2>BACKUP DEL DATABASE</h2>
+<p class="muted">Controlla a intervalli regolari se il database è cambiato e, se sì, ne invia una copia al server scelto. La destinazione è una credenziale di tipo FTP o SFTP. Le credenziali non fanno parte del backup.</p>
+<form id="backupForm">
+<div class="grid">
+<div><label for="backupCred">DESTINAZIONE</label><select id="backupCred"></select></div>
+<div><label for="backupInterval">CONTROLLA OGNI</label><select id="backupInterval"></select></div>
+<div><label for="backupFolder">CARTELLA REMOTA</label><input id="backupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="backup/broadcast"></div>
+<div><label for="backupKeep">COPIE DA TENERE (0 = TUTTE)</label><input id="backupKeep" type="number" min="0" max="1000" step="1"></div>
+</div>
+<div class="actions"><button id="saveBackup" type="button" class="small primary">Salva</button><button id="runBackup" type="button" class="small">Esegui backup ora</button></div>
+</form>
+<p id="backupInfo" class="muted"></p>
+<p id="backupStatus" class="muted user-status" role="status"></p>
 </section>
 <section>
 <div class="actions" style="margin:0 0 14px"><button id="backMain" type="button" class="small">← Indietro</button></div>

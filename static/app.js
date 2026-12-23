@@ -3953,7 +3953,7 @@ function showView(name){
   document.body.classList.toggle('nodes-active', name==='nodes');
   $('ngPreviewPanel').classList.toggle('hidden', name!=='nodes');
   updateNav(name);
-  if(name==='settings'){closeForm();openUsersSection().then(openCredSection);$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
+  if(name==='settings'){closeForm();openUsersSection().then(openCredSection).then(openBackupSection);$('settingsStatus').textContent='';$('paletteStatus').textContent='';renderBoards();loadPalette();renderMsgDoc();loadMessageQueue()}
   if(name==='playlist')openPlaylistView();
   if(name==='api-playlists')openApiPlaylistsView();
   if(name==='nodes')openNodesView();
@@ -4461,8 +4461,13 @@ const CRED_UI={
     help:'Il token viene inviato nell’intestazione indicata: con Authorization diventa «Authorization: Bearer token». Nessun nodo usa ancora le API HTTP: la credenziale è pronta per le prossime fonti.'},
   database:{url:'HOST O STRINGA DI CONNESSIONE',urlPh:'192.168.1.10:5432/dati',secret:'PASSWORD',fields:['url','user'],
     help:'Nessun nodo usa ancora i database: la credenziale è pronta per le prossime fonti.'},
+  ftp:{url:'SERVER (HOST O HOST:PORTA)',urlPh:'ftp.esempio.it',secret:'PASSWORD',fields:['url','user','ftps','tls'],tls:'Verifica il certificato del server',
+    help:'Server per il backup del database. Con FTPS la connessione e i dati viaggiano cifrati; senza, la password passa in chiaro. Scegli la destinazione in Backup del database.'},
+  sftp:{url:'SERVER (HOST O HOST:PORTA)',urlPh:'nas.local:22',secret:'PASSWORD O PASSPHRASE DELLA CHIAVE',fields:['url','user','key','hostkey'],
+    help:'Server per il backup del database. Accesso con password oppure con chiave privata (Ed25519, ECDSA o RSA, formato OpenSSH o PEM): se la chiave è protetta, scrivi la passphrase nel campo della password. L’impronta del server viene memorizzata al primo collegamento e controllata ai successivi.'},
   other:{url:'INDIRIZZO',urlPh:'',secret:'SEGRETO',fields:['url','user'],help:''},
 };
+let credKeyText='',credKeyDrop=false;     // chiave privata importata nel modulo (non ancora salvata)
 async function openCredSection(){
   closeCredForm();setUserMsg('credStatus','');
   $('credSection').classList.toggle('hidden',!isAdmin());
@@ -4481,9 +4486,11 @@ function renderCredentials(){
     const url=document.createElement('span');url.dataset.noTranslate='1';url.textContent=[c.url,c.username].filter(Boolean).join(' · ');
     const sec=document.createElement('span');sec.textContent=c.has_secret?'segreto impostato':'nessun segreto';
     info.append(url,url.textContent?' · ':'',sec);
+    if(c.type==='sftp'&&c.has_key){const k=document.createElement('span');k.textContent='chiave impostata';info.append(' · ',k)}
+    if(c.type==='ftp'){const k=document.createElement('span');k.textContent=c.ftps?'FTPS':'FTP in chiaro';info.append(' · ',k)}
     txt.append(head,info);
     const act=document.createElement('div');act.className='board-actions';
-    if(c.type==='homeassistant'||c.type==='http'){const t=document.createElement('button');t.type='button';t.className='small';t.textContent='Prova';t.onclick=()=>testCred(c,t);act.append(t)}
+    if(['homeassistant','http','ftp','sftp'].includes(c.type)){const t=document.createElement('button');t.type='button';t.className='small';t.textContent='Prova';t.onclick=()=>testCred(c,t);act.append(t)}
     const ed=document.createElement('button');ed.type='button';ed.className='small';ed.textContent='Modifica';ed.onclick=()=>openCredForm(c);
     const del=document.createElement('button');del.type='button';del.className='small danger';del.textContent='Elimina';del.onclick=()=>deleteCred(c);
     act.append(ed,del);row.append(txt,act);box.appendChild(row);
@@ -4498,6 +4505,20 @@ function credApplyType(){
   $('credUrlLabel').textContent=ui.url;$('credUrl').placeholder=ui.urlPh;
   $('credSecretLabel').textContent=ui.secret+(editingCred&&editingCred.has_secret?' (VUOTO = INVARIATO)':'');
   $('credHelp').textContent=ui.help;
+  $('credTlsLabel').textContent=ui.tls||'Verifica il certificato HTTPS';
+  credKeyInfo();
+}
+function credKeyInfo(){
+  const has=credKeyText?true:(!credKeyDrop&&!!(editingCred&&editingCred.has_key));
+  $('credKeyInfo').textContent=credKeyText?'chiave importata (da salvare)':has?'chiave impostata':'nessuna chiave';
+  $('credKeyDrop').classList.toggle('hidden',!has);
+}
+async function credImportKey(file){
+  if(!file)return;
+  if(file.size>16384){setUserMsg('credStatus','Il file è troppo grande per essere una chiave privata.',true);return}
+  const text=await file.text();
+  if(!text.includes('PRIVATE KEY')){setUserMsg('credStatus','Il file non sembra una chiave privata (formato OpenSSH o PEM).',true);return}
+  credKeyText=text;credKeyDrop=false;credKeyInfo();setUserMsg('credStatus','');
 }
 function openCredForm(c){
   editingCred=c||null;
@@ -4507,22 +4528,28 @@ function openCredForm(c){
   sel.value=c?c.type:'homeassistant';sel.disabled=!!c;
   $('credName').value=c?c.name:'';$('credUrl').value=c?c.url:'';$('credUser').value=c?c.username:'';
   $('credHeader').value=c?c.header:'';$('credSecret').value='';$('credTls').checked=c?c.verify_tls!==false:true;
+  $('credFtps').checked=!!(c&&c.ftps);$('credHostKey').value=c?c.host_key||'':'';credKeyText='';credKeyDrop=false;
   credApplyType();$('credForm').classList.remove('hidden');setUserMsg('credStatus','');$('credName').focus();
 }
-function closeCredForm(){$('credForm').classList.add('hidden');editingCred=null;$('credSecret').value=''}
+function closeCredForm(){$('credForm').classList.add('hidden');editingCred=null;$('credSecret').value='';credKeyText='';credKeyDrop=false;$('credKeyFile').value=''}
 async function saveCred(){
   const body={name:$('credName').value.trim(),type:$('credType').value,url:$('credUrl').value.trim(),username:$('credUser').value.trim(),
-    header:$('credHeader').value.trim(),verify_tls:$('credTls').checked,secret:$('credSecret').value};
+    header:$('credHeader').value.trim(),verify_tls:$('credTls').checked,secret:$('credSecret').value,
+    ftps:$('credFtps').checked,host_key:$('credHostKey').value.trim(),private_key:credKeyText,remove_key:credKeyDrop&&!credKeyText};
   try{
     if(editingCred)await api('/api/credentials/'+editingCred.id,{method:'PUT',headers:JSONH,body:JSON.stringify(body)});
     else await api('/api/credentials',{method:'POST',headers:JSONH,body:JSON.stringify(body)});
     closeCredForm();await loadCredentials();renderCredentials();setUserMsg('credStatus','Credenziale salvata.');
+    if(!$('backupSection').classList.contains('hidden'))renderBackupCreds();
     Object.keys(haEntCache).forEach(k=>delete haEntCache[k]);
   }catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
 }
 async function testCred(c,btn){
   btn.disabled=true;setUserMsg('credStatus','Prova di «'+c.name+'» in corso…');
-  try{const r=await api(`/api/credentials/${c.id}/test`,{method:'POST'});setUserMsg('credStatus',`${c.name}: ${r.message}`,!r.ok)}
+  try{
+    const r=await api(`/api/credentials/${c.id}/test`,{method:'POST'});setUserMsg('credStatus',`${c.name}: ${r.message}`,!r.ok);
+    if(c.type==='sftp'&&r.ok&&!c.host_key){await loadCredentials();renderCredentials()}   // impronta appena memorizzata
+  }
   catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
   finally{btn.disabled=false}
 }
@@ -4530,6 +4557,60 @@ async function deleteCred(c){
   if(!confirm(`Eliminare la credenziale "${c.name}"? I nodi che la usano torneranno al valore predefinito.`))return;
   try{await api('/api/credentials/'+c.id,{method:'DELETE'});await loadCredentials();renderCredentials();setUserMsg('credStatus','Credenziale eliminata.')}
   catch(e){setUserMsg('credStatus','Errore: '+e.message,true)}
+}
+
+/* Backup del database verso FTP/SFTP: impostazioni e stato dell'ultimo invio */
+let backupData=null;
+async function openBackupSection(){
+  $('backupSection').classList.toggle('hidden',!isAdmin());
+  if(!isAdmin())return;
+  setUserMsg('backupStatus','');
+  try{backupData=await api('/api/backup')}catch(e){setUserMsg('backupStatus','Errore: '+e.message,true);return}
+  const st=backupData.settings;
+  const iv=$('backupInterval');iv.replaceChildren();
+  const en=getAppLanguage()==='en';
+  const label=m=>m<60?`${m} min`:m%1440===0?(m===1440?(en?'1 day':'1 giorno'):`${m/1440} ${en?'days':'giorni'}`):`${m/60} ${en?(m===60?'hour':'hours'):(m===60?'ora':'ore')}`;
+  const opts=[...new Set([...(backupData.intervals||[]),st.interval])].sort((a,b)=>a-b);
+  opts.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=label(m);o.dataset.noTranslate='1';iv.appendChild(o)});
+  iv.value=st.interval;$('backupFolder').value=st.folder||'';$('backupKeep').value=st.keep;
+  renderBackupCreds();renderBackupInfo(backupData.status);
+}
+function renderBackupCreds(){
+  if(!backupData)return;
+  const sel=$('backupCred'),cur=Number(sel.value||backupData.settings.cred)||0;sel.replaceChildren();
+  const off=document.createElement('option');off.value=0;off.textContent='Disattivato';sel.appendChild(off);
+  credentials.filter(c=>c.type==='ftp'||c.type==='sftp').forEach(c=>{
+    const o=document.createElement('option');o.value=c.id;o.textContent=`${c.name} (${c.type.toUpperCase()})`;o.dataset.noTranslate='1';sel.appendChild(o);
+  });
+  sel.value=[...sel.options].some(o=>Number(o.value)===cur)?cur:0;
+}
+function renderBackupInfo(st){
+  const en=getAppLanguage()==='en',L=(it,e)=>en?e:it;
+  const when=t=>new Date(t*1000).toLocaleString(en?'en-GB':'it-IT',{dateStyle:'short',timeStyle:'short'});
+  const parts=[];
+  if(st.running)parts.push(L('Backup in corso…','Backup running…'));
+  parts.push(st.last_upload?L(`Ultimo invio: ${when(st.last_upload)} (${st.last_file})`,`Last upload: ${when(st.last_upload)} (${st.last_file})`):L('Nessun backup inviato finora.','No backup uploaded yet.'));
+  if(st.last_check)parts.push(L(`Ultimo controllo: ${when(st.last_check)}`,`Last check: ${when(st.last_check)}`));
+  const el=$('backupInfo');el.dataset.noTranslate='1';el.textContent=parts.join(' · ');
+  if(st.last_error)setUserMsg('backupStatus',L(`Ultimo errore (${when(st.last_error_at)}): `,`Last error (${when(st.last_error_at)}): `)+st.last_error,true);
+}
+function backupBody(){return {cred:Number($('backupCred').value)||0,interval:Number($('backupInterval').value),folder:$('backupFolder').value.trim(),keep:Number($('backupKeep').value)||0}}
+async function saveBackup(){
+  try{
+    const d=await api('/api/backup',{method:'PUT',headers:JSONH,body:JSON.stringify(backupBody())});
+    backupData.settings=d.settings;setUserMsg('backupStatus',d.settings.cred?'Impostazioni del backup salvate.':'Backup disattivato.');
+  }catch(e){setUserMsg('backupStatus','Errore: '+e.message,true)}
+}
+async function runBackup(){
+  const btn=$('runBackup');btn.disabled=true;
+  try{
+    const b=backupBody(),s=backupData.settings;
+    if(b.cred!==s.cred||b.interval!==s.interval||b.folder!==s.folder||b.keep!==s.keep){await saveBackup()}   // prima le modifiche non salvate
+    setUserMsg('backupStatus','Backup in corso…');
+    const r=await api('/api/backup/run',{method:'POST'});
+    setUserMsg('backupStatus',r.message,!r.ok);renderBackupInfo({...r.status,last_error:''});
+  }catch(e){setUserMsg('backupStatus','Errore: '+e.message,true)}
+  finally{btn.disabled=false}
 }
 function openMyPasswordForm(){['myPwCurrent','myPwNew','myPwNew2'].forEach(id=>$(id).value='');$('myPasswordForm').classList.remove('hidden');setUserMsg('myAccountStatus','');$('myPwCurrent').focus()}
 function closeMyPasswordForm(){$('myPasswordForm').classList.add('hidden')}
@@ -4553,6 +4634,13 @@ $('newCred').onclick=()=>openCredForm();
 $('saveCred').onclick=saveCred;
 $('cancelCred').onclick=closeCredForm;
 $('credType').onchange=credApplyType;
+$('credKeyPick').onclick=()=>$('credKeyFile').click();
+$('credKeyFile').onchange=e=>{credImportKey(e.target.files[0]);e.target.value=''};
+$('credKeyDrop').onclick=()=>{credKeyText='';credKeyDrop=true;credKeyInfo()};
+$('backupForm').addEventListener('submit',e=>e.preventDefault());
+$('saveBackup').onclick=saveBackup;
+$('runBackup').onclick=runBackup;
+document.addEventListener('pixelanim:languagechange',()=>{if(backupData&&!$('backupSection').classList.contains('hidden'))openBackupSection()});
 $('saveUser').onclick=saveUser;
 $('cancelUser').onclick=closeUserForm;
 $('changeMyPassword').onclick=openMyPasswordForm;

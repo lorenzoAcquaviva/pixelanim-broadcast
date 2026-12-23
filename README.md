@@ -62,6 +62,7 @@ The [architecture diagram](docs/architettura.png) (also as [PDF](docs/architettu
 ├── database.py          # SQLite database access
 ├── esp_client.py        # commands to the sending process
 ├── esp_stream.py        # process that sends frames to the boards
+├── backup.py            # automatic database backup to FTP/FTPS or SFTP
 ├── credentials.py       # credentials for external sources (data/credentials.json)
 ├── VERSION              # installed version (see CHANGELOG.md)
 ├── static/
@@ -178,7 +179,21 @@ The **Home Assistant** node reads the state of an entity (a sensor, the weather,
 
 Broadcast queries Home Assistant from the server, and only for the nodes that need it: those in a graph open in the editor or playing on a board (reading stops 15 minutes after the last use). When the value changes, the preview and the boards update as with External inputs; if it does not change nothing is redrawn. If Home Assistant does not answer, the node keeps the last value for 3 readings (at least 5 minutes), then falls back to its **Default value**.
 
-**Credentials** can also be of type *HTTP API* (address, header and token), *Database* or *Other*: for now only the Home Assistant node uses them, the others are ready for future sources. Tokens and passwords are stored on the server in `data/credentials.json` (permissions 600, excluded from Git and from database backups) and are never sent back to the browser: when editing, the field stays empty and, if you leave it empty, the secret is kept. Only administrators can see and edit credentials.
+**Credentials** can also be of type *HTTP API* (address, header and token), *Database* or *Other*: for now only the Home Assistant node uses them, the others are ready for future sources. *FTP / FTPS* and *SFTP* credentials are used by the [database backup](#database-backup). Tokens and passwords are stored on the server in `data/credentials.json` (permissions 600, excluded from Git and from database backups) and are never sent back to the browser: when editing, the field stays empty and, if you leave it empty, the secret is kept. Only administrators can see and edit credentials.
+
+## Database backup
+
+Broadcast can upload a copy of its database (`devices.db`: boards, playlists, graphs, settings) to an **FTP/FTPS** or **SFTP** server on its own.
+
+1. In **⚙ Settings → Credentials** create an **FTP / FTPS** or **SFTP** credential. Write the server as `host` or `host:port`, then the user name and password.
+   - **FTP**: tick **Use FTPS** if the server supports it, so the password and the data are encrypted. The certificate is verified unless you untick the option.
+   - **SFTP**: instead of a password you can use **Import key…** and choose your private key file (Ed25519, ECDSA or RSA, OpenSSH or PEM format). If the key is protected by a passphrase, write it in the password field. On the first connection Broadcast stores the **server fingerprint** (`SHA256:…`, as shown by `ssh` and `ssh-keyscan -p PORT HOST | ssh-keygen -lf -`) and checks it on the following ones: if it changes, the backup stops with an error until you update or clear it in the credential.
+   - **Test** checks the login: for SFTP it is also when the fingerprint gets stored.
+2. In **⚙ Settings → Database backup** choose the **Destination**, how often to **check** whether the database has changed (5 minutes to 1 day), the **Remote folder** (relative to the user's initial folder, or absolute if it starts with `/`; it is created if missing) and how many **copies to keep** (0 = all).
+
+At each check Broadcast makes a consistent copy of the database and compares it with the last uploaded one: if the content is the same nothing is sent, otherwise it uploads `devices-YYYYMMDD-HHMMSS.db` (first with a `.part` suffix, renamed when the upload is complete) and deletes the oldest copies beyond the number to keep. Changing the destination or the folder also triggers an upload. **Back up now** uploads a copy right away even if the database has not changed. Below the fields you can see the time of the last upload, of the last check and the last error, if any, which also goes to the log. If an upload fails, it is retried at the next check.
+
+The credentials file (`data/credentials.json`) is not part of the backup, so it never leaves the server: after a restore the credentials must be created again. To restore, stop the container and put the downloaded copy in place of `data/devices.db`.
 
 ## Configuration
 

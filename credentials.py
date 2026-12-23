@@ -1,8 +1,8 @@
-"""Credenziali per le fonti esterne (Home Assistant, API HTTP, database…).
+"""Credenziali per le fonti esterne (Home Assistant, API HTTP, database…) e per il backup (FTP, SFTP).
 
 Stanno in un file JSON a parte, accanto al database ma fuori da devices.db (che può finire in git o nei
 backup): `credentials.json`, con permessi 600. Il segreto (token o password) non esce mai verso il
-browser: l'elenco pubblico dice solo se è impostato."""
+browser: l'elenco pubblico dice solo se è impostato. Lo stesso vale per la chiave privata SFTP."""
 import json, os, re, threading, time
 from pathlib import Path
 
@@ -13,10 +13,14 @@ CREDENTIAL_TYPES = {
     "homeassistant": "Home Assistant",
     "http": "API HTTP",
     "database": "Database",
+    "ftp": "FTP / FTPS",
+    "sftp": "SFTP",
     "other": "Altro",
 }
 MAX_CREDENTIALS = 100
 _LOCK = threading.RLock()
+FILE_TYPES = ("ftp", "sftp")                  # server per il backup: indirizzo host[:porta]
+HOST_RE = re.compile(r"^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?$")
 
 
 class CredentialError(ValueError):
@@ -48,7 +52,8 @@ def public(c):
     return {"id": c["id"], "name": c.get("name", ""), "type": c.get("type", "other"),
             "url": c.get("url", ""), "username": c.get("username", ""), "header": c.get("header", ""),
             "verify_tls": c.get("verify_tls", True), "has_secret": bool(c.get("secret")),
-            "updated_at": c.get("updated_at", 0)}
+            "ftps": bool(c.get("ftps", False)), "has_key": bool(c.get("private_key")),
+            "host_key": c.get("host_key", ""), "updated_at": c.get("updated_at", 0)}
 
 
 def list_credentials():
@@ -70,6 +75,13 @@ def _clean(data, old=None):
     if ctype not in CREDENTIAL_TYPES:
         raise CredentialError("Tipo di credenziale non valido")
     url = str(data.get("url") or "").strip().rstrip("/") if ctype in ("homeassistant", "http") else str(data.get("url") or "").strip()
+    if ctype in FILE_TYPES:
+        url = re.sub(r"^s?ftps?://", "", url, flags=re.I).rstrip("/")
+        if not HOST_RE.match(url):
+            raise CredentialError("Server non valido: scrivi l'host, eventualmente con la porta (es. nas.local:22)")
+        port = url.rsplit(":", 1)[1] if re.search(r":\d+$", url) else None
+        if port is not None and not 1 <= int(port) <= 65535:
+            raise CredentialError("Porta non valida")
     if len(url) > 300:
         raise CredentialError("Indirizzo troppo lungo (massimo 300 caratteri)")
     if ctype in ("homeassistant", "http") and not re.match(r"^https?://[^\s/]+", url):
@@ -88,8 +100,30 @@ def _clean(data, old=None):
         raise CredentialError("Segreto troppo lungo")
     if ctype == "homeassistant" and not secret:
         raise CredentialError("Serve il token di accesso di Home Assistant")
-    return {"name": name, "type": ctype, "url": url, "username": username, "header": header,
-            "verify_tls": data.get("verify_tls", True) is not False, "secret": secret}
+    if ctype in FILE_TYPES and not username:
+        raise CredentialError("Serve il nome utente")
+    clean = {"name": name, "type": ctype, "url": url, "username": username, "header": header,
+             "verify_tls": data.get("verify_tls", True) is not False, "secret": secret}
+    if ctype == "ftp":
+        clean["ftps"] = bool(data.get("ftps", False))
+    if ctype == "sftp":
+        key = data.get("private_key")
+        if data.get("remove_key"):
+            key = ""
+        elif key is None or key == "":
+            key = (old or {}).get("private_key", "")    # vuota in modifica: resta quella di prima
+        key = str(key).strip()
+        if len(key) > 16384:
+            raise CredentialError("Chiave privata troppo lunga")
+        if key and "PRIVATE KEY" not in key:
+            raise CredentialError("Il file non sembra una chiave privata (formato OpenSSH o PEM)")
+        if not key and not secret:
+            raise CredentialError("Serve una password oppure una chiave privata")
+        host_key = str(data.get("host_key") or "").strip()
+        if len(host_key) > 200:
+            raise CredentialError("Impronta del server troppo lunga")
+        clean.update(private_key=key, host_key=host_key)
+    return clean
 
 
 def save_credential(data, cred_id=None):
@@ -103,6 +137,9 @@ def save_credential(data, cred_id=None):
             raise CredentialError("Esiste già una credenziale con questo nome")
         clean["updated_at"] = time.time()
         if old is not None:
+            for k in ("ftps", "private_key", "host_key"):   # campi di un tipo diverso da quello nuovo
+                if k not in clean:
+                    old.pop(k, None)
             old.update(clean)
             result = old
         else:
@@ -112,6 +149,16 @@ def save_credential(data, cred_id=None):
             items.append(result)
         _save(items)
         return public(result)
+
+
+def set_host_key(cred_id, fingerprint):
+    """Memorizza l'impronta del server SFTP vista al primo collegamento."""
+    with _LOCK:
+        items = _load()
+        c = next((c for c in items if c["id"] == cred_id), None)
+        if c is not None and not c.get("host_key"):
+            c["host_key"] = fingerprint
+            _save(items)
 
 
 def delete_credential(cred_id):

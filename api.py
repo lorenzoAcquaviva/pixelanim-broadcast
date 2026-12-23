@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Header, UploadFile, File, Form, HTTPExce
 from fastapi.responses import Response
 import math, re, secrets, os
 import core as core_runtime
+import backup
 import credentials as cred_store
 from auth import require_role
 from core import *  # condivide funzioni, configurazione e stato runtime
@@ -328,8 +329,10 @@ async def remove_credential(cred_id: int, _=Depends(require_role("admin"))):
 
 @router.post("/api/credentials/{cred_id}/test")
 async def test_credential(cred_id: int, _=Depends(require_role("admin"))):
-    """Prova la connessione: Home Assistant (/api/) o API HTTP (GET sull'indirizzo)."""
+    """Prova la connessione: Home Assistant (/api/), API HTTP (GET sull'indirizzo), FTP o SFTP (accesso)."""
     c = _cred_or_404(cred_id)
+    if c["type"] in cred_store.FILE_TYPES:
+        return await asyncio.to_thread(backup.test_credential, c)
     if c["type"] not in ("homeassistant", "http"):
         return {"ok": False, "message": "Prova non disponibile per questo tipo di credenziale"}
     headers = {}
@@ -365,6 +368,32 @@ async def _ha_config(c):
         r = await client.get(c["url"] + "/api/config", headers={"Authorization": f"Bearer {c.get('secret', '')}"})
         r.raise_for_status()
         return r.json()
+
+
+# ─── Backup del database (FTP/SFTP) ────────────────────────────────────────────
+
+@router.get("/api/backup")
+async def get_backup(_=Depends(require_role("admin"))):
+    return {"settings": backup.get_settings(), "status": backup.status(), "intervals": backup.INTERVALS}
+
+
+@router.put("/api/backup")
+async def put_backup(payload: dict, _=Depends(require_role("admin"))):
+    try:
+        settings = backup.save_settings(payload)
+    except (backup.BackupError, ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc) if isinstance(exc, backup.BackupError) else "Valori non validi")
+    return {"settings": settings, "status": backup.status()}
+
+
+@router.post("/api/backup/run")
+async def run_backup(_=Depends(require_role("admin"))):
+    """Backup immediato, anche se il database non è cambiato dall'ultimo invio."""
+    try:
+        st = await asyncio.to_thread(backup.run_once, True)
+    except backup.BackupError as exc:
+        return {"ok": False, "message": str(exc), "status": backup.status()}
+    return {"ok": True, "message": f"Backup inviato: {st['last_file']}", "status": st}
 
 
 @router.get("/api/credentials/{cred_id}/ha/entities")

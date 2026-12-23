@@ -591,3 +591,4 @@ body.nodes-active main#nodesView{padding-top:0;padding-bottom:10px}
 .ha-state{grid-column:1/-1;margin-top:2px;font-size:11px;color:#91a0b4;word-break:break-word}
 .ha-state.on{color:#9be15d}
 .ha-state.err{color:#ff8a8a}
+.cred-key-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:34px}
